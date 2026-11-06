@@ -1,0 +1,119 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Inject,
+  Post,
+  Req,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  ApiBadRequestResponse,
+  ApiConflictResponse,
+  ApiCreatedResponse,
+  ApiOkResponse,
+  ApiTags,
+  ApiUnauthorizedResponse,
+} from '@nestjs/swagger';
+import type { Request, Response } from 'express';
+import { setTimeout as delay } from 'node:timers/promises';
+import { AuthService, sessionMaxAge } from '../application/auth.service';
+import { readAuthConfig } from '../application/auth-config';
+import {
+  EmailDto,
+  LoginDto,
+  MessageDto,
+  RegisterDto,
+  ResetPasswordDto,
+  UserDto,
+} from './auth.dto';
+import { AuthRateGuard, OriginGuard } from './auth.guards';
+
+const cookieName = 'codeclass_session';
+function sessionToken(req: Request): string | undefined {
+  const matches = (req.headers.cookie ?? '')
+    .split(';')
+    .map((part) => part.trim())
+    .filter((part) => part.startsWith(`${cookieName}=`));
+  if (matches.length !== 1) return undefined;
+  return matches[0].slice(cookieName.length + 1);
+}
+
+@ApiTags('auth')
+@UseGuards(OriginGuard, AuthRateGuard)
+@Controller('auth')
+export class AuthController {
+  private readonly secure = readAuthConfig().production;
+  constructor(@Inject(AuthService) private readonly auth: AuthService) {}
+
+  @Post('register')
+  @ApiCreatedResponse({ type: UserDto })
+  @ApiBadRequestResponse()
+  @ApiConflictResponse()
+  register(@Body() body: RegisterDto): Promise<UserDto> {
+    return this.auth.register(body.name, body.email, body.password);
+  }
+
+  @Post('login')
+  @HttpCode(200)
+  @ApiOkResponse({ type: UserDto })
+  @ApiBadRequestResponse()
+  @ApiUnauthorizedResponse()
+  async login(
+    @Body() body: LoginDto,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<UserDto> {
+    const { token, user } = await this.auth.login(body.email, body.password);
+    res.cookie(cookieName, token, {
+      httpOnly: true,
+      secure: this.secure,
+      sameSite: 'strict',
+      path: '/',
+      maxAge: sessionMaxAge,
+    });
+    return user;
+  }
+
+  @Get('me')
+  @ApiOkResponse({ type: UserDto })
+  @ApiUnauthorizedResponse()
+  async me(@Req() req: Request): Promise<UserDto> {
+    return (await this.auth.authenticate(sessionToken(req))).user;
+  }
+
+  @Post('logout')
+  @HttpCode(200)
+  @ApiOkResponse({ type: MessageDto })
+  @ApiUnauthorizedResponse()
+  async logout(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<MessageDto> {
+    const session = await this.auth.authenticate(sessionToken(req));
+    await this.auth.logout(session.sessionId);
+    res.clearCookie(cookieName, {
+      httpOnly: true,
+      secure: this.secure,
+      sameSite: 'strict',
+      path: '/',
+    });
+    return { message: 'Sessão encerrada.' };
+  }
+
+  @Post('forgot-password')
+  @HttpCode(202)
+  async forgot(@Body() body: EmailDto): Promise<void> {
+    await Promise.all([this.auth.requestPasswordReset(body.email), delay(750)]);
+  }
+
+  @Post('reset-password')
+  @HttpCode(200)
+  @ApiOkResponse({ type: MessageDto })
+  @ApiBadRequestResponse()
+  async reset(@Body() body: ResetPasswordDto): Promise<MessageDto> {
+    await this.auth.resetPassword(body.token, body.password);
+    return { message: 'Senha alterada. Entre novamente.' };
+  }
+}

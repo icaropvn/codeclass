@@ -43,3 +43,29 @@ model Activity {
   @@unique([trackId, position])
   @@index([trackId, published, position])
 }
+
+model User {
+  id                     String        @id @default(uuid()) @db.Uuid
+  name                   String        @db.VarChar(100)
+  email                  String        @unique @db.VarChar(254)
+  passwordHash           String
+  authVersion            Int           @default(0)
+  passwordResetHash      String?       @unique
+  passwordResetExpiresAt DateTime?
+  sessions               AuthSession[]
+  createdAt              DateTime      @default(now())
+  updatedAt              DateTime      @updatedAt
+}
+
+model AuthSession {
+  id          String   @id @default(uuid()) @db.Uuid
+  tokenHash   String   @unique
+  userId      String   @db.Uuid
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  authVersion Int
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}

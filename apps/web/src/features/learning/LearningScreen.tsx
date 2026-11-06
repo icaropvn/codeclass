@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api } from '../../shared/api/client';
 import type { components } from '../../shared/api/schema';
+import { AuthScreen } from '../auth/AuthScreen';
 
 type TrackSummary = components['schemas']['TrackSummaryDto'];
 type TrackDetail = components['schemas']['TrackDetailDto'];
@@ -61,6 +62,7 @@ export function LearningScreen() {
   return (
     <main aria-busy={busy}>
       <h1>CodeClass</h1>
+      <AuthScreen />
       <button onClick={loadTracks} disabled={busy}>
         Carregar trilhas
       </button>

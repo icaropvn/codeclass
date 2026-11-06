@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readEnvironment } from '../src/platform/config/environment';
+import { readAuthConfig } from '../src/modules/auth/application/auth-config';
 
 const databaseUrl = 'postgresql://user:password@localhost/codeclass_test';
 
@@ -34,4 +35,37 @@ test('rejeita portas invalidas em vez de converter parcialmente a entrada', () =
       /API_PORT/,
     );
   }
+});
+
+test('em produção exige origem HTTPS e configuração SMTP explícita', () => {
+  assert.throws(
+    () => readAuthConfig({ NODE_ENV: 'production' }),
+    /FRONTEND_ORIGIN/,
+  );
+  assert.throws(
+    () =>
+      readAuthConfig({
+        NODE_ENV: 'production',
+        FRONTEND_ORIGIN: 'http://example.test',
+      }),
+    /HTTPS/,
+  );
+  assert.throws(
+    () =>
+      readAuthConfig({
+        NODE_ENV: 'production',
+        FRONTEND_ORIGIN: 'https://example.test',
+      }),
+    /SMTP/,
+  );
+  const config = readAuthConfig({
+    NODE_ENV: 'production',
+    FRONTEND_ORIGIN: 'https://example.test',
+    SMTP_HOST: 'smtp.example.test',
+    SMTP_PORT: '587',
+    SMTP_FROM: 'test@example.test',
+    SMTP_USER: 'user',
+    SMTP_PASSWORD: 'secret',
+  });
+  assert.equal(config.requireTLS, true);
 });

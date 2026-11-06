@@ -1,0 +1,221 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import type { AddressInfo } from 'node:net';
+import { after, before, test } from 'node:test';
+import { SMTPServer } from 'smtp-server';
+import { createApp } from '../src/create-app';
+import { PrismaService } from '../src/platform/database/prisma.service';
+
+let app: Awaited<ReturnType<typeof createApp>>;
+let prisma: PrismaService;
+let baseUrl: string;
+let cookie = '';
+const messages: string[] = [];
+const email = `${randomUUID()}@example.test`;
+const password = 'Senha inicial com 12 caracteres';
+const newPassword = 'Outra senha longa e segura';
+const origin = 'http://127.0.0.1:5173';
+const smtp = new SMTPServer({
+  disabledCommands: ['AUTH', 'STARTTLS'],
+  onData(stream, _session, callback) {
+    let data = '';
+    stream.on('data', (chunk: Buffer) => {
+      data += chunk.toString('utf8');
+    });
+    stream.on('end', () => {
+      messages.push(data);
+      callback();
+    });
+    stream.on('error', callback);
+  },
+});
+
+function post(
+  path: string,
+  body?: unknown,
+  options: { origin?: string; cookie?: string } = {},
+) {
+  const headers: Record<string, string> = { origin: options.origin ?? origin };
+  if (options.cookie) headers.cookie = options.cookie;
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  return fetch(baseUrl + '/api/auth/' + path, {
+    method: 'POST',
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
+
+function tokenFromLastMessage(): string {
+  const message =
+    messages
+      .at(-1)
+      ?.replace(/=\r?\n/g, '')
+      .replace(/=([A-F0-9]{2})/g, (_, hex: string) =>
+        String.fromCharCode(parseInt(hex, 16)),
+      ) ?? '';
+  const token = /#redefinir-senha=([A-Za-z0-9_-]{43})/.exec(message)?.[1];
+  assert.ok(token, 'E-mail deve conter um link de recuperação com token.');
+  return token;
+}
+
+before(async () => {
+  assert.ok(new URL(process.env.DATABASE_URL ?? '').pathname.endsWith('_test'));
+  await new Promise<void>((resolve) => smtp.listen(0, '127.0.0.1', resolve));
+  process.env.SMTP_HOST = '127.0.0.1';
+  process.env.SMTP_PORT = String((smtp.server.address() as AddressInfo).port);
+  process.env.FRONTEND_ORIGIN = origin;
+  app = await createApp();
+  await app.listen(0, '127.0.0.1');
+  baseUrl = await app.getUrl();
+  prisma = app.get(PrismaService);
+});
+
+after(async () => {
+  if (prisma) await prisma.user.deleteMany({ where: { email } });
+  if (app) await app.close();
+  await new Promise<void>((resolve, reject) =>
+    smtp.close((error?: Error) => (error ? reject(error) : resolve())),
+  );
+});
+
+test('cadastro valida campos, normaliza e impede contas duplicadas', async () => {
+  assert.equal(
+    (await post('register', { name: '  ', email, password })).status,
+    400,
+  );
+  assert.equal(
+    (await post('register', { name: 'Aluno', email, password, role: 'ADMIN' }))
+      .status,
+    400,
+  );
+  const response = await post('register', {
+    name: '  Aluno  ',
+    email: email.toUpperCase(),
+    password,
+  });
+  assert.equal(response.status, 201);
+  const user = (await response.json()) as Record<string, unknown>;
+  assert.equal(user.name, 'Aluno');
+  assert.equal(user.email, email);
+  assert.deepEqual(Object.keys(user).sort(), ['email', 'id', 'name']);
+  const stored = await prisma.user.findUniqueOrThrow({ where: { email } });
+  assert.notEqual(stored.passwordHash, password);
+  assert.equal(
+    (await post('register', { name: 'Outro', email, password })).status,
+    409,
+  );
+});
+
+test('login usa credenciais válidas, sessão opaca e cookie protegido', async () => {
+  assert.equal(
+    (await post('login', { email, password: 'senha errada' })).status,
+    401,
+  );
+  const response = await post('login', { email, password });
+  assert.equal(response.status, 200);
+  const setCookie = response.headers.get('set-cookie') ?? '';
+  assert.match(setCookie, /HttpOnly/);
+  assert.match(setCookie, /SameSite=Strict/);
+  cookie = setCookie.split(';')[0];
+  const body = (await response.json()) as Record<string, unknown>;
+  assert.deepEqual(Object.keys(body).sort(), ['email', 'id', 'name']);
+  assert.equal((await fetch(baseUrl + '/api/auth/me')).status, 401);
+  const me = await fetch(baseUrl + '/api/auth/me', { headers: { cookie } });
+  assert.equal(me.status, 200);
+  assert.equal(me.headers.get('cache-control'), 'no-store');
+  assert.equal(((await me.json()) as { email: string }).email, email);
+  const session = await prisma.authSession.findFirstOrThrow({
+    where: { user: { email } },
+  });
+  assert.notEqual(session.tokenHash, cookie.split('=')[1]);
+});
+
+test('ações de escrita rejeitam outra origem e preservam a sessão', async () => {
+  assert.equal(
+    (
+      await post('logout', undefined, {
+        origin: 'https://atacante.example',
+        cookie,
+      })
+    ).status,
+    403,
+  );
+  assert.equal(
+    (
+      await fetch(baseUrl + '/api/auth/logout', {
+        method: 'POST',
+        headers: { cookie },
+      })
+    ).status,
+    403,
+  );
+  assert.equal(
+    (await fetch(baseUrl + '/api/auth/me', { headers: { cookie } })).status,
+    200,
+  );
+});
+
+test('recuperação responde igualmente e envia token aleatório por SMTP', async () => {
+  const unknown = await post('forgot-password', {
+    email: 'desconhecido@example.test',
+  });
+  const known = await post('forgot-password', { email });
+  assert.equal(unknown.status, 202);
+  assert.equal(known.status, 202);
+  assert.equal(await unknown.text(), await known.text());
+  assert.equal(messages.length, 1);
+  const token = tokenFromLastMessage();
+  const user = await prisma.user.findUniqueOrThrow({ where: { email } });
+  assert.ok(
+    user.passwordResetExpiresAt && user.passwordResetExpiresAt > new Date(),
+  );
+  assert.notEqual(user.passwordResetHash, token);
+});
+
+test('token expira, só funciona uma vez e troca de senha invalida sessões', async () => {
+  let token = tokenFromLastMessage();
+  await prisma.user.update({
+    where: { email },
+    data: { passwordResetExpiresAt: new Date(Date.now() - 1000) },
+  });
+  assert.equal(
+    (await post('reset-password', { token, password: newPassword })).status,
+    400,
+  );
+  assert.equal((await post('forgot-password', { email })).status, 202);
+  token = tokenFromLastMessage();
+  const results = await Promise.all([
+    post('reset-password', { token, password: newPassword }),
+    post('reset-password', { token, password: newPassword }),
+  ]);
+  assert.deepEqual(
+    results.map((response) => response.status).sort(),
+    [200, 400],
+  );
+  assert.equal(
+    (await fetch(baseUrl + '/api/auth/me', { headers: { cookie } })).status,
+    401,
+  );
+  assert.equal((await post('login', { email, password })).status, 401);
+  const login = await post('login', { email, password: newPassword });
+  assert.equal(login.status, 200);
+  const newCookie = (login.headers.get('set-cookie') ?? '').split(';')[0];
+  assert.equal(
+    (await post('logout', undefined, { cookie: newCookie })).status,
+    200,
+  );
+  assert.equal(
+    (await fetch(baseUrl + '/api/auth/me', { headers: { cookie: newCookie } }))
+      .status,
+    401,
+  );
+});
+
+test('limita tentativas consecutivas de autenticação', async () => {
+  const statuses: number[] = [];
+  for (let index = 0; index < 12; index++)
+    statuses.push(
+      (await post('login', { email, password: 'incorreta' })).status,
+    );
+  assert.ok(statuses.includes(429));
+});
