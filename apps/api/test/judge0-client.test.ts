@@ -1,45 +1,96 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  ExecutionConfigurationError,
   ExecutionRequestError,
   Judge0Client,
 } from '../src/modules/execution/infrastructure/judge0-client';
 
 const token = 'ab'.repeat(32);
 const origin = 'http://127.0.0.1:2358';
+const safeConfig = {
+  allow_enable_network: false,
+  enable_network: false,
+  enable_compiler_options: false,
+  enable_command_line_arguments: false,
+  enable_callbacks: false,
+  enable_additional_files: false,
+  enable_batched_submissions: false,
+  enable_wait_result: false,
+  enable_per_process_and_thread_time_limit: false,
+  enable_per_process_and_thread_memory_limit: false,
+  allow_enable_per_process_and_thread_time_limit: false,
+  allow_enable_per_process_and_thread_memory_limit: false,
+  max_cpu_time_limit: 2,
+  max_cpu_extra_time: 0.5,
+  max_wall_time_limit: 6,
+  max_memory_limit: 128000,
+  max_stack_limit: 64000,
+  max_number_of_runs: 1,
+  max_max_processes_and_or_threads: 20,
+  max_max_file_size: 512,
+  max_queue_size: 10,
+};
+
+function withSafePreflight(fetchImpl: typeof fetch): typeof fetch {
+  return async (url, options) => {
+    if (url === `${origin}/languages`) {
+      assert.equal(
+        (options?.headers as Record<string, string>)['X-Auth-Token'],
+        undefined,
+      );
+      return new Response(null, { status: 401 });
+    }
+    if (url === `${origin}/config_info`) {
+      assert.equal(
+        (options?.headers as Record<string, string>)['X-Auth-Token'],
+        token,
+      );
+      return Response.json(safeConfig);
+    }
+    return fetchImpl(url, options);
+  };
+}
 
 test('envia C e casos em base64 com limites, sem esperar execução', async () => {
   let calls = 0;
-  const client = new Judge0Client(origin, token, async (url, options) => {
-    calls++;
-    assert.equal(url, `${origin}/submissions?base64_encoded=true&wait=false`);
-    assert.equal(options?.redirect, 'error');
-    assert.ok(options?.signal);
-    assert.equal(
-      (options?.headers as Record<string, string>)['X-Auth-Token'],
-      token,
-    );
-    const body = JSON.parse(options?.body as string) as Record<string, unknown>;
-    assert.equal(
-      Buffer.from(body.source_code as string, 'base64').toString(),
-      'código',
-    );
-    assert.equal(
-      Buffer.from(body.stdin as string, 'base64').toString(),
-      'entrada',
-    );
-    assert.equal(
-      Buffer.from(body.expected_output as string, 'base64').toString(),
-      'saída',
-    );
-    assert.equal(body.enable_network, false);
-    assert.equal(body.cpu_time_limit, 2);
-    assert.equal(body.wall_time_limit, 6);
-    assert.equal(body.memory_limit, 128000);
-    assert.equal(body.max_processes_and_or_threads, 20);
-    assert.equal(body.max_file_size, 512);
-    return Response.json({ token: 'id-123' }, { status: 201 });
-  });
+  const client = new Judge0Client(
+    origin,
+    token,
+    withSafePreflight(async (url, options) => {
+      calls++;
+      assert.equal(url, `${origin}/submissions?base64_encoded=true&wait=false`);
+      assert.equal(options?.redirect, 'error');
+      assert.ok(options?.signal);
+      assert.equal(
+        (options?.headers as Record<string, string>)['X-Auth-Token'],
+        token,
+      );
+      const body = JSON.parse(options?.body as string) as Record<
+        string,
+        unknown
+      >;
+      assert.equal(
+        Buffer.from(body.source_code as string, 'base64').toString(),
+        'código',
+      );
+      assert.equal(
+        Buffer.from(body.stdin as string, 'base64').toString(),
+        'entrada',
+      );
+      assert.equal(
+        Buffer.from(body.expected_output as string, 'base64').toString(),
+        'saída',
+      );
+      assert.equal(body.enable_network, false);
+      assert.equal(body.cpu_time_limit, 2);
+      assert.equal(body.wall_time_limit, 6);
+      assert.equal(body.memory_limit, 128000);
+      assert.equal(body.max_processes_and_or_threads, 20);
+      assert.equal(body.max_file_size, 512);
+      return Response.json({ token: 'id-123' }, { status: 201 });
+    }),
+  );
   assert.equal(
     await client.submit({
       languageId: 50,
@@ -81,10 +132,14 @@ test('não repete envio incerto e não expõe credenciais ou resposta do executo
     () => new Response(`segredo ${token}`, { status: 500 }),
   ]) {
     let calls = 0;
-    const client = new Judge0Client(origin, token, async () => {
-      calls++;
-      return response();
-    });
+    const client = new Judge0Client(
+      origin,
+      token,
+      withSafePreflight(async () => {
+        calls++;
+        return response();
+      }),
+    );
     await assert.rejects(
       client.submit({
         languageId: 50,
@@ -101,6 +156,80 @@ test('não repete envio incerto e não expõe credenciais ou resposta do executo
     );
     assert.equal(calls, 1);
   }
+});
+
+test('bloqueia envios se autenticação ou limites mudarem, e confere novamente a cada envio', async () => {
+  for (const override of [
+    { anonymous: 200 },
+    { config: { enable_network: true } },
+    { config: { max_memory_limit: 512000 } },
+    { config: { max_queue_size: null } },
+    { config: { enable_per_process_and_thread_time_limit: true } },
+  ]) {
+    let posts = 0;
+    const client = new Judge0Client(origin, token, async (url) => {
+      if (url === `${origin}/languages`)
+        return new Response(null, { status: override.anonymous ?? 401 });
+      if (url === `${origin}/config_info`)
+        return Response.json({ ...safeConfig, ...override.config });
+      posts++;
+      return Response.json({ token: 'id-123' });
+    });
+    await assert.rejects(
+      client.submit({
+        languageId: 50,
+        sourceCode: '',
+        stdin: '',
+        expectedOutput: '',
+      }),
+      ExecutionConfigurationError,
+    );
+    assert.equal(posts, 0);
+  }
+
+  let configSafe = true;
+  let posts = 0;
+  const client = new Judge0Client(origin, token, async (url) => {
+    if (url === `${origin}/languages`)
+      return new Response(null, { status: 401 });
+    if (url === `${origin}/config_info`)
+      return Response.json({ ...safeConfig, enable_network: !configSafe });
+    posts++;
+    return Response.json({ token: 'id-123' });
+  });
+  const input = {
+    languageId: 50,
+    sourceCode: '',
+    stdin: '',
+    expectedOutput: '',
+  };
+  await client.submit(input);
+  configSafe = false;
+  await assert.rejects(client.submit(input), ExecutionConfigurationError);
+  assert.equal(posts, 1);
+});
+
+test('falha de verificação é indisponibilidade, sem enviar código ao executor', async () => {
+  let calls = 0;
+  const client = new Judge0Client(origin, token, async () => {
+    calls++;
+    throw new Error(`segredo ${token}`);
+  });
+  await assert.rejects(
+    client.submit({
+      languageId: 50,
+      sourceCode: '',
+      stdin: '',
+      expectedOutput: '',
+    }),
+    (error: unknown) => {
+      assert.ok(error instanceof ExecutionRequestError);
+      assert.equal(error.outcome, 'unavailable');
+      assert.ok(!error.message.includes(token));
+      return true;
+    },
+  );
+  assert.equal(calls, 1);
 });
 
 test('rejeita origem não local, identificador inseguro e resposta de estado inválida', async () => {

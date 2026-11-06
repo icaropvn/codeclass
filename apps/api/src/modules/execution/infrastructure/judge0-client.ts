@@ -20,6 +20,39 @@ export class ExecutionRequestError extends Error {
   }
 }
 
+export class ExecutionConfigurationError extends Error {
+  constructor() {
+    super('A configuração do executor não atende aos limites locais.');
+  }
+}
+
+const disabledFeatures = [
+  'allow_enable_network',
+  'enable_network',
+  'enable_compiler_options',
+  'enable_command_line_arguments',
+  'enable_callbacks',
+  'enable_additional_files',
+  'enable_batched_submissions',
+  'enable_wait_result',
+  'enable_per_process_and_thread_time_limit',
+  'enable_per_process_and_thread_memory_limit',
+  'allow_enable_per_process_and_thread_time_limit',
+  'allow_enable_per_process_and_thread_memory_limit',
+];
+
+const maximumLimits: Record<string, number> = {
+  max_cpu_time_limit: 2,
+  max_cpu_extra_time: 0.5,
+  max_wall_time_limit: 6,
+  max_memory_limit: 128000,
+  max_stack_limit: 64000,
+  max_number_of_runs: 1,
+  max_max_processes_and_or_threads: 20,
+  max_max_file_size: 512,
+  max_queue_size: 10,
+};
+
 export class Judge0Client {
   private readonly base: string;
 
@@ -69,6 +102,39 @@ export class Judge0Client {
     }
   }
 
+  async verifyConfiguration(): Promise<void> {
+    let anonymous: Response;
+    try {
+      anonymous = await this.fetchImpl(`${this.base}/languages`, {
+        method: 'GET',
+        headers: {},
+        redirect: 'error',
+        signal: AbortSignal.timeout(10000),
+      });
+    } catch {
+      throw new ExecutionRequestError('unavailable');
+    }
+    if (anonymous.status !== 401) throw new ExecutionConfigurationError();
+
+    const config = await this.request('/config_info');
+    if (!config || typeof config !== 'object' || Array.isArray(config))
+      throw new ExecutionConfigurationError();
+    const values = config as Record<string, unknown>;
+    if (
+      disabledFeatures.some((feature) => values[feature] !== false) ||
+      Object.entries(maximumLimits).some(([field, max]) => {
+        const value = values[field];
+        return (
+          typeof value !== 'number' ||
+          !Number.isFinite(value) ||
+          value <= 0 ||
+          value > max
+        );
+      })
+    )
+      throw new ExecutionConfigurationError();
+  }
+
   async submit(input: {
     languageId: number;
     sourceCode: string;
@@ -77,6 +143,7 @@ export class Judge0Client {
   }): Promise<string> {
     if (!Number.isSafeInteger(input.languageId) || input.languageId < 1)
       throw new Error('Linguagem do executor inválida.');
+    await this.verifyConfiguration();
     const base64 = (value: string) =>
       Buffer.from(value, 'utf8').toString('base64');
     const result = await this.request(

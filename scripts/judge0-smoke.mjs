@@ -2,28 +2,6 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { Judge0Client } from '../apps/api/src/modules/execution/infrastructure/judge0-client.ts';
 
-const disabledFeatures = [
-  'allow_enable_network',
-  'enable_network',
-  'enable_compiler_options',
-  'enable_command_line_arguments',
-  'enable_callbacks',
-  'enable_additional_files',
-  'enable_batched_submissions',
-  'enable_wait_result',
-];
-const limits = {
-  max_cpu_time_limit: 2,
-  max_cpu_extra_time: 0.5,
-  max_wall_time_limit: 6,
-  max_memory_limit: 128000,
-  max_stack_limit: 64000,
-  max_number_of_runs: 1,
-  max_max_processes_and_or_threads: 20,
-  max_max_file_size: 512,
-  max_queue_size: 10,
-};
-
 export function localAddress(value) {
   const url = new URL(value);
   if (
@@ -54,18 +32,17 @@ export async function validateJudge0({
     throw new Error('Defina um token local de autenticação válido.');
 
   async function request(path, options = {}) {
-    const headers = options.auth === false ? {} : { 'X-Auth-Token': token };
     const response = await fetchImpl(base + path, {
       method: options.body ? 'POST' : 'GET',
       headers: {
-        ...headers,
+        'X-Auth-Token': token,
         ...(options.body ? { 'Content-Type': 'application/json' } : {}),
       },
       body: options.body ? JSON.stringify(options.body) : undefined,
       redirect: 'error',
       signal: AbortSignal.timeout(10000),
     });
-    if (options.auth === false || options.returnResponse) return response;
+    if (options.returnResponse) return response;
     if (!response.ok)
       throw new Error(
         `Judge0 retornou HTTP ${response.status} em ${path.split('?')[0]}.`,
@@ -73,32 +50,8 @@ export async function validateJudge0({
     return response.json();
   }
 
-  const anonymous = await request('/languages', { auth: false });
-  if (anonymous.status !== 401)
-    throw new Error('A instância não recusou acesso sem autenticação.');
-
-  const config = await request('/config_info');
-  for (const feature of disabledFeatures)
-    if (config[feature] !== false)
-      throw new Error(`Configuração insegura ou ausente: ${feature}.`);
-  for (const [field, max] of Object.entries(limits)) {
-    if (
-      typeof config[field] !== 'number' ||
-      config[field] <= 0 ||
-      config[field] > max
-    )
-      throw new Error(`Limite inválido ou ausente: ${field}.`);
-  }
-  if (
-    config.enable_per_process_and_thread_time_limit !== false ||
-    config.enable_per_process_and_thread_memory_limit !== false ||
-    config.allow_enable_per_process_and_thread_time_limit !== false ||
-    config.allow_enable_per_process_and_thread_memory_limit !== false
-  ) {
-    throw new Error(
-      'Os limites precisam ser aplicados ao conjunto de processos.',
-    );
-  }
+  const executor = new Judge0Client(base, token, fetchImpl);
+  await executor.verifyConfiguration();
 
   const languages = await request('/languages');
   if (!Array.isArray(languages))
@@ -112,7 +65,6 @@ export async function validateJudge0({
   if (!language) throw new Error('Compilador de C não encontrado.');
 
   const base64 = (value) => Buffer.from(value, 'utf8').toString('base64');
-  const executor = new Judge0Client(base, token, fetchImpl);
   for (const probe of [
     { name: 'pedido de habilitação de rede', values: { enable_network: true } },
     { name: 'limite de CPU acima do máximo', values: { cpu_time_limit: 3 } },
