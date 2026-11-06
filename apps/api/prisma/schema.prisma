@@ -13,6 +13,10 @@ enum ActivityKind {
   CODING
 }
 
+enum SubmissionStatus {
+  RECORDED
+}
+
 model LearningTrack {
   id          String     @id @default(uuid()) @db.Uuid
   slug        String     @unique
@@ -39,6 +43,7 @@ model Activity {
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
   drafts      ActivityDraft[]
+  submissions Submission[]
 
   @@unique([trackId, slug])
   @@unique([trackId, position])
@@ -55,6 +60,7 @@ model User {
   passwordResetExpiresAt DateTime?
   sessions               AuthSession[]
   drafts                 ActivityDraft[]
+  submissions            Submission[]
   createdAt              DateTime      @default(now())
   updatedAt              DateTime      @updatedAt
 }
@@ -84,4 +90,19 @@ model ActivityDraft {
 
   @@unique([userId, activityId])
   @@index([activityId])
+}
+
+model Submission {
+  id         String           @id @default(uuid()) @db.Uuid
+  userId     String           @db.Uuid
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activityId String           @db.Uuid
+  activity   Activity         @relation(fields: [activityId], references: [id], onDelete: Restrict)
+  requestKey String           @db.Uuid
+  sourceCode String
+  status     SubmissionStatus @default(RECORDED)
+  createdAt  DateTime         @default(now())
+
+  @@unique([userId, requestKey])
+  @@index([userId, activityId, createdAt])
 }

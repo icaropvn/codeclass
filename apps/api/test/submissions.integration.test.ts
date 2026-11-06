@@ -1,0 +1,300 @@
+import assert from 'node:assert/strict';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { after, before, test } from 'node:test';
+import { createApp } from '../src/create-app';
+import { PrismaService } from '../src/platform/database/prisma.service';
+
+let app: Awaited<ReturnType<typeof createApp>>;
+let prisma: PrismaService;
+let base: string;
+const origin = 'http://127.0.0.1:5173';
+const users = [randomUUID(), randomUUID(), randomUUID()];
+const cookies = users.map(
+  () => 'codeclass_session=' + randomBytes(32).toString('base64url'),
+);
+const trackId = randomUUID();
+const hiddenTrackId = randomUUID();
+const activityId = randomUUID();
+const otherId = randomUUID();
+const theoryId = randomUUID();
+const hiddenId = randomUUID();
+const draftId = randomUUID();
+const key = randomUUID();
+let submissionId = '';
+
+function url(track = trackId, activity = activityId) {
+  return `${base}/api/tracks/${track}/activities/${activity}/submissions`;
+}
+function post(
+  cookie: string,
+  body: unknown,
+  track = trackId,
+  activity = activityId,
+  requestOrigin = origin,
+) {
+  return fetch(url(track, activity), {
+    method: 'POST',
+    headers: {
+      cookie,
+      origin: requestOrigin,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+}
+function get(cookie: string, path = '') {
+  return fetch(url() + path, { headers: { cookie } });
+}
+
+before(async () => {
+  assert.ok(new URL(process.env.DATABASE_URL ?? '').pathname.endsWith('_test'));
+  process.env.FRONTEND_ORIGIN = origin;
+  app = await createApp();
+  await app.listen(0, '127.0.0.1');
+  base = await app.getUrl();
+  prisma = app.get(PrismaService);
+  await prisma.user.createMany({
+    data: users.map((id) => ({
+      id,
+      name: 'Aluno teste',
+      email: `${id}@example.test`,
+      passwordHash: 'fixture',
+    })),
+  });
+  await prisma.authSession.createMany({
+    data: users.map((id, index) => ({
+      userId: id,
+      tokenHash: createHash('sha256')
+        .update(cookies[index].split('=')[1])
+        .digest('hex'),
+      authVersion: 0,
+      expiresAt: new Date(Date.now() + 60_000),
+    })),
+  });
+  await prisma.learningTrack.createMany({
+    data: [
+      {
+        id: trackId,
+        slug: trackId,
+        title: 'Trilha',
+        description: 'Fixture',
+        position: 910,
+        published: true,
+      },
+      {
+        id: hiddenTrackId,
+        slug: hiddenTrackId,
+        title: 'Trilha privada',
+        description: 'Fixture',
+        position: 911,
+        published: false,
+      },
+    ],
+  });
+  await prisma.activity.createMany({
+    data: [
+      {
+        id: activityId,
+        trackId,
+        slug: activityId,
+        title: 'Código',
+        content: 'Fixture',
+        position: 1,
+        kind: 'CODING',
+        published: true,
+      },
+      {
+        id: otherId,
+        trackId,
+        slug: otherId,
+        title: 'Outro código',
+        content: 'Fixture',
+        position: 2,
+        kind: 'CODING',
+        published: true,
+      },
+      {
+        id: theoryId,
+        trackId,
+        slug: theoryId,
+        title: 'Teoria',
+        content: 'Fixture',
+        position: 3,
+        kind: 'THEORY',
+        published: true,
+      },
+      {
+        id: draftId,
+        trackId,
+        slug: draftId,
+        title: 'Rascunho',
+        content: 'Fixture',
+        position: 4,
+        kind: 'CODING',
+        published: false,
+      },
+      {
+        id: hiddenId,
+        trackId: hiddenTrackId,
+        slug: hiddenId,
+        title: 'Privado',
+        content: 'Fixture',
+        position: 1,
+        kind: 'CODING',
+        published: true,
+      },
+    ],
+  });
+});
+
+after(async () => {
+  if (prisma) {
+    await prisma.user.deleteMany({ where: { id: { in: users } } });
+    await prisma.activity.deleteMany({
+      where: { trackId: { in: [trackId, hiddenTrackId] } },
+    });
+    await prisma.learningTrack.deleteMany({
+      where: { id: { in: [trackId, hiddenTrackId] } },
+    });
+  }
+  if (app) await app.close();
+});
+
+test('exige sessão, origem confiável e atividade de código publicada', async () => {
+  assert.equal((await fetch(url())).status, 401);
+  assert.equal(
+    (await post('', { requestKey: key, sourceCode: 'a' })).status,
+    401,
+  );
+  assert.equal(
+    (
+      await post(
+        cookies[0],
+        { requestKey: key, sourceCode: 'a' },
+        trackId,
+        activityId,
+        'https://atacante.example',
+      )
+    ).status,
+    403,
+  );
+  for (const [track, activity] of [
+    [trackId, theoryId],
+    [trackId, draftId],
+    [hiddenTrackId, hiddenId],
+    [hiddenTrackId, activityId],
+  ]) {
+    assert.equal(
+      (
+        await post(
+          cookies[0],
+          { requestKey: randomUUID(), sourceCode: 'a' },
+          track,
+          activity,
+        )
+      ).status,
+      404,
+    );
+    assert.equal(
+      (await fetch(url(track, activity), { headers: { cookie: cookies[0] } }))
+        .status,
+      404,
+    );
+  }
+});
+
+test('registra idempotentemente em concorrência e preserva o código da tentativa', async () => {
+  const body = { requestKey: key, sourceCode: 'int main(void) { return 0; }' };
+  const responses = await Promise.all([
+    post(cookies[0], body),
+    post(cookies[0], body),
+  ]);
+  assert.deepEqual(
+    responses.map((response) => response.status),
+    [201, 201],
+  );
+  const first = (await responses[0].json()) as Record<string, string>;
+  const second = await responses[1].json();
+  assert.deepEqual(first, second);
+  assert.equal(first.status, 'RECORDED');
+  assert.equal(first.sourceCode, body.sourceCode);
+  assert.equal(first.requestKey, key);
+  submissionId = first.id;
+  assert.equal(responses[0].headers.get('cache-control'), 'no-store');
+  assert.equal(
+    await prisma.submission.count({ where: { userId: users[0] } }),
+    1,
+  );
+  assert.equal(
+    (await post(cookies[0], { ...body, sourceCode: 'outro' })).status,
+    409,
+  );
+  assert.equal((await post(cookies[0], body, trackId, otherId)).status, 409);
+  assert.deepEqual(
+    await (await get(cookies[0], `/${submissionId}`)).json(),
+    first,
+  );
+  assert.deepEqual(await (await get(cookies[0])).json(), [first]);
+});
+
+test('somente o aluno dono pode acessar suas tentativas e cada aluno tem suas próprias chaves', async () => {
+  assert.equal((await get(cookies[1], `/${submissionId}`)).status, 404);
+  assert.deepEqual(await (await get(cookies[1])).json(), []);
+  const response = await post(cookies[1], {
+    requestKey: key,
+    sourceCode: 'outra conta',
+  });
+  assert.equal(response.status, 201);
+  const own = (await response.json()) as Record<string, string>;
+  assert.notEqual(own.id, submissionId);
+  assert.equal(own.sourceCode, 'outra conta');
+  assert.equal((await get(cookies[0], `/${own.id}`)).status, 404);
+});
+
+test('valida campos e impede dados arbitrários ou identificação de outro aluno', async () => {
+  for (const body of [
+    { sourceCode: 'x' },
+    { requestKey: 'invalid', sourceCode: 'x' },
+    { requestKey: randomUUID(), sourceCode: 'x'.repeat(65537) },
+    { requestKey: randomUUID(), sourceCode: 'x', userId: users[0] },
+    { requestKey: randomUUID(), sourceCode: 'x', status: 'ACCEPTED' },
+  ])
+    assert.equal((await post(cookies[1], body)).status, 400);
+  assert.equal((await get(cookies[1], '/not-a-uuid')).status, 400);
+});
+
+test('limita tentativas de escrita por aluno sem afetar a consulta', async () => {
+  for (let i = 0; i < 10; i++) {
+    assert.equal(
+      (
+        await post(cookies[2], {
+          requestKey: randomUUID(),
+          sourceCode: 'teste',
+        })
+      ).status,
+      201,
+    );
+  }
+  assert.equal(
+    (await post(cookies[2], { requestKey: randomUUID(), sourceCode: 'teste' }))
+      .status,
+    429,
+  );
+  const list = await get(cookies[2]);
+  assert.equal(list.status, 200);
+  assert.equal(((await list.json()) as unknown[]).length, 10);
+});
+
+test('mantém a tentativa após reiniciar a API', async () => {
+  await app.close();
+  app = await createApp();
+  await app.listen(0, '127.0.0.1');
+  base = await app.getUrl();
+  prisma = app.get(PrismaService);
+  const response = await get(cookies[0], `/${submissionId}`);
+  assert.equal(response.status, 200);
+  assert.equal(
+    ((await response.json()) as { requestKey: string }).requestKey,
+    key,
+  );
+});
