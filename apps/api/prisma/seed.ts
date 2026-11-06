@@ -47,6 +47,59 @@ async function seed() {
       update: {},
     });
   }
+
+  // Only attach the pilot case to the unchanged seeded exercise. Existing
+  // editorial changes or an existing evaluation revision are left intact.
+  const pilot = activities.find((activity) => activity.slug === 'ola-mundo')!;
+  await prisma.$transaction(async (tx) => {
+    const activity = await tx.activity.findUnique({
+      where: { trackId_slug: { trackId: track.id, slug: pilot.slug } },
+      select: { id: true, content: true, kind: true, gradingRevision: true },
+    });
+    if (
+      !activity ||
+      activity.content !== pilot.content ||
+      activity.kind !== 'CODING' ||
+      activity.gradingRevision !== null
+    )
+      return;
+
+    const testCase = await tx.activityTestCase.upsert({
+      where: {
+        activityId_revision_position: {
+          activityId: activity.id,
+          revision: 1,
+          position: 1,
+        },
+      },
+      create: {
+        activityId: activity.id,
+        revision: 1,
+        position: 1,
+        stdin: '',
+        expectedOutput: 'Olá, mundo!\n',
+      },
+      update: {},
+    });
+    const count = await tx.activityTestCase.count({
+      where: { activityId: activity.id, revision: 1 },
+    });
+    if (
+      count !== 1 ||
+      testCase.stdin !== '' ||
+      testCase.expectedOutput !== 'Olá, mundo!\n'
+    )
+      return;
+    await tx.activity.updateMany({
+      where: {
+        id: activity.id,
+        kind: 'CODING',
+        content: pilot.content,
+        gradingRevision: null,
+      },
+      data: { gradingRevision: 1 },
+    });
+  });
 }
 
 void seed()

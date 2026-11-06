@@ -3,6 +3,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../platform/database/prisma.service';
@@ -19,8 +20,12 @@ const responseFields = {
 export class SubmissionsService {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
-  private async requireActivity(trackId: string, activityId: string) {
-    const activity = await this.prisma.activity.findFirst({
+  private async requireActivity(
+    trackId: string,
+    activityId: string,
+    db: Prisma.TransactionClient = this.prisma,
+  ) {
+    const activity = await db.activity.findFirst({
       where: {
         id: activityId,
         trackId,
@@ -28,9 +33,37 @@ export class SubmissionsService {
         published: true,
         track: { published: true },
       },
-      select: { id: true },
+      select: { id: true, gradingRevision: true },
     });
     if (!activity) throw new NotFoundException('Atividade não encontrada.');
+    return activity;
+  }
+
+  private async existing(
+    userId: string,
+    requestKey: string,
+    activityId: string,
+    sourceCode: string,
+  ) {
+    const existing = await this.prisma.submission.findUnique({
+      where: { userId_requestKey: { userId, requestKey } },
+      select: { ...responseFields, activityId: true },
+    });
+    if (!existing) return null;
+    if (
+      existing.activityId !== activityId ||
+      existing.sourceCode !== sourceCode
+    )
+      throw new ConflictException(
+        'Chave de envio já utilizada para outra tentativa.',
+      );
+    return {
+      id: existing.id,
+      requestKey: existing.requestKey,
+      sourceCode: existing.sourceCode,
+      status: existing.status,
+      createdAt: existing.createdAt,
+    };
   }
 
   async record(
@@ -41,36 +74,57 @@ export class SubmissionsService {
     sourceCode: string,
   ) {
     await this.requireActivity(trackId, activityId);
+    const existing = await this.existing(
+      userId,
+      requestKey,
+      activityId,
+      sourceCode,
+    );
+    if (existing) return existing;
     try {
-      return await this.prisma.submission.create({
-        data: { userId, activityId, requestKey, sourceCode },
-        select: responseFields,
-      });
+      return await this.prisma.$transaction(
+        async (tx) => {
+          const activity = await this.requireActivity(trackId, activityId, tx);
+          const cases =
+            activity.gradingRevision === null
+              ? []
+              : await tx.activityTestCase.findMany({
+                  where: { activityId, revision: activity.gradingRevision },
+                  orderBy: { position: 'asc' },
+                  select: { position: true, stdin: true, expectedOutput: true },
+                });
+          if (activity.gradingRevision !== null && cases.length === 0)
+            throw new ServiceUnavailableException(
+              'Casos de avaliação indisponíveis.',
+            );
+          return tx.submission.create({
+            data: {
+              userId,
+              activityId,
+              requestKey,
+              sourceCode,
+              gradingRevision: activity.gradingRevision,
+              testCases: { create: cases },
+            },
+            select: responseFields,
+          });
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+      );
     } catch (error) {
       if (
         !(error instanceof Prisma.PrismaClientKnownRequestError) ||
         error.code !== 'P2002'
       )
         throw error;
-      const existing = await this.prisma.submission.findUnique({
-        where: { userId_requestKey: { userId, requestKey } },
-        select: { ...responseFields, activityId: true },
-      });
-      if (
-        !existing ||
-        existing.activityId !== activityId ||
-        existing.sourceCode !== sourceCode
-      )
-        throw new ConflictException(
-          'Chave de envio já utilizada para outra tentativa.',
-        );
-      return {
-        id: existing.id,
-        requestKey: existing.requestKey,
-        sourceCode: existing.sourceCode,
-        status: existing.status,
-        createdAt: existing.createdAt,
-      };
+      const previous = await this.existing(
+        userId,
+        requestKey,
+        activityId,
+        sourceCode,
+      );
+      if (!previous) throw error;
+      return previous;
     }
   }
 

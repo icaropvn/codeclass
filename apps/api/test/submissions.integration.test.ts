@@ -102,6 +102,7 @@ before(async () => {
         position: 1,
         kind: 'CODING',
         published: true,
+        gradingRevision: 1,
       },
       {
         id: otherId,
@@ -142,6 +143,24 @@ before(async () => {
         position: 1,
         kind: 'CODING',
         published: true,
+      },
+    ],
+  });
+  await prisma.activityTestCase.createMany({
+    data: [
+      {
+        activityId,
+        revision: 1,
+        position: 1,
+        stdin: 'entrada privada',
+        expectedOutput: 'resultado privado\n',
+      },
+      {
+        activityId,
+        revision: 1,
+        position: 2,
+        stdin: 'outra entrada',
+        expectedOutput: 'outro resultado\n',
       },
     ],
   });
@@ -237,6 +256,81 @@ test('registra idempotentemente em concorrência e preserva o código da tentati
   assert.deepEqual(await (await get(cookies[0])).json(), [first]);
 });
 
+test('preserva os casos originais privadamente e recusa revisão incompleta', async () => {
+  const saved = await prisma.submission.findUniqueOrThrow({
+    where: { id: submissionId },
+    select: {
+      gradingRevision: true,
+      testCases: {
+        orderBy: { position: 'asc' },
+        select: { position: true, stdin: true, expectedOutput: true },
+      },
+    },
+  });
+  assert.deepEqual(saved, {
+    gradingRevision: 1,
+    testCases: [
+      {
+        position: 1,
+        stdin: 'entrada privada',
+        expectedOutput: 'resultado privado\n',
+      },
+      {
+        position: 2,
+        stdin: 'outra entrada',
+        expectedOutput: 'outro resultado\n',
+      },
+    ],
+  });
+  const response = await (await get(cookies[0], `/${submissionId}`)).text();
+  assert.ok(!response.includes('entrada privada'));
+  assert.ok(!response.includes('resultado privado'));
+  assert.ok(!response.includes('gradingRevision'));
+  const activity = await (
+    await fetch(`${base}/api/tracks/${trackId}/activities/${activityId}`)
+  ).text();
+  assert.ok(!activity.includes('resultado privado'));
+  assert.ok(!activity.includes('gradingRevision'));
+
+  await prisma.activityTestCase.update({
+    where: {
+      activityId_revision_position: { activityId, revision: 1, position: 1 },
+    },
+    data: { expectedOutput: 'alterado depois\n' },
+  });
+  assert.equal(
+    (
+      await prisma.submissionTestCase.findFirstOrThrow({
+        where: { submissionId, position: 1 },
+      })
+    ).expectedOutput,
+    'resultado privado\n',
+  );
+  await prisma.activityTestCase.update({
+    where: {
+      activityId_revision_position: { activityId, revision: 1, position: 1 },
+    },
+    data: { expectedOutput: 'resultado privado\n' },
+  });
+  await prisma.activity.update({
+    where: { id: activityId },
+    data: { gradingRevision: 2 },
+  });
+  const original = {
+    requestKey: key,
+    sourceCode: 'int main(void) { return 0; }',
+  };
+  assert.equal((await post(cookies[0], original)).status, 201);
+  assert.equal(
+    (await post(cookies[0], { ...original, requestKey: randomUUID() })).status,
+    503,
+  );
+  await prisma.activity.update({
+    where: { id: activityId },
+    data: { gradingRevision: 1 },
+  });
+});
+
 test('somente o aluno dono pode acessar suas tentativas e cada aluno tem suas próprias chaves', async () => {
   assert.equal((await get(cookies[1], `/${submissionId}`)).status, 404);
   assert.deepEqual(await (await get(cookies[1])).json(), []);
@@ -249,6 +343,20 @@ test('somente o aluno dono pode acessar suas tentativas e cada aluno tem suas pr
   assert.notEqual(own.id, submissionId);
   assert.equal(own.sourceCode, 'outra conta');
   assert.equal((await get(cookies[0], `/${own.id}`)).status, 404);
+  const noCases = await post(
+    cookies[1],
+    { requestKey: randomUUID(), sourceCode: 'sem testes ainda' },
+    trackId,
+    otherId,
+  );
+  assert.equal(noCases.status, 201);
+  const noCasesId = ((await noCases.json()) as { id: string }).id;
+  const stored = await prisma.submission.findUniqueOrThrow({
+    where: { id: noCasesId },
+    select: { gradingRevision: true, _count: { select: { testCases: true } } },
+  });
+  assert.equal(stored.gradingRevision, null);
+  assert.equal(stored._count.testCases, 0);
 });
 
 test('valida campos e impede dados arbitrários ou identificação de outro aluno', async () => {

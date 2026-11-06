@@ -40,10 +40,12 @@ model Activity {
   position    Int
   published   Boolean       @default(false)
   starterCode String?
+  gradingRevision Int?
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
   drafts      ActivityDraft[]
   submissions Submission[]
+  testCases   ActivityTestCase[]
 
   @@unique([trackId, slug])
   @@unique([trackId, position])
@@ -101,8 +103,33 @@ model Submission {
   requestKey String           @db.Uuid
   sourceCode String
   status     SubmissionStatus @default(RECORDED)
+  gradingRevision Int?
+  testCases SubmissionTestCase[]
   createdAt  DateTime         @default(now())
 
   @@unique([userId, requestKey])
   @@index([userId, activityId, createdAt])
+}
+
+model ActivityTestCase {
+  id             String   @id @default(uuid()) @db.Uuid
+  activityId     String   @db.Uuid
+  activity       Activity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  revision       Int
+  position       Int
+  stdin          String
+  expectedOutput String
+
+  @@unique([activityId, revision, position])
+}
+
+model SubmissionTestCase {
+  id             String     @id @default(uuid()) @db.Uuid
+  submissionId   String     @db.Uuid
+  submission     Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  position       Int
+  stdin          String
+  expectedOutput String
+
+  @@unique([submissionId, position])
 }
