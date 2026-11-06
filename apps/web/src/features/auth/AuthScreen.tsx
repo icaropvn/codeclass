@@ -6,12 +6,21 @@ import type { components } from '../../shared/api/schema';
 type User = components['schemas']['UserDto'];
 type Mode = 'login' | 'register' | 'forgot' | 'reset';
 
-export function AuthScreen() {
+export function AuthScreen({
+  user,
+  onUserChange,
+  canLeave,
+  disableActions,
+}: {
+  user: User | null;
+  onUserChange: (user: User | null) => void;
+  canLeave: () => boolean;
+  disableActions: boolean;
+}) {
   const [resetToken, setResetToken] = useState(() =>
     new URLSearchParams(window.location.hash.slice(1)).get('redefinir-senha'),
   );
   const [mode, setMode] = useState<Mode>(resetToken ? 'reset' : 'login');
-  const [user, setUser] = useState<User | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -36,14 +45,14 @@ export function AuthScreen() {
     void api
       .GET('/api/auth/me')
       .then(({ data }) => {
-        if (active && data) setUser(data);
+        if (active && data) onUserChange(data);
       })
       .catch(() => {});
     return () => {
       active = false;
       window.removeEventListener('hashchange', readResetLink);
     };
-  }, []);
+  }, [onUserChange]);
 
   function selectMode(next: Mode) {
     setMode(next);
@@ -53,6 +62,7 @@ export function AuthScreen() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (mode === 'reset' && !canLeave()) return;
     const form = new FormData(event.currentTarget);
     const email = String(form.get('email') ?? '');
     const password = String(form.get('password') ?? '');
@@ -72,7 +82,7 @@ export function AuthScreen() {
           body: { email, password },
         });
         if (!response.ok || !data) throw new Error('Entrada recusada');
-        setUser(data);
+        onUserChange(data);
       } else if (mode === 'forgot') {
         const { response } = await api.POST('/api/auth/forgot-password', {
           body: { email },
@@ -88,7 +98,7 @@ export function AuthScreen() {
         });
         if (!response.ok) throw new Error('Redefinição recusada');
         setResetToken(null);
-        setUser(null);
+        onUserChange(null);
         setMode('login');
         setMessage('Senha alterada. Entre novamente.');
       }
@@ -102,12 +112,14 @@ export function AuthScreen() {
   }
 
   async function logout() {
+    if (!canLeave()) return;
     setBusy(true);
     setError('');
     try {
       const { response } = await api.POST('/api/auth/logout');
-      if (!response.ok) throw new Error('Saída recusada');
-      setUser(null);
+      if (!response.ok && response.status !== 401)
+        throw new Error('Saída recusada');
+      onUserChange(null);
       setMessage('Sessão encerrada.');
     } catch {
       setError('Não foi possível sair. Tente novamente.');
@@ -122,7 +134,7 @@ export function AuthScreen() {
         <p>
           Conectado como {user.name} ({user.email}).
         </p>
-        <button disabled={busy} onClick={() => void logout()}>
+        <button disabled={busy || disableActions} onClick={() => void logout()}>
           Sair
         </button>
         {error && <p role="alert">{error}</p>}

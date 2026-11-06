@@ -30,16 +30,7 @@ import {
   UserDto,
 } from './auth.dto';
 import { AuthRateGuard, OriginGuard } from './auth.guards';
-
-const cookieName = 'codeclass_session';
-function sessionToken(req: Request): string | undefined {
-  const matches = (req.headers.cookie ?? '')
-    .split(';')
-    .map((part) => part.trim())
-    .filter((part) => part.startsWith(`${cookieName}=`));
-  if (matches.length !== 1) return undefined;
-  return matches[0].slice(cookieName.length + 1);
-}
+import { cookieName, sessionToken } from './session-cookie';
 
 @ApiTags('auth')
 @UseGuards(OriginGuard, AuthRateGuard)

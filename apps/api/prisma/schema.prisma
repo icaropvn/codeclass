@@ -38,6 +38,7 @@ model Activity {
   starterCode String?
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
+  drafts      ActivityDraft[]
 
   @@unique([trackId, slug])
   @@unique([trackId, position])
@@ -53,6 +54,7 @@ model User {
   passwordResetHash      String?       @unique
   passwordResetExpiresAt DateTime?
   sessions               AuthSession[]
+  drafts                 ActivityDraft[]
   createdAt              DateTime      @default(now())
   updatedAt              DateTime      @updatedAt
 }
@@ -68,4 +70,18 @@ model AuthSession {
 
   @@index([userId])
   @@index([expiresAt])
+}
+
+model ActivityDraft {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @db.Uuid
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activityId String   @db.Uuid
+  activity   Activity @relation(fields: [activityId], references: [id], onDelete: Restrict)
+  sourceCode String
+  version    Int      @default(1)
+  updatedAt  DateTime @updatedAt
+
+  @@unique([userId, activityId])
+  @@index([activityId])
 }

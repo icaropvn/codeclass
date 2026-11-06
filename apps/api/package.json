@@ -9,7 +9,7 @@
     "build": "tsc -p tsconfig.build.json",
     "build:watch": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
     "typecheck": "tsc --noEmit",
-    "test": "tsc -p tsconfig.test.json && node --test dist-test/test/environment.test.js",
+    "test": "tsc -p tsconfig.test.json && node --test dist-test/test/environment.test.js dist-test/test/judge0-client.test.js",
     "test:integration": "tsc -p tsconfig.test.json && node --test --test-concurrency=1 dist-test/test/*.integration.test.js",
     "contract:export": "node --env-file-if-exists=../../.env dist/export-openapi.js",
     "db:generate": "prisma generate",

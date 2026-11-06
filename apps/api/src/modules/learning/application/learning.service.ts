@@ -1,4 +1,10 @@
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../platform/database/prisma.service';
 
 @Injectable()
@@ -55,5 +61,61 @@ export class LearningService {
     });
     if (!activity) throw new NotFoundException('Atividade nao encontrada.');
     return activity;
+  }
+
+  private async requireCodingActivity(trackId: string, activityId: string) {
+    const activity = await this.prisma.activity.findFirst({
+      where: {
+        id: activityId,
+        trackId,
+        kind: 'CODING',
+        published: true,
+        track: { published: true },
+      },
+      select: { id: true },
+    });
+    if (!activity) throw new NotFoundException('Atividade não encontrada.');
+  }
+
+  async getDraft(userId: string, trackId: string, activityId: string) {
+    await this.requireCodingActivity(trackId, activityId);
+    const draft = await this.prisma.activityDraft.findUnique({
+      where: { userId_activityId: { userId, activityId } },
+      select: { sourceCode: true, version: true },
+    });
+    return draft ?? { sourceCode: null, version: null };
+  }
+
+  async saveDraft(
+    userId: string,
+    trackId: string,
+    activityId: string,
+    sourceCode: string,
+    expectedVersion: number | null,
+  ) {
+    await this.requireCodingActivity(trackId, activityId);
+    if (expectedVersion === null) {
+      try {
+        return await this.prisma.activityDraft.create({
+          data: { userId, activityId, sourceCode },
+          select: { sourceCode: true, version: true },
+        });
+      } catch (error) {
+        if (
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === 'P2002'
+        )
+          throw new ConflictException('Rascunho alterado em outra sessão.');
+        throw error;
+      }
+    }
+    const drafts = await this.prisma.activityDraft.updateManyAndReturn({
+      where: { userId, activityId, version: expectedVersion },
+      data: { sourceCode, version: { increment: 1 } },
+      select: { sourceCode: true, version: true },
+    });
+    if (drafts.length !== 1)
+      throw new ConflictException('Rascunho alterado em outra sessão.');
+    return drafts[0];
   }
 }

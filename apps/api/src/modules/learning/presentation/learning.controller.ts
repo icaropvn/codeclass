@@ -1,15 +1,33 @@
-import { Controller, Get, Inject, Param, ParseUUIDPipe } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  Inject,
+  Param,
+  ParseUUIDPipe,
+  Put,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import { OriginGuard } from '../../auth/presentation/auth.guards';
+import { SessionGuard } from '../../auth/presentation/session.guard';
+import type { AuthenticatedRequest } from '../../auth/presentation/session.guard';
 import {
   ApiBadRequestResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiTags,
+  ApiConflictResponse,
+  ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { LearningService } from '../application/learning.service';
 import {
   ActivityDetailDto,
   TrackDetailDto,
   TrackSummaryDto,
+  DraftDto,
+  SaveDraftDto,
 } from './learning.dto';
 
 @ApiTags('learning')
@@ -45,5 +63,45 @@ export class LearningController {
     activityId: string,
   ): Promise<ActivityDetailDto> {
     return this.learning.getActivity(trackId, activityId);
+  }
+
+  @Get(':trackId/activities/:activityId/draft')
+  @Header('Cache-Control', 'no-store')
+  @UseGuards(OriginGuard, SessionGuard)
+  @ApiOkResponse({ type: DraftDto })
+  @ApiBadRequestResponse()
+  @ApiUnauthorizedResponse()
+  @ApiNotFoundResponse()
+  draft(
+    @Req() req: AuthenticatedRequest,
+    @Param('trackId', new ParseUUIDPipe({ version: '4' })) trackId: string,
+    @Param('activityId', new ParseUUIDPipe({ version: '4' }))
+    activityId: string,
+  ): Promise<DraftDto> {
+    return this.learning.getDraft(req.auth.user.id, trackId, activityId);
+  }
+
+  @Put(':trackId/activities/:activityId/draft')
+  @Header('Cache-Control', 'no-store')
+  @UseGuards(OriginGuard, SessionGuard)
+  @ApiOkResponse({ type: DraftDto })
+  @ApiBadRequestResponse()
+  @ApiUnauthorizedResponse()
+  @ApiNotFoundResponse()
+  @ApiConflictResponse()
+  saveDraft(
+    @Req() req: AuthenticatedRequest,
+    @Param('trackId', new ParseUUIDPipe({ version: '4' })) trackId: string,
+    @Param('activityId', new ParseUUIDPipe({ version: '4' }))
+    activityId: string,
+    @Body() body: SaveDraftDto,
+  ): Promise<DraftDto> {
+    return this.learning.saveDraft(
+      req.auth.user.id,
+      trackId,
+      activityId,
+      body.sourceCode,
+      body.expectedVersion,
+    );
   }
 }

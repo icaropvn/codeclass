@@ -10,6 +10,11 @@
     "npm": ">=10.9.8 <11"
   },
   "packageManager": "npm@10.9.8",
+  "overrides": {
+    "monaco-editor": {
+      "dompurify": "3.4.17"
+    }
+  },
   "scripts": {
     "setup": "node scripts/setup.mjs",
     "dev": "npm run build -w @codeclass/api && concurrently --kill-others -n api,api-build,web \"npm run dev -w @codeclass/api\" \"npm run build:watch -w @codeclass/api\" \"npm run dev -w @codeclass/web\"",
@@ -25,7 +30,8 @@
     "format:check": "prettier --check .",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit -p tsconfig.tools.json && npm run typecheck --workspaces",
-    "test": "npm run test -w @codeclass/api",
+    "test": "npm run test -w @codeclass/api && node --import tsx --test scripts/judge0-smoke.test.mjs",
+    "judge0:validate": "node --import tsx --env-file-if-exists=.env --env-file-if-exists=.local/codeclass/judge0/client.env scripts/judge0-smoke.mjs",
     "test:integration": "node --env-file-if-exists=.env scripts/test-integration.mjs",
     "test:e2e": "node --env-file-if-exists=.env scripts/test-e2e.mjs",
     "build": "npm run build --workspaces",
