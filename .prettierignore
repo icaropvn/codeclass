@@ -1,0 +1,12 @@
+node_modules
+dist
+dist-test
+coverage
+package-lock.json
+playwright-report
+test-results
+apps/api/src/generated
+apps/api/openapi.json
+apps/web/src/shared/api/schema.d.ts
+AGENTS.md
+.local

@@ -1,0 +1,45 @@
+generator client {
+  provider = "prisma-client"
+  output = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum ActivityKind {
+  THEORY
+  CODING
+}
+
+model LearningTrack {
+  id          String     @id @default(uuid()) @db.Uuid
+  slug        String     @unique
+  title       String     @db.VarChar(100)
+  description String
+  position    Int        @unique
+  published   Boolean    @default(false)
+  activities  Activity[]
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+}
+
+model Activity {
+  id          String        @id @default(uuid()) @db.Uuid
+  trackId     String        @db.Uuid
+  track       LearningTrack @relation(fields: [trackId], references: [id], onDelete: Restrict)
+  slug        String
+  title       String        @db.VarChar(200)
+  content     String
+  kind        ActivityKind
+  position    Int
+  published   Boolean       @default(false)
+  starterCode String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@unique([trackId, slug])
+  @@unique([trackId, position])
+  @@index([trackId, published, position])
+}

@@ -1,0 +1,38 @@
+# Orientacoes de agentes e planejamento: exclusivamente locais.
+AGENTS.md
+AGENTS.override.md
+CLAUDE.md
+GEMINI.md
+PROJECT.md
+ROADMAP.md
+PROGRESS.md
+DATA_MODEL.md
+UI_CONTRACTS.md
+.local/
+.agents/
+.codex/
+.claude/
+.cursor/
+.windsurf/
+.cursorrules
+.windsurfrules
+.github/copilot-instructions.md
+.github/instructions/
+
+# Credenciais e arquivos da maquina.
+.env
+.env.*
+!.env.example
+.DS_Store
+
+# Dependencias e artefatos gerados.
+node_modules/
+dist/
+dist-test/
+coverage/
+playwright-report/
+test-results/
+apps/api/src/generated/
+apps/api/openapi.json
+apps/web/src/shared/api/schema.d.ts
+*.tsbuildinfo

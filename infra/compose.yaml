@@ -1,0 +1,35 @@
+name: codeclass
+services:
+  postgres:
+    image: postgres:16-alpine@sha256:aa6cb33cf4c19c765cefcf48d96176258800870a9a1e930ad126200f9d825139
+    environment:
+      POSTGRES_DB: codeclass
+      POSTGRES_USER: codeclass
+      POSTGRES_PASSWORD: codeclass_local
+    ports:
+      - '127.0.0.1:55432:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U codeclass -d codeclass']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  postgres-test:
+    image: postgres:16-alpine@sha256:aa6cb33cf4c19c765cefcf48d96176258800870a9a1e930ad126200f9d825139
+    profiles: [test]
+    environment:
+      POSTGRES_DB: codeclass_test
+      POSTGRES_USER: codeclass
+      POSTGRES_PASSWORD: codeclass_local
+    ports:
+      - '127.0.0.1:55433:5432'
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U codeclass -d codeclass_test']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+volumes:
+  postgres_data:
