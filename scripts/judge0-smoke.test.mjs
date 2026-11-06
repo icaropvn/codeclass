@@ -31,7 +31,7 @@ function fakeJudge0({
   alteredConfig = {},
   anonymousStatus = 401,
   rejectedStatus = 422,
-  status = [3, 3, 4, 6, 5],
+  status = [3, 3, 3, 3, 3, 6, 5],
 } = {}) {
   const submissions = [];
   const fetchImpl = async (url, options) => {
@@ -61,7 +61,11 @@ function fakeJudge0({
       );
     }
     const index = Number(/case-(\d+)/.exec(url)?.[1]) - 1;
-    return Response.json({ status: { id: status[index] } });
+    const output = ['5\n', '1\n', '5\n', '5', '5 \n', '', ''][index];
+    return Response.json({
+      status: { id: status[index] },
+      stdout: Buffer.from(output ?? '').toString('base64'),
+    });
   };
   return { fetchImpl, submissions };
 }
@@ -78,7 +82,7 @@ test('restringe o endereço à interface local e rejeita credenciais na URL', ()
   }
 });
 
-test('exercita os cinco casos com limites definidos e credencial no cabeçalho', async () => {
+test('exercita os sete casos com limites definidos e credencial no cabeçalho', async () => {
   const fake = fakeJudge0();
   const lines = [];
   await validateJudge0({
@@ -87,8 +91,8 @@ test('exercita os cinco casos com limites definidos e credencial no cabeçalho',
     fetchImpl: fake.fetchImpl,
     report: (line) => lines.push(line),
   });
-  assert.equal(fake.submissions.length, 5);
-  assert.equal(lines.length, 8);
+  assert.equal(fake.submissions.length, 7);
+  assert.equal(lines.length, 10);
   assert.ok(!lines.join(' ').includes(token));
 });
 

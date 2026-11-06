@@ -139,7 +139,6 @@ export class Judge0Client {
     languageId: number;
     sourceCode: string;
     stdin: string;
-    expectedOutput: string;
   }): Promise<string> {
     if (!Number.isSafeInteger(input.languageId) || input.languageId < 1)
       throw new Error('Linguagem do executor inválida.');
@@ -152,7 +151,6 @@ export class Judge0Client {
         language_id: input.languageId,
         source_code: base64(input.sourceCode),
         stdin: base64(input.stdin),
-        expected_output: base64(input.expectedOutput),
         cpu_time_limit: 2,
         wall_time_limit: 6,
         memory_limit: 128000,
@@ -172,7 +170,7 @@ export class Judge0Client {
     return result.token;
   }
 
-  async status(id: string): Promise<ExecutionStatus> {
+  async status(id: string, expectedOutput: string): Promise<ExecutionStatus> {
     if (!/^[a-zA-Z0-9-]{1,128}$/.test(id))
       throw new Error('Identificador do executor inválido.');
     const result = await this.request(`/submissions/${id}?base64_encoded=true`);
@@ -191,8 +189,28 @@ export class Judge0Client {
         return 'queued';
       case 2:
         return 'running';
-      case 3:
-        return 'accepted';
+      case 3: {
+        if (
+          !('stdout' in result) ||
+          (result.stdout !== null && typeof result.stdout !== 'string')
+        )
+          throw new ExecutionRequestError('unavailable');
+        // Judge0 wraps its Base64 representation in lines; these line breaks
+        // belong to the transport, not to the program's decoded output.
+        const encoded = (result.stdout ?? '').replace(/\r?\n/g, '');
+        if (
+          !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(
+            encoded,
+          )
+        )
+          throw new ExecutionRequestError('unavailable');
+        const stdout = Buffer.from(encoded, 'base64');
+        if (stdout.toString('base64') !== encoded)
+          throw new ExecutionRequestError('unavailable');
+        return stdout.equals(Buffer.from(expectedOutput, 'utf8'))
+          ? 'accepted'
+          : 'wrong_answer';
+      }
       case 4:
         return 'wrong_answer';
       case 5:

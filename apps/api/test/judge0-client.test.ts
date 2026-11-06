@@ -78,10 +78,7 @@ test('envia C e casos em base64 com limites, sem esperar execução', async () =
         Buffer.from(body.stdin as string, 'base64').toString(),
         'entrada',
       );
-      assert.equal(
-        Buffer.from(body.expected_output as string, 'base64').toString(),
-        'saída',
-      );
+      assert.ok(!('expected_output' in body));
       assert.equal(body.enable_network, false);
       assert.equal(body.cpu_time_limit, 2);
       assert.equal(body.wall_time_limit, 6);
@@ -96,7 +93,6 @@ test('envia C e casos em base64 com limites, sem esperar execução', async () =
       languageId: 50,
       sourceCode: 'código',
       stdin: 'entrada',
-      expectedOutput: 'saída',
     }),
     'id-123',
   );
@@ -117,9 +113,61 @@ test('traduz estados conhecidos e não confunde erro interno com resultado do al
     [99, 'executor_error'],
   ] as const) {
     const client = new Judge0Client(origin, token, async () =>
-      Response.json({ status: { id } }),
+      Response.json({ status: { id }, stdout: null }),
     );
-    assert.equal(await client.status('id-123'), expected);
+    assert.equal(await client.status('id-123', ''), expected);
+  }
+});
+
+test('compara os bytes da saída exatamente, inclusive espaços e quebras de linha', async () => {
+  const expected = 'Olá, mundo!\n';
+  for (const [output, status] of [
+    ['Olá, mundo!\n', 'accepted'],
+    ['Olá, mundo!', 'wrong_answer'],
+    ['Olá, mundo! \n', 'wrong_answer'],
+    ['Olá, mundo!\r\n', 'wrong_answer'],
+    [' Olá, mundo!\n', 'wrong_answer'],
+    ['Olá, mundo!\n\n', 'wrong_answer'],
+  ] as const) {
+    const client = new Judge0Client(origin, token, async () =>
+      Response.json({
+        status: { id: 3 },
+        stdout: Buffer.from(output).toString('base64'),
+      }),
+    );
+    assert.equal(await client.status('id-123', expected), status);
+  }
+  const empty = new Judge0Client(origin, token, async () =>
+    Response.json({ status: { id: 3 }, stdout: null }),
+  );
+  assert.equal(await empty.status('id-123', ''), 'accepted');
+  assert.equal(await empty.status('id-123', '\n'), 'wrong_answer');
+  const wrapped = new Judge0Client(origin, token, async () =>
+    Response.json({ status: { id: 3 }, stdout: 'T2zDoSwg\nbXVuZG8hCg==\n' }),
+  );
+  assert.equal(await wrapped.status('id-123', expected), 'accepted');
+  const invalidUtf8 = new Judge0Client(origin, token, async () =>
+    Response.json({ status: { id: 3 }, stdout: '/w==' }),
+  );
+  assert.equal(await invalidUtf8.status('id-123', '\uFFFD'), 'wrong_answer');
+});
+
+test('não aceita saída ausente ou base64 inválido como resultado correto', async () => {
+  for (const result of [
+    { status: { id: 3 } },
+    { status: { id: 3 }, stdout: 42 },
+    { status: { id: 3 }, stdout: 'inválido!' },
+    { status: { id: 3 }, stdout: 'YR==' },
+  ]) {
+    const client = new Judge0Client(origin, token, async () =>
+      Response.json(result),
+    );
+    await assert.rejects(
+      client.status('id-123', ''),
+      (error: unknown) =>
+        error instanceof ExecutionRequestError &&
+        error.outcome === 'unavailable',
+    );
   }
 });
 
@@ -145,7 +193,6 @@ test('não repete envio incerto e não expõe credenciais ou resposta do executo
         languageId: 50,
         sourceCode: '',
         stdin: '',
-        expectedOutput: '',
       }),
       (error: unknown) => {
         assert.ok(error instanceof ExecutionRequestError);
@@ -180,7 +227,6 @@ test('bloqueia envios se autenticação ou limites mudarem, e confere novamente 
         languageId: 50,
         sourceCode: '',
         stdin: '',
-        expectedOutput: '',
       }),
       ExecutionConfigurationError,
     );
@@ -201,7 +247,6 @@ test('bloqueia envios se autenticação ou limites mudarem, e confere novamente 
     languageId: 50,
     sourceCode: '',
     stdin: '',
-    expectedOutput: '',
   };
   await client.submit(input);
   configSafe = false;
@@ -220,7 +265,6 @@ test('falha de verificação é indisponibilidade, sem enviar código ao executo
       languageId: 50,
       sourceCode: '',
       stdin: '',
-      expectedOutput: '',
     }),
     (error: unknown) => {
       assert.ok(error instanceof ExecutionRequestError);
@@ -246,10 +290,10 @@ test('rejeita origem não local, identificador inseguro e resposta de estado inv
     calls++;
     return Response.json({ status: { id: '3' } });
   });
-  await assert.rejects(client.status('../outro'));
+  await assert.rejects(client.status('../outro', ''));
   assert.equal(calls, 0);
   await assert.rejects(
-    client.status('id-123'),
+    client.status('id-123', ''),
     (error: unknown) =>
       error instanceof ExecutionRequestError && error.outcome === 'unavailable',
   );

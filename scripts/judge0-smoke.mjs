@@ -112,6 +112,20 @@ export async function validateJudge0({
       expected: 'wrong_answer',
     },
     {
+      name: 'quebra de linha ausente',
+      code: '#include <stdio.h>\nint main(void) { printf("5"); return 0; }\n',
+      input: '',
+      output: '5\n',
+      expected: 'wrong_answer',
+    },
+    {
+      name: 'espaço adicional',
+      code: '#include <stdio.h>\nint main(void) { printf("5 \\n"); return 0; }\n',
+      input: '',
+      output: '5\n',
+      expected: 'wrong_answer',
+    },
+    {
       name: 'erro de compilação',
       code: 'int main( {\n',
       input: '',
@@ -131,12 +145,11 @@ export async function validateJudge0({
       languageId: language.id,
       sourceCode: item.code,
       stdin: item.input,
-      expectedOutput: item.output,
     });
     const end = Date.now() + 60000;
     let status;
     do {
-      status = await executor.status(id);
+      status = await executor.status(id, item.output);
       if (!['queued', 'running'].includes(status)) break;
       await sleep(250);
     } while (Date.now() < end);
