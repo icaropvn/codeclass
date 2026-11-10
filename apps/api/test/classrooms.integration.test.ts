@@ -998,3 +998,357 @@ test('média da turma dá o mesmo peso a cada aluno com resultado elegível e re
     await prisma.user.deleteMany({ where: { id: extraUserId } });
   }
 });
+
+test('resumo informa percentual por atividade e preserva regras de vínculo e arquivamento', async () => {
+  const trackId = randomUUID();
+  const activityId = randomUUID();
+  const extraUserId = randomUUID();
+  const past = new Date(Date.now() - 120_000);
+  const beforeAssignment = new Date(Date.now() - 180_000);
+  await setPlan(cookies[0], true);
+  await setPlan(cookies[2], true);
+  const classroom = await prisma.classroom.create({
+    data: { name: 'Conclusão', mentorId: users[0] },
+  });
+  try {
+    await prisma.user.create({
+      data: {
+        id: extraUserId,
+        name: 'Aluno',
+        email: `${extraUserId}@example.test`,
+        passwordHash: 'fixture',
+      },
+    });
+    await prisma.learningTrack.create({
+      data: {
+        id: trackId,
+        slug: trackId,
+        title: 'Trilha',
+        description: 'Teste',
+        position: 281926,
+        published: true,
+      },
+    });
+    await prisma.activity.create({
+      data: {
+        id: activityId,
+        trackId,
+        slug: activityId,
+        title: 'Atividade',
+        content: 'Teste',
+        kind: 'THEORY',
+        position: 1,
+        published: true,
+      },
+    });
+    await prisma.classroomAssignment.create({
+      data: { classroomId: classroom.id, activityId, createdAt: past },
+    });
+    const summary = (cookie: string) =>
+      fetch(`${base}/api/classrooms/${classroom.id}/summary`, {
+        headers: { cookie },
+      });
+    const read = async () =>
+      (await (await summary(cookies[0])).json()) as Array<{
+        completedCount: number;
+        studentCount: number;
+        completionPercent: number | null;
+      }>;
+    const archive = (archived: boolean) =>
+      fetch(`${base}/api/classrooms/${classroom.id}/archive`, {
+        method: 'PUT',
+        headers: {
+          cookie: cookies[0],
+          origin,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ archived }),
+      });
+    assert.equal((await summary('')).status, 401);
+    assert.equal((await summary(cookies[2])).status, 404);
+    assert.deepEqual(
+      (await read()).map(
+        ({ completedCount, studentCount, completionPercent }) => [
+          completedCount,
+          studentCount,
+          completionPercent,
+        ],
+      ),
+      [[0, 0, null]],
+    );
+    await prisma.classroomMember.createMany({
+      data: [users[1], users[2], extraUserId].map((userId) => ({
+        classroomId: classroom.id,
+        userId,
+        joinedAt: past,
+      })),
+    });
+    assert.equal((await read())[0].completionPercent, 0);
+    const completion = (userId: string) => ({
+      userId,
+      activityId,
+      activityTitle: 'Atividade',
+      trackTitle: 'Trilha',
+      xp: 10,
+      points: 10,
+      completedAt: beforeAssignment,
+    });
+    await prisma.activityCompletion.createMany({
+      data: [completion(users[1]), completion(users[0])],
+    });
+    assert.deepEqual(
+      (await read()).map(
+        ({ completedCount, studentCount, completionPercent }) => [
+          completedCount,
+          studentCount,
+          completionPercent,
+        ],
+      ),
+      [[1, 3, 33.3]],
+    );
+    await setPlan(cookies[0], false);
+    assert.equal((await summary(cookies[0])).status, 403);
+    await setPlan(cookies[0], true);
+    assert.equal((await archive(true)).status, 200);
+    await prisma.activityCompletion.create({ data: completion(users[2]) });
+    assert.equal((await read())[0].completionPercent, 33.3);
+    assert.equal((await archive(false)).status, 200);
+    assert.equal((await read())[0].completionPercent, 66.7);
+    assert.equal(
+      (
+        await fetch(
+          `${base}/api/classrooms/${classroom.id}/members/${users[2]}`,
+          { method: 'DELETE', headers: { cookie: cookies[0], origin } },
+        )
+      ).status,
+      200,
+    );
+    assert.equal((await read())[0].completionPercent, 50);
+    await prisma.activityCompletion.create({ data: completion(extraUserId) });
+    assert.equal((await read())[0].completionPercent, 100);
+    await prisma.classroomMember.deleteMany({
+      where: { classroomId: classroom.id },
+    });
+    assert.deepEqual(
+      (await read()).map(
+        ({ completedCount, studentCount, completionPercent }) => [
+          completedCount,
+          studentCount,
+          completionPercent,
+        ],
+      ),
+      [[0, 0, null]],
+    );
+  } finally {
+    await setPlan(cookies[0], true);
+    await prisma.classroom.deleteMany({ where: { id: classroom.id } });
+    await prisma.activityCompletion.deleteMany({ where: { activityId } });
+    await prisma.activity.deleteMany({ where: { id: activityId } });
+    await prisma.learningTrack.deleteMany({ where: { id: trackId } });
+    await prisma.user.deleteMany({ where: { id: extraUserId } });
+  }
+});
+
+test('mentor consulta acerto por trilha apenas nas tentativas autorizadas, inclusive com turma arquivada', async () => {
+  const tracks = [randomUUID(), randomUUID()];
+  const activities = [randomUUID(), randomUUID(), randomUUID()];
+  const past = new Date(Date.now() - 180_000);
+  const assignedAt = new Date(Date.now() - 120_000);
+  const beforeAssignment = new Date(Date.now() - 150_000);
+  const beforeMembership = new Date(Date.now() - 240_000);
+  const recent = new Date(Date.now() - 60_000);
+  await setPlan(cookies[0], true);
+  await setPlan(cookies[2], true);
+  const classroom = await prisma.classroom.create({
+    data: { mentorId: users[0], name: 'Acertos por trilha' },
+  });
+  try {
+    for (const [index, id] of tracks.entries()) {
+      await prisma.learningTrack.create({
+        data: {
+          id,
+          slug: id,
+          title: `Trilha ${index}`,
+          description: 'Teste',
+          position: 283720 + index,
+          published: true,
+        },
+      });
+    }
+    await prisma.activity.createMany({
+      data: activities.map((id, index) => ({
+        id,
+        trackId: tracks[index === 2 ? 1 : 0],
+        slug: id,
+        title: 'Código',
+        content: 'Teste',
+        kind: 'CODING' as const,
+        position: index === 1 ? 2 : 1,
+        published: true,
+      })),
+    });
+    await prisma.classroomMember.create({
+      data: { classroomId: classroom.id, userId: users[1], joinedAt: past },
+    });
+    await prisma.classroomAssignment.createMany({
+      data: [activities[0], activities[2]].map((activityId) => ({
+        classroomId: classroom.id,
+        activityId,
+        createdAt: assignedAt,
+      })),
+    });
+    const results = (cookie: string, studentId = users[1]) =>
+      fetch(
+        `${base}/api/classrooms/${classroom.id}/members/${studentId}/track-accuracy`,
+        { headers: { cookie } },
+      );
+    assert.equal((await results('')).status, 401);
+    assert.equal((await results(cookies[2])).status, 404);
+    assert.equal((await results(cookies[0], users[2])).status, 404);
+    const empty = await results(cookies[0]);
+    assert.equal(empty.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await empty.json(), []);
+    const makeSubmission = (
+      activityId: string,
+      status:
+        | 'ACCEPTED'
+        | 'WRONG_ANSWER'
+        | 'COMPILATION_ERROR'
+        | 'TIME_LIMIT'
+        | 'UNKNOWN'
+        | 'QUEUED'
+        | 'EXECUTOR_ERROR',
+      createdAt = recent,
+      userId = users[1],
+    ) => ({
+      userId,
+      activityId,
+      status,
+      createdAt,
+      requestKey: randomUUID(),
+      sourceCode: 'CÓDIGO PRIVADO',
+      activityTitle: 'Código',
+      trackTitle: 'Trilha',
+    });
+    const queued = randomUUID();
+    await prisma.submission.createMany({
+      data: [
+        makeSubmission(activities[0], 'ACCEPTED'),
+        makeSubmission(activities[0], 'WRONG_ANSWER'),
+        makeSubmission(activities[0], 'COMPILATION_ERROR'),
+        makeSubmission(activities[0], 'ACCEPTED', beforeAssignment),
+        makeSubmission(activities[0], 'ACCEPTED', beforeMembership),
+        makeSubmission(activities[0], 'ACCEPTED', recent, users[2]),
+        makeSubmission(activities[1], 'ACCEPTED'),
+        { ...makeSubmission(activities[2], 'QUEUED'), id: queued },
+        makeSubmission(activities[2], 'TIME_LIMIT'),
+        makeSubmission(activities[2], 'UNKNOWN'),
+        makeSubmission(activities[2], 'EXECUTOR_ERROR'),
+      ],
+    });
+    const response = await results(cookies[0]);
+    const body = await response.text();
+    assert.ok(!body.includes('CÓDIGO PRIVADO'));
+    assert.deepEqual(JSON.parse(body), [
+      {
+        trackId: tracks[0],
+        trackTitle: 'Trilha 0',
+        attempts: 3,
+        correct: 1,
+        accuracyPercent: 33.3,
+      },
+      {
+        trackId: tracks[1],
+        trackTitle: 'Trilha 1',
+        attempts: 1,
+        correct: 0,
+        accuracyPercent: 0,
+      },
+    ]);
+    await setPlan(cookies[0], false);
+    assert.equal((await results(cookies[0])).status, 403);
+    await setPlan(cookies[0], true);
+    const archive = (archived: boolean) =>
+      fetch(`${base}/api/classrooms/${classroom.id}/archive`, {
+        method: 'PUT',
+        headers: {
+          cookie: cookies[0],
+          origin,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ archived }),
+      });
+    assert.equal((await archive(true)).status, 200);
+    await prisma.submission.update({
+      where: { id: queued },
+      data: { status: 'ACCEPTED' },
+    });
+    await prisma.learningTrack.update({
+      where: { id: tracks[1] },
+      data: { title: 'Trilha alterada' },
+    });
+    assert.deepEqual(await (await results(cookies[0])).json(), [
+      {
+        trackId: null,
+        trackTitle: 'Trilha 0',
+        attempts: 3,
+        correct: 1,
+        accuracyPercent: 33.3,
+      },
+      {
+        trackId: null,
+        trackTitle: 'Trilha 1',
+        attempts: 1,
+        correct: 0,
+        accuracyPercent: 0,
+      },
+    ]);
+    assert.equal((await archive(false)).status, 200);
+    assert.deepEqual(await (await results(cookies[0])).json(), [
+      {
+        trackId: tracks[0],
+        trackTitle: 'Trilha 0',
+        attempts: 3,
+        correct: 1,
+        accuracyPercent: 33.3,
+      },
+      {
+        trackId: tracks[1],
+        trackTitle: 'Trilha alterada',
+        attempts: 2,
+        correct: 1,
+        accuracyPercent: 50,
+      },
+    ]);
+    await prisma.activity.update({
+      where: { id: activities[0] },
+      data: { published: false },
+    });
+    const hidden = (await (await results(cookies[0])).json()) as Array<{
+      trackTitle: string;
+      trackId: string | null;
+    }>;
+    assert.equal(
+      hidden.find((item) => item.trackTitle === 'Trilha 0')?.trackId,
+      null,
+    );
+    assert.equal(
+      (
+        await fetch(
+          `${base}/api/classrooms/${classroom.id}/members/${users[1]}`,
+          { method: 'DELETE', headers: { cookie: cookies[0], origin } },
+        )
+      ).status,
+      200,
+    );
+    assert.equal((await results(cookies[0])).status, 404);
+  } finally {
+    await setPlan(cookies[0], true);
+    await prisma.classroom.deleteMany({ where: { id: classroom.id } });
+    await prisma.submission.deleteMany({
+      where: { activityId: { in: activities } },
+    });
+    await prisma.activity.deleteMany({ where: { id: { in: activities } } });
+    await prisma.learningTrack.deleteMany({ where: { id: { in: tracks } } });
+  }
+});

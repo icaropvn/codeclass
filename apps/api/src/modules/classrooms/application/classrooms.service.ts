@@ -278,6 +278,79 @@ export class ClassroomsService {
     return this.assignmentRows(studentId, classroomId);
   }
 
+  async studentTrackAccuracy(
+    mentorId: string,
+    classroomId: string,
+    studentId: string,
+  ) {
+    if (!(await this.plans.status(mentorId)).active)
+      throw new ForbiddenException('Plano Acadêmico ativo necessário.');
+    return this.prisma.$transaction(
+      async (tx) => {
+        const classroom = await tx.classroom.findFirst({
+          where: {
+            id: classroomId,
+            mentorId,
+            members: { some: { userId: studentId } },
+          },
+          select: { archivedAt: true },
+        });
+        if (!classroom)
+          throw new NotFoundException('Aluno ou turma não encontrado.');
+        type Row = {
+          trackId: string;
+          trackTitle: string;
+          trackPublished: boolean;
+          hasVisibleActivity: boolean;
+          attempts: number;
+          correct: number;
+        };
+        const rows = classroom.archivedAt
+          ? await tx.$queryRaw<Row[]>`
+              SELECT t.id AS "trackId", COALESCE(ca."archivedTrackTitle", t.title) AS "trackTitle",
+                t.published AS "trackPublished", bool_or(a.published) AS "hasVisibleActivity",
+                count(*)::int AS attempts, count(*) FILTER (WHERE aa.status = 'ACCEPTED')::int AS correct
+              FROM "ClassroomArchivedAttempt" aa
+              JOIN "ClassroomAssignment" ca ON ca.id = aa."assignmentId"
+              JOIN "Activity" a ON a.id = ca."activityId"
+              JOIN "LearningTrack" t ON t.id = a."trackId"
+              WHERE ca."classroomId" = ${classroomId}::uuid AND aa."userId" = ${studentId}::uuid
+                AND aa.status IN ('ACCEPTED', 'WRONG_ANSWER', 'COMPILATION_ERROR', 'RUNTIME_ERROR', 'TIME_LIMIT')
+              GROUP BY t.id, t.title, ca."archivedTrackTitle"
+              ORDER BY "trackTitle", t.id
+            `
+          : await tx.$queryRaw<Row[]>`
+              SELECT t.id AS "trackId", t.title AS "trackTitle", t.published AS "trackPublished",
+                bool_or(a.published) AS "hasVisibleActivity", count(*)::int AS attempts,
+                count(*) FILTER (WHERE s.status = 'ACCEPTED')::int AS correct
+              FROM "ClassroomMember" m
+              JOIN "ClassroomAssignment" ca ON ca."classroomId" = m."classroomId"
+              JOIN "Activity" a ON a.id = ca."activityId"
+              JOIN "LearningTrack" t ON t.id = a."trackId"
+              JOIN "Submission" s ON s."userId" = m."userId" AND s."activityId" = ca."activityId"
+              WHERE m."classroomId" = ${classroomId}::uuid AND m."userId" = ${studentId}::uuid
+                AND s."createdAt" > GREATEST(m."joinedAt", ca."createdAt")
+                AND s.status IN ('ACCEPTED', 'WRONG_ANSWER', 'COMPILATION_ERROR', 'RUNTIME_ERROR', 'TIME_LIMIT')
+              GROUP BY t.id
+              ORDER BY t.title, t.id
+            `;
+        return rows.map((row) => ({
+          trackId:
+            !classroom.archivedAt &&
+            row.trackPublished &&
+            row.hasVisibleActivity
+              ? row.trackId
+              : null,
+          trackTitle: row.trackTitle,
+          attempts: row.attempts,
+          correct: row.correct,
+          accuracyPercent: Math.round((row.correct / row.attempts) * 1000) / 10,
+        }));
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+  }
+
   async collective(mentorId: string, classroomId: string) {
     if (!(await this.plans.status(mentorId)).active)
       throw new ForbiddenException('Plano Acadêmico ativo necessário.');
@@ -332,19 +405,26 @@ export class ClassroomsService {
         const byAssignment = new Map(
           archivedCounts.map((item) => [item.assignmentId, item._count._all]),
         );
-        return classroom.assignments.map((item) => ({
-          id: item.id,
-          activityTitle: classroom.archivedAt
-            ? (item.archivedActivityTitle ?? item.activity.title)
-            : item.activity.title,
-          trackTitle: classroom.archivedAt
-            ? (item.archivedTrackTitle ?? item.activity.track.title)
-            : item.activity.track.title,
-          completedCount: classroom.archivedAt
+        return classroom.assignments.map((item) => {
+          const completedCount = classroom.archivedAt
             ? (byAssignment.get(item.id) ?? 0)
-            : (byActivity.get(item.activityId) ?? 0),
-          studentCount: classroom.members.length,
-        }));
+            : (byActivity.get(item.activityId) ?? 0);
+          const studentCount = classroom.members.length;
+          return {
+            id: item.id,
+            activityTitle: classroom.archivedAt
+              ? (item.archivedActivityTitle ?? item.activity.title)
+              : item.activity.title,
+            trackTitle: classroom.archivedAt
+              ? (item.archivedTrackTitle ?? item.activity.track.title)
+              : item.activity.track.title,
+            completedCount,
+            studentCount,
+            completionPercent: studentCount
+              ? Math.round((completedCount / studentCount) * 1000) / 10
+              : null,
+          };
+        });
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );

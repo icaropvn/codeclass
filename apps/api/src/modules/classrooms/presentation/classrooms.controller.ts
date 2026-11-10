@@ -34,6 +34,7 @@ import {
   ClassroomAssignmentDto,
   ClassroomCollectiveDto,
   ClassroomAccuracyDto,
+  ClassroomStudentTrackAccuracyDto,
   ClassroomAttemptPageDto,
   AttemptQueryDto,
   ArchiveClassroomDto,
@@ -210,6 +211,24 @@ export class ClassroomsController {
     @Param('studentId', new ParseUUIDPipe({ version: '4' })) studentId: string,
   ): Promise<ClassroomAssignmentDto[]> {
     return this.classrooms.performance(
+      req.auth.user.id,
+      classroomId,
+      studentId,
+    );
+  }
+
+  @Get(':classroomId/members/:studentId/track-accuracy')
+  @Header('Cache-Control', 'no-store')
+  @ApiOkResponse({ type: [ClassroomStudentTrackAccuracyDto] })
+  @ApiUnauthorizedResponse()
+  @ApiForbiddenResponse()
+  studentTrackAccuracy(
+    @Req() req: AuthenticatedRequest,
+    @Param('classroomId', new ParseUUIDPipe({ version: '4' }))
+    classroomId: string,
+    @Param('studentId', new ParseUUIDPipe({ version: '4' })) studentId: string,
+  ): Promise<ClassroomStudentTrackAccuracyDto[]> {
+    return this.classrooms.studentTrackAccuracy(
       req.auth.user.id,
       classroomId,
       studentId,

@@ -99,10 +99,21 @@ export class ClassroomCollectiveDto {
   @ApiProperty() trackTitle!: string;
   @ApiProperty({ type: 'integer' }) completedCount!: number;
   @ApiProperty({ type: 'integer' }) studentCount!: number;
+  @ApiProperty({ type: Number, nullable: true }) completionPercent!:
+    number | null;
 }
 
 export class ClassroomAccuracyDto {
   @ApiProperty({ type: 'integer' }) studentCount!: number;
   @ApiProperty({ type: Number, nullable: true }) accuracyPercent!:
     number | null;
+}
+
+export class ClassroomStudentTrackAccuracyDto {
+  @ApiProperty({ type: String, format: 'uuid', nullable: true }) trackId!:
+    string | null;
+  @ApiProperty() trackTitle!: string;
+  @ApiProperty({ type: 'integer' }) attempts!: number;
+  @ApiProperty({ type: 'integer' }) correct!: number;
+  @ApiProperty() accuracyPercent!: number;
 }
