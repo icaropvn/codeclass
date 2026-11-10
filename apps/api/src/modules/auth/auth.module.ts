@@ -16,6 +16,6 @@ import { SessionGuard } from './presentation/session.guard';
     SessionGuard,
   ],
   controllers: [AuthController],
-  exports: [AuthService, OriginGuard, SessionGuard],
+  exports: [AuthService, MailService, OriginGuard, SessionGuard],
 })
 export class AuthModule {}

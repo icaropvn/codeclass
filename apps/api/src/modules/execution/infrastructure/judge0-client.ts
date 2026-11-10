@@ -135,6 +135,30 @@ export class Judge0Client {
       throw new ExecutionConfigurationError();
   }
 
+  async findCLanguageId(): Promise<number> {
+    const languages = await this.request('/languages');
+    if (!Array.isArray(languages))
+      throw new ExecutionRequestError('unavailable');
+    const language = languages.find((item: unknown) => {
+      if (
+        !item ||
+        typeof item !== 'object' ||
+        !('name' in item) ||
+        !('id' in item)
+      )
+        return false;
+      return (
+        typeof item.name === 'string' &&
+        /^C \((?:GCC|Clang)/i.test(item.name) &&
+        typeof item.id === 'number' &&
+        Number.isSafeInteger(item.id) &&
+        item.id > 0
+      );
+    }) as { id: number } | undefined;
+    if (!language) throw new ExecutionConfigurationError();
+    return language.id;
+  }
+
   async submit(input: {
     languageId: number;
     sourceCode: string;

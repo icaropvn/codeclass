@@ -1,26 +1,38 @@
-import { useEffect, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
 import Editor, { loader } from '@monaco-editor/react';
 import * as monaco from 'monaco-editor/editor';
 import 'monaco-editor/languages/definitions/cpp/register';
 import EditorWorker from 'monaco-editor/editor/editor.worker?worker';
 import { api } from '../../shared/api/client';
 import type { components } from '../../shared/api/schema';
+import { submissionMessages } from './submission-status';
 
 self.MonacoEnvironment = { getWorker: () => new EditorWorker() };
 loader.config({ monaco });
 
 type Activity = components['schemas']['ActivityDetailDto'];
+type Submission = components['schemas']['SubmissionDto'];
 
 export default function DraftEditor({
   activity,
   disabled,
   onDirtyChange,
   onBusyChange,
+  onProgressChanged,
+  saveRef,
 }: {
   activity: Activity;
   disabled: boolean;
   onDirtyChange: (dirty: boolean) => void;
   onBusyChange: (busy: boolean) => void;
+  onProgressChanged: () => void;
+  saveRef: RefObject<(() => Promise<boolean>) | null>;
 }) {
   const [attempt, setAttempt] = useState(0);
   const [loaded, setLoaded] = useState(false);
@@ -30,6 +42,87 @@ export default function DraftEditor({
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [conflict, setConflict] = useState(false);
+  const [submission, setSubmission] = useState<Submission | null>(null);
+  const [submissionError, setSubmissionError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const pendingRequest = useRef<{ key: string; code: string } | null>(null);
+  const submittingRef = useRef(false);
+  const submissionId = submission?.id;
+  const submissionStatus = submission?.status;
+
+  useEffect(() => {
+    let active = true;
+    void api
+      .GET('/api/tracks/{trackId}/activities/{activityId}/submissions', {
+        params: {
+          path: { trackId: activity.trackId, activityId: activity.id },
+        },
+      })
+      .then(({ data, response }) => {
+        if (!response.ok || !data) throw new Error('Tentativas indisponíveis');
+        if (active) setSubmission((current) => current ?? data[0] ?? null);
+      })
+      .catch(() => {
+        if (active)
+          setSubmissionError('Não foi possível carregar a última tentativa.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [activity.id, activity.trackId]);
+
+  useEffect(() => {
+    if (
+      !submissionId ||
+      !submissionStatus ||
+      !['QUEUED', 'RUNNING'].includes(submissionStatus)
+    )
+      return;
+    const id = submissionId;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      try {
+        const { data, response } = await api.GET(
+          '/api/tracks/{trackId}/activities/{activityId}/submissions/{submissionId}',
+          {
+            params: {
+              path: {
+                trackId: activity.trackId,
+                activityId: activity.id,
+                submissionId: id,
+              },
+            },
+          },
+        );
+        if (!response.ok || !data) throw new Error('Consulta indisponível');
+        if (active) {
+          setSubmission((current) => (current?.id === id ? data : current));
+          setSubmissionError('');
+        }
+      } catch {
+        if (active)
+          setSubmissionError(
+            'Não foi possível consultar a tentativa; nova consulta será feita.',
+          );
+      }
+      if (active) timer = setTimeout(() => void poll(), 2000);
+    };
+    timer = setTimeout(() => void poll(), 2000);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [activity.id, activity.trackId, submissionId, submissionStatus]);
+
+  useEffect(() => {
+    if (
+      submissionStatus &&
+      !['RECORDED', 'QUEUED', 'RUNNING'].includes(submissionStatus)
+    )
+      onProgressChanged();
+  }, [submissionId, submissionStatus, onProgressChanged]);
 
   useEffect(() => {
     let active = true;
@@ -49,6 +142,7 @@ export default function DraftEditor({
         setVersion(data.version);
         setLoaded(true);
         setError('');
+        setConflict(false);
         onDirtyChange(false);
       })
       .catch(() => {
@@ -73,7 +167,7 @@ export default function DraftEditor({
     onDirtyChange,
   ]);
 
-  async function save() {
+  const save = useCallback(async () => {
     setSaving(true);
     onBusyChange(true);
     setError('');
@@ -89,22 +183,92 @@ export default function DraftEditor({
         },
       );
       if (response.status === 409) {
+        setConflict(true);
         setError(
           'O rascunho foi alterado em outra sessão. Copie seu código antes de recarregar a atividade.',
         );
-        return;
+        return false;
       }
       if (!response.ok || !data) throw new Error('Falha ao salvar');
       setVersion(data.version);
       setSavedCode(code);
       onDirtyChange(false);
       setMessage('Rascunho salvo.');
+      setConflict(false);
+      return true;
     } catch {
       setError(
         'Não foi possível salvar. Verifique sua sessão, o tamanho do código e tente novamente.',
       );
+      return false;
     } finally {
       setSaving(false);
+      onBusyChange(false);
+    }
+  }, [
+    activity.id,
+    activity.trackId,
+    code,
+    version,
+    onBusyChange,
+    onDirtyChange,
+  ]);
+
+  useEffect(() => {
+    saveRef.current = save;
+    return () => {
+      saveRef.current = null;
+    };
+  }, [save, saveRef]);
+
+  async function submit() {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    setSubmitting(true);
+    onBusyChange(true);
+    setSubmissionError('');
+    try {
+      if (!pendingRequest.current || pendingRequest.current.code !== code)
+        pendingRequest.current = { key: crypto.randomUUID(), code };
+      const recorded = await api.POST(
+        '/api/tracks/{trackId}/activities/{activityId}/submissions',
+        {
+          params: {
+            path: { trackId: activity.trackId, activityId: activity.id },
+          },
+          body: {
+            requestKey: pendingRequest.current.key,
+            sourceCode: pendingRequest.current.code,
+          },
+        },
+      );
+      if (recorded.response.status === 409) pendingRequest.current = null;
+      if (!recorded.response.ok || !recorded.data)
+        throw new Error('Registro indisponível');
+      const queued = await api.POST(
+        '/api/tracks/{trackId}/activities/{activityId}/submissions/{submissionId}/queue',
+        {
+          params: {
+            path: {
+              trackId: activity.trackId,
+              activityId: activity.id,
+              submissionId: recorded.data.id,
+            },
+          },
+        },
+      );
+      if (!queued.response.ok || !queued.data)
+        throw new Error('Fila indisponível');
+      setSubmission(queued.data);
+      onProgressChanged();
+      pendingRequest.current = null;
+    } catch {
+      setSubmissionError(
+        'Não foi possível enviar para correção. Tente novamente.',
+      );
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
       onBusyChange(false);
     }
   }
@@ -136,7 +300,7 @@ export default function DraftEditor({
         options={{
           ariaLabel: 'Editor de código em C',
           minimap: { enabled: false },
-          readOnly: saving || disabled,
+          readOnly: saving || submitting || disabled,
           automaticLayout: true,
         }}
         onChange={(value) => {
@@ -148,7 +312,10 @@ export default function DraftEditor({
       />
       <button
         disabled={
-          saving || disabled || (version !== null && code === savedCode)
+          saving ||
+          submitting ||
+          disabled ||
+          (version !== null && code === savedCode)
         }
         onClick={() => void save()}
       >
@@ -157,6 +324,37 @@ export default function DraftEditor({
       {code !== savedCode && <p>Alterações não salvas.</p>}
       {message && <p role="status">{message}</p>}
       {error && <p role="alert">{error}</p>}
+      {conflict && (
+        <button
+          disabled={saving || disabled}
+          onClick={() => {
+            if (
+              window.confirm(
+                'Descartar as alterações locais e carregar o rascunho salvo?',
+              )
+            )
+              setAttempt((value) => value + 1);
+          }}
+        >
+          Descartar alterações locais
+        </button>
+      )}
+      <button
+        disabled={
+          saving ||
+          submitting ||
+          disabled ||
+          submission?.status === 'QUEUED' ||
+          submission?.status === 'RUNNING'
+        }
+        onClick={() => void submit()}
+      >
+        Enviar para correção
+      </button>
+      {submission && (
+        <p role="status">{submissionMessages[submission.status]}</p>
+      )}
+      {submissionError && <p role="alert">{submissionError}</p>}
     </section>
   );
 }

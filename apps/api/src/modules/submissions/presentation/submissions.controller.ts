@@ -39,7 +39,7 @@ export class SubmissionsController {
   @Post()
   @Header('Cache-Control', 'no-store')
   @ApiOperation({
-    summary: 'Registra uma tentativa; correção ainda indisponível.',
+    summary: 'Registra uma tentativa sem colocá-la na fila.',
   })
   @ApiCreatedResponse({ type: SubmissionDto })
   @ApiBadRequestResponse()
@@ -60,6 +60,26 @@ export class SubmissionsController {
       body.requestKey,
       body.sourceCode,
     );
+  }
+
+  @Post(':submissionId/queue')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({
+    summary: 'Coloca uma tentativa do aluno na fila de correção.',
+  })
+  @ApiCreatedResponse({ type: SubmissionDto })
+  @ApiBadRequestResponse()
+  @ApiUnauthorizedResponse()
+  @ApiNotFoundResponse()
+  @ApiConflictResponse()
+  queue(
+    @Req() req: AuthenticatedRequest,
+    @Param('trackId', new ParseUUIDPipe({ version: '4' })) trackId: string,
+    @Param('activityId', new ParseUUIDPipe({ version: '4' }))
+    activityId: string,
+    @Param('submissionId', new ParseUUIDPipe({ version: '4' })) id: string,
+  ): Promise<SubmissionDto> {
+    return this.submissions.queue(req.auth.user.id, trackId, activityId, id);
   }
 
   @Get()

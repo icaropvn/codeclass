@@ -26,6 +26,10 @@ test('aluno edita, salva e recupera o rascunho sem perder alterações por engan
     await page.getByLabel('Senha', { exact: true }).fill(password);
     await page.getByRole('button', { name: 'Cadastrar' }).click();
     await expect(page.getByRole('status')).toContainText('Conta criada');
+    await client.query(
+      'UPDATE "User" SET "emailVerifiedAt" = now() WHERE email = $1',
+      [email],
+    );
     await page.getByLabel('E-mail').fill(email);
     await page.getByLabel('Senha', { exact: true }).fill(password);
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
@@ -88,6 +92,14 @@ test('aluno edita, salva e recupera o rascunho sem perder alterações por engan
     await expect(editor).toContainText('alteração');
     page.once('dialog', (dialog) => dialog.accept());
     await page.getByRole('button', { name: 'Olá, mundo!' }).click();
+    await expect(
+      page.getByText(/O rascunho foi alterado em outra sessão/),
+    ).toBeVisible();
+    await expect(editor).toContainText('alteração');
+    page.once('dialog', (dialog) => dialog.accept());
+    await page
+      .getByRole('button', { name: 'Descartar alterações locais' })
+      .click();
     await expect(editor).toContainText('OUTRA_ABA', { timeout: 20_000 });
     await expect(page.getByText('Alterações não salvas.')).toHaveCount(0);
     await otherTab.close();
@@ -109,6 +121,8 @@ test('aluno edita, salva e recupera o rascunho sem perder alterações por engan
     await expect(
       page.getByRole('heading', { name: 'Estrutura de um programa' }),
     ).toBeVisible();
+    await page.getByRole('button', { name: 'Olá, mundo!' }).click();
+    await expect(editor).toContainText('outra alteração', { timeout: 20_000 });
     expect(externalRequests).toEqual([]);
   } finally {
     await client.query('DELETE FROM "User" WHERE email = $1', [email]);

@@ -52,6 +52,35 @@ function withSafePreflight(fetchImpl: typeof fetch): typeof fetch {
   };
 }
 
+test('identifica compilador C sem confundi-lo com C++ ou IDs inválidos', async () => {
+  const client = new Judge0Client(origin, token, async (url, options) => {
+    assert.equal(url, `${origin}/languages`);
+    assert.equal(
+      (options?.headers as Record<string, string>)['X-Auth-Token'],
+      token,
+    );
+    return Response.json([
+      { id: 54, name: 'C++ (GCC)' },
+      { id: '50', name: 'C (GCC)' },
+      { id: -1, name: 'C (GCC)' },
+      { id: 50, name: 'C (GCC teste)' },
+    ]);
+  });
+  assert.equal(await client.findCLanguageId(), 50);
+  const missing = new Judge0Client(origin, token, async () =>
+    Response.json([{ id: 54, name: 'C++ (GCC)' }]),
+  );
+  await assert.rejects(missing.findCLanguageId(), ExecutionConfigurationError);
+  const malformed = new Judge0Client(origin, token, async () =>
+    Response.json({}),
+  );
+  await assert.rejects(
+    malformed.findCLanguageId(),
+    (error: unknown) =>
+      error instanceof ExecutionRequestError && error.outcome === 'unavailable',
+  );
+});
+
 test('envia C e casos em base64 com limites, sem esperar execução', async () => {
   let calls = 0;
   const client = new Judge0Client(

@@ -1,0 +1,133 @@
+import { useEffect, useState } from 'react';
+import { api } from '../../shared/api/client';
+import type { components } from '../../shared/api/schema';
+import { AssignedActivities } from './AssignedActivities';
+
+type Classroom = components['schemas']['ClassroomDto'];
+function currentToken() {
+  return new URLSearchParams(window.location.hash.slice(1)).get(
+    'convite-turma',
+  );
+}
+
+export function StudentClassrooms({
+  signedIn,
+  onOpenActivity,
+}: {
+  signedIn: boolean;
+  onOpenActivity: (trackId: string, activityId: string) => void;
+}) {
+  const [token, setToken] = useState(currentToken);
+  const [items, setItems] = useState<Classroom[] | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [revision, setRevision] = useState(0);
+
+  useEffect(() => {
+    const changed = () => setToken(currentToken());
+    window.addEventListener('hashchange', changed);
+    return () => window.removeEventListener('hashchange', changed);
+  }, []);
+  useEffect(() => {
+    if (!signedIn) return;
+    let active = true;
+    void api
+      .GET('/api/classrooms/enrolled')
+      .then(({ data, response }) => {
+        if (!response.ok || !data) throw new Error();
+        if (active) {
+          setItems(data);
+          setError('');
+        }
+      })
+      .catch(() => {
+        if (active) setError('Não foi possível carregar suas turmas.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [signedIn, revision]);
+
+  async function accept() {
+    if (!token) return;
+    setBusy(true);
+    setError('');
+    try {
+      const { response } = await api.POST(
+        '/api/classrooms/invitations/accept',
+        { body: { token } },
+      );
+      if (response.status === 403) {
+        setError('O convite aguarda a reativação do plano do mentor.');
+        return;
+      }
+      if (response.status === 409) {
+        setError('A turma está arquivada e não aceita novos alunos.');
+        return;
+      }
+      if (!response.ok) {
+        setError(
+          'Convite inválido ou expirado, ou conta com e-mail diferente.',
+        );
+        return;
+      }
+      window.history.replaceState(
+        null,
+        '',
+        window.location.pathname + window.location.search,
+      );
+      setToken(null);
+      setRevision((value) => value + 1);
+    } catch {
+      setError('Não foi possível aceitar o convite. Tente novamente.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!signedIn && !token) return null;
+  return (
+    <section aria-labelledby="student-classrooms-title">
+      <h2 id="student-classrooms-title">Turmas como aluno</h2>
+      {token &&
+        (signedIn ? (
+          <button disabled={busy} onClick={() => void accept()}>
+            Aceitar convite
+          </button>
+        ) : (
+          <p>
+            Entre ou crie uma conta com o e-mail convidado para aceitar o
+            convite.
+          </p>
+        ))}
+      {signedIn && items?.length === 0 && (
+        <p>Você ainda não participa de turmas.</p>
+      )}
+      {signedIn && items && items.length > 0 && (
+        <ul>
+          {items.map((item) => (
+            <li key={item.id}>
+              {item.name}
+              {item.archivedAt && ' (Arquivada)'}
+              <AssignedActivities
+                classroomId={item.id}
+                student
+                onOpenActivity={onOpenActivity}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+      {error && (
+        <p role="alert">
+          {error}{' '}
+          {signedIn && !token && (
+            <button onClick={() => setRevision((value) => value + 1)}>
+              Tentar novamente
+            </button>
+          )}
+        </p>
+      )}
+    </section>
+  );
+}

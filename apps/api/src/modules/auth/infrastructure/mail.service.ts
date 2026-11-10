@@ -36,6 +36,42 @@ export class MailService implements OnModuleDestroy {
     }
   }
 
+  async sendClassroomInvitation(
+    email: string,
+    token: string,
+    classroomName: string,
+  ): Promise<boolean> {
+    const link = `${this.config.origin}/#convite-turma=${encodeURIComponent(token)}`;
+    try {
+      const result = await this.transport.sendMail({
+        from: this.config.from,
+        to: email,
+        subject: 'Convite para turma - CodeClass',
+        text: `Você foi convidado para a turma ${classroomName}. Para aceitar, acesse: ${link}\n\nEntre ou crie uma conta com este e-mail. O convite expira em sete dias.`,
+      });
+      return result.accepted.length > 0 && result.rejected.length === 0;
+    } catch {
+      this.logger.warn('Falha ao enviar convite de turma.');
+      return false;
+    }
+  }
+
+  async sendEmailVerification(email: string, token: string): Promise<boolean> {
+    const link = `${this.config.origin}/#confirmar-email=${encodeURIComponent(token)}`;
+    try {
+      const result = await this.transport.sendMail({
+        from: this.config.from,
+        to: email,
+        subject: 'Confirmação de e-mail - CodeClass',
+        text: `Para confirmar seu e-mail, abra o link: ${link}\n\nO link expira em 24 horas e pode ser usado uma vez. Se você não solicitou, ignore este e-mail.`,
+      });
+      return result.accepted.length > 0 && result.rejected.length === 0;
+    } catch {
+      this.logger.warn('Falha ao enviar confirmação de e-mail.');
+      return false;
+    }
+  }
+
   onModuleDestroy() {
     this.transport.close();
   }

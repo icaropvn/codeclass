@@ -1,0 +1,71 @@
+import { useState } from 'react';
+import { api } from '../../shared/api/client';
+import type { components } from '../../shared/api/schema';
+
+type Summary = components['schemas']['ClassroomCollectiveDto'];
+type Accuracy = components['schemas']['ClassroomAccuracyDto'];
+export function ClassroomSummary({ classroomId }: { classroomId: string }) {
+  const [items, setItems] = useState<Summary[] | null>(null);
+  const [accuracy, setAccuracy] = useState<Accuracy | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  async function load() {
+    setBusy(true);
+    setError(false);
+    try {
+      const [summaryResult, accuracyResult] = await Promise.all([
+        api.GET('/api/classrooms/{classroomId}/summary', {
+          params: { path: { classroomId } },
+        }),
+        api.GET('/api/classrooms/{classroomId}/accuracy', {
+          params: { path: { classroomId } },
+        }),
+      ]);
+      if (
+        !summaryResult.response.ok ||
+        !summaryResult.data ||
+        !accuracyResult.response.ok ||
+        !accuracyResult.data
+      )
+        throw new Error();
+      setItems(summaryResult.data);
+      setAccuracy(accuracyResult.data);
+    } catch {
+      setItems(null);
+      setAccuracy(null);
+      setError(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div>
+      <button disabled={busy} onClick={() => void load()}>
+        Consultar resumo da turma
+      </button>
+      {accuracy && (
+        <p>
+          {accuracy.accuracyPercent === null
+            ? 'Ainda não há tentativas avaliadas para calcular a média de acertos.'
+            : `Média de acertos: ${accuracy.accuracyPercent.toLocaleString('pt-BR')}% (média das taxas de ${accuracy.studentCount} ${accuracy.studentCount === 1 ? 'aluno' : 'alunos'} com tentativas avaliadas).`}
+        </p>
+      )}
+      {items?.length === 0 && <p>Nenhuma atividade atribuída.</p>}
+      {items && items.length > 0 && (
+        <ul>
+          {items.map((item) => (
+            <li key={item.id}>
+              {item.activityTitle} — {item.trackTitle}: {item.completedCount} de{' '}
+              {item.studentCount} alunos concluíram.
+            </li>
+          ))}
+        </ul>
+      )}
+      {error && (
+        <p role="alert">
+          Não foi possível consultar o resumo. Tente novamente.
+        </p>
+      )}
+    </div>
+  );
+}

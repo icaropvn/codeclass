@@ -1,7 +1,18 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { api } from '../../shared/api/client';
 import type { components } from '../../shared/api/schema';
 import { AuthScreen } from '../auth/AuthScreen';
+import { ProgressPanel } from '../progress/ProgressPanel';
+import { TheoryCompletion } from '../progress/TheoryCompletion';
+import { AcademicTestPlan } from '../plans/AcademicTestPlan';
+import { StudentClassrooms } from '../classrooms/StudentClassrooms';
 
 type TrackSummary = components['schemas']['TrackSummaryDto'];
 type TrackDetail = components['schemas']['TrackDetailDto'];
@@ -19,18 +30,24 @@ export function LearningScreen() {
   const [user, setUser] = useState<User | null>(null);
   const [draftDirty, setDraftDirty] = useState(false);
   const [draftBusy, setDraftBusy] = useState(false);
+  const [progressRevision, setProgressRevision] = useState(0);
+  const saveDraft = useRef<(() => Promise<boolean>) | null>(null);
+
+  const onProgressChanged = useCallback(() => {
+    setProgressRevision((value) => value + 1);
+  }, []);
 
   const onUserChange = useCallback((next: User | null) => {
     setDraftDirty(false);
     setUser(next);
   }, []);
 
-  function canLeave() {
+  async function canLeave() {
     if (draftBusy) return false;
-    return (
-      !draftDirty ||
-      window.confirm('Há alterações não salvas. Deseja descartá-las?')
-    );
+    if (!draftDirty) return true;
+    if (!window.confirm('Há alterações não salvas. Deseja salvá-las e sair?'))
+      return false;
+    return (await saveDraft.current?.()) ?? false;
   }
 
   useEffect(() => {
@@ -54,8 +71,8 @@ export function LearningScreen() {
     }
   }
 
-  function loadTracks() {
-    if (!canLeave()) return;
+  async function loadTracks() {
+    if (!(await canLeave())) return;
     void load(async () => {
       const { data, error } = await api.GET('/api/tracks');
       if (error || !data) throw new Error('Falha na consulta');
@@ -66,8 +83,8 @@ export function LearningScreen() {
     });
   }
 
-  function openTrack(id: string) {
-    if (!canLeave()) return;
+  async function openTrack(id: string) {
+    if (!(await canLeave())) return;
     void load(async () => {
       const { data, error } = await api.GET('/api/tracks/{trackId}', {
         params: { path: { trackId: id } },
@@ -79,9 +96,9 @@ export function LearningScreen() {
     });
   }
 
-  function openActivity(id: string) {
+  async function openActivity(id: string) {
     if (!track) return;
-    if (!canLeave()) return;
+    if (!(await canLeave())) return;
     void load(async () => {
       const { data, error } = await api.GET(
         '/api/tracks/{trackId}/activities/{activityId}',
@@ -89,6 +106,24 @@ export function LearningScreen() {
       );
       if (error || !data) throw new Error('Falha na consulta');
       setActivity(data);
+      setActivityRevision((value) => value + 1);
+      setDraftDirty(false);
+    });
+  }
+
+  async function openHistoryActivity(trackId: string, activityId: string) {
+    if (!(await canLeave())) return;
+    void load(async () => {
+      const [trackResult, activityResult] = await Promise.all([
+        api.GET('/api/tracks/{trackId}', { params: { path: { trackId } } }),
+        api.GET('/api/tracks/{trackId}/activities/{activityId}', {
+          params: { path: { trackId, activityId } },
+        }),
+      ]);
+      if (!trackResult.data || !activityResult.data)
+        throw new Error('Atividade indisponível');
+      setTrack(trackResult.data);
+      setActivity(activityResult.data);
       setActivityRevision((value) => value + 1);
       setDraftDirty(false);
     });
@@ -103,6 +138,20 @@ export function LearningScreen() {
         canLeave={canLeave}
         disableActions={busy || draftBusy}
       />
+      <StudentClassrooms
+        key={user?.id ?? 'anonymous'}
+        signedIn={user !== null}
+        onOpenActivity={openHistoryActivity}
+      />
+      {user && <AcademicTestPlan key={`plan:${user.id}`} />}
+      {user && (
+        <ProgressPanel
+          key={`progress:${user.id}`}
+          revision={progressRevision}
+          disabled={busy || draftBusy}
+          onOpenActivity={openHistoryActivity}
+        />
+      )}
       <button onClick={loadTracks} disabled={busy || draftBusy}>
         Carregar trilhas
       </button>
@@ -164,6 +213,8 @@ export function LearningScreen() {
                 disabled={busy}
                 onDirtyChange={setDraftDirty}
                 onBusyChange={setDraftBusy}
+                onProgressChanged={onProgressChanged}
+                saveRef={saveDraft}
               />
             </Suspense>
           ) : (
@@ -175,6 +226,15 @@ export function LearningScreen() {
           )}
           {activity.kind === 'CODING' && !user && (
             <p>Entre para editar e salvar seu código.</p>
+          )}
+          {activity.kind === 'THEORY' && user && (
+            <TheoryCompletion
+              key={`${activity.id}:${user.id}:${activityRevision}`}
+              trackId={activity.trackId}
+              activityId={activity.id}
+              disabled={busy}
+              onProgressChanged={onProgressChanged}
+            />
           )}
         </article>
       )}

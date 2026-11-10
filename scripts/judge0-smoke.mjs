@@ -53,16 +53,7 @@ export async function validateJudge0({
   const executor = new Judge0Client(base, token, fetchImpl);
   await executor.verifyConfiguration();
 
-  const languages = await request('/languages');
-  if (!Array.isArray(languages))
-    throw new Error('Lista de linguagens inválida.');
-  const language = languages.find(
-    (item) =>
-      typeof item.name === 'string' &&
-      /^C \((?:GCC|Clang)/i.test(item.name) &&
-      Number.isInteger(item.id),
-  );
-  if (!language) throw new Error('Compilador de C não encontrado.');
+  const languageId = await executor.findCLanguageId();
 
   const base64 = (value) => Buffer.from(value, 'utf8').toString('base64');
   for (const probe of [
@@ -73,7 +64,7 @@ export async function validateJudge0({
       '/submissions?base64_encoded=true&wait=false',
       {
         body: {
-          language_id: language.id,
+          language_id: languageId,
           source_code: base64('int main(void) { return 0; }\n'),
           ...probe.values,
         },
@@ -142,7 +133,7 @@ export async function validateJudge0({
   ];
   for (const item of cases) {
     const id = await executor.submit({
-      languageId: language.id,
+      languageId,
       sourceCode: item.code,
       stdin: item.input,
     });

@@ -4,7 +4,7 @@ import { api } from '../../shared/api/client';
 import type { components } from '../../shared/api/schema';
 
 type User = components['schemas']['UserDto'];
-type Mode = 'login' | 'register' | 'forgot' | 'reset';
+type Mode = 'login' | 'register' | 'forgot' | 'reset' | 'resend' | 'verify';
 
 export function AuthScreen({
   user,
@@ -14,30 +14,42 @@ export function AuthScreen({
 }: {
   user: User | null;
   onUserChange: (user: User | null) => void;
-  canLeave: () => boolean;
+  canLeave: () => Promise<boolean>;
   disableActions: boolean;
 }) {
   const [resetToken, setResetToken] = useState(() =>
     new URLSearchParams(window.location.hash.slice(1)).get('redefinir-senha'),
   );
-  const [mode, setMode] = useState<Mode>(resetToken ? 'reset' : 'login');
+  const [verificationToken, setVerificationToken] = useState(() =>
+    new URLSearchParams(window.location.hash.slice(1)).get('confirmar-email'),
+  );
+  const [mode, setMode] = useState<Mode>(
+    resetToken ? 'reset' : verificationToken ? 'verify' : 'login',
+  );
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
     function readResetLink() {
-      const token = new URLSearchParams(window.location.hash.slice(1)).get(
-        'redefinir-senha',
-      );
-      if (!token) return;
+      const hash = new URLSearchParams(window.location.hash.slice(1));
+      const reset = hash.get('redefinir-senha');
+      const verification = hash.get('confirmar-email');
+      if (!reset && !verification) return;
       window.history.replaceState(
         null,
         '',
         window.location.pathname + window.location.search,
       );
-      setResetToken(token);
-      setMode('reset');
+      if (reset) {
+        setResetToken(reset);
+        setMode('reset');
+      } else {
+        setVerificationToken(verification);
+        setMode('verify');
+      }
+      setError('');
+      setMessage('');
     }
     window.addEventListener('hashchange', readResetLink);
     readResetLink();
@@ -62,27 +74,55 @@ export function AuthScreen({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (mode === 'reset' && !canLeave()) return;
     const form = new FormData(event.currentTarget);
     const email = String(form.get('email') ?? '');
     const password = String(form.get('password') ?? '');
+    if ((mode === 'reset' || mode === 'verify') && !(await canLeave())) return;
     setBusy(true);
     setError('');
     setMessage('');
     try {
       if (mode === 'register') {
-        const { response } = await api.POST('/api/auth/register', {
+        const { data, response } = await api.POST('/api/auth/register', {
           body: { name: String(form.get('name') ?? ''), email, password },
         });
-        if (!response.ok) throw new Error('Cadastro recusado');
+        if (!response.ok || !data) throw new Error('Cadastro recusado');
         setMode('login');
-        setMessage('Conta criada. Entre com seu e-mail e senha.');
+        setMessage(
+          data.verificationEmailSent
+            ? 'Conta criada. Confirme seu e-mail antes de entrar.'
+            : 'Conta criada, mas não foi possível enviar a confirmação. Solicite o reenvio.',
+        );
       } else if (mode === 'login') {
         const { data, response } = await api.POST('/api/auth/login', {
           body: { email, password },
         });
+        if (response.status === 403) {
+          setError(
+            'Confirme seu e-mail antes de entrar. Se precisar, solicite o reenvio.',
+          );
+          return;
+        }
         if (!response.ok || !data) throw new Error('Entrada recusada');
         onUserChange(data);
+      } else if (mode === 'resend') {
+        const { response } = await api.POST(
+          '/api/auth/request-email-verification',
+          { body: { email } },
+        );
+        if (!response.ok) throw new Error('Solicitação recusada');
+        setMessage(
+          'Se houver uma conta pendente com este e-mail, enviaremos a confirmação.',
+        );
+      } else if (mode === 'verify') {
+        if (!verificationToken) throw new Error('Link inválido');
+        const { response } = await api.POST('/api/auth/confirm-email', {
+          body: { token: verificationToken },
+        });
+        if (!response.ok) throw new Error('Link inválido');
+        setVerificationToken(null);
+        setMode('login');
+        setMessage('E-mail confirmado. Entre para continuar.');
       } else if (mode === 'forgot') {
         const { response } = await api.POST('/api/auth/forgot-password', {
           body: { email },
@@ -112,7 +152,7 @@ export function AuthScreen({
   }
 
   async function logout() {
-    if (!canLeave()) return;
+    if (!(await canLeave())) return;
     setBusy(true);
     setError('');
     try {
@@ -128,7 +168,7 @@ export function AuthScreen({
     }
   }
 
-  if (user && mode !== 'reset')
+  if (user && mode !== 'reset' && mode !== 'verify')
     return (
       <section aria-label="Conta">
         <p>
@@ -138,6 +178,7 @@ export function AuthScreen({
           Sair
         </button>
         {error && <p role="alert">{error}</p>}
+        {message && <p role="status">{message}</p>}
       </section>
     );
 
@@ -146,11 +187,15 @@ export function AuthScreen({
       <h2 id="auth-title">
         {mode === 'register'
           ? 'Criar conta'
-          : mode === 'forgot'
-            ? 'Recuperar senha'
-            : mode === 'reset'
-              ? 'Definir nova senha'
-              : 'Entrar'}
+          : mode === 'resend'
+            ? 'Reenviar confirmação'
+            : mode === 'verify'
+              ? 'Confirmar e-mail'
+              : mode === 'forgot'
+                ? 'Recuperar senha'
+                : mode === 'reset'
+                  ? 'Definir nova senha'
+                  : 'Entrar'}
       </h2>
       <form onSubmit={(event) => void submit(event)}>
         {mode === 'register' && (
@@ -161,7 +206,7 @@ export function AuthScreen({
             </label>
           </p>
         )}
-        {mode !== 'reset' && (
+        {mode !== 'reset' && mode !== 'verify' && (
           <p>
             <label>
               E-mail{' '}
@@ -175,7 +220,7 @@ export function AuthScreen({
             </label>
           </p>
         )}
-        {mode !== 'forgot' && (
+        {mode !== 'forgot' && mode !== 'resend' && mode !== 'verify' && (
           <p>
             <label>
               Senha{' '}
@@ -195,11 +240,15 @@ export function AuthScreen({
         <button type="submit" disabled={busy}>
           {mode === 'register'
             ? 'Cadastrar'
-            : mode === 'forgot'
-              ? 'Enviar instruções'
-              : mode === 'reset'
-                ? 'Alterar senha'
-                : 'Entrar'}
+            : mode === 'resend'
+              ? 'Reenviar e-mail'
+              : mode === 'verify'
+                ? 'Confirmar e-mail'
+                : mode === 'forgot'
+                  ? 'Enviar instruções'
+                  : mode === 'reset'
+                    ? 'Alterar senha'
+                    : 'Entrar'}
         </button>
       </form>
       {mode !== 'login' && (
@@ -214,6 +263,9 @@ export function AuthScreen({
           </button>{' '}
           <button disabled={busy} onClick={() => selectMode('forgot')}>
             Esqueci minha senha
+          </button>{' '}
+          <button disabled={busy} onClick={() => selectMode('resend')}>
+            Reenviar confirmação
           </button>
         </p>
       )}

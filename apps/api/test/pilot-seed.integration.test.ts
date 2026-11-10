@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import { PrismaService } from '../src/platform/database/prisma.service';
+import { createApp } from '../src/create-app';
 
 function seed() {
   execFileSync(process.execPath, ['--import', 'tsx', 'prisma/seed.ts'], {
@@ -59,6 +60,99 @@ test('configura o caso piloto de modo idempotente sem substituir edição existe
           gradingRevision: original.gradingRevision,
         },
       });
+    await prisma.$disconnect();
+  }
+});
+
+test('amplia a trilha com casos variados sem expor dados privados nem sobrescrever edições', async () => {
+  assert.ok(new URL(process.env.DATABASE_URL ?? '').pathname.endsWith('_test'));
+  const prisma = new PrismaService();
+  await prisma.$connect();
+  const calculations: Record<string, (input: number[]) => number | string> = {
+    'dobro-de-um-inteiro': ([n]) => n * 2,
+    'soma-de-dois-inteiros': ([a, b]) => a + b,
+    'par-ou-impar': ([n]) => (n % 2 === 0 ? 'PAR' : 'IMPAR'),
+    'soma-de-1-ate-n': ([n]) => (n * (n + 1)) / 2,
+  };
+  let original:
+    | { id: string; content: string; caseId: string; expectedOutput: string }
+    | undefined;
+  let app: Awaited<ReturnType<typeof createApp>> | undefined;
+  try {
+    seed();
+    const track = await prisma.learningTrack.findUniqueOrThrow({
+      where: { slug: 'introducao-a-c' },
+      include: {
+        activities: {
+          orderBy: { position: 'asc' },
+          include: { testCases: { orderBy: { position: 'asc' } } },
+        },
+      },
+    });
+    assert.equal(track.activities.length, 10);
+    for (const [slug, calculate] of Object.entries(calculations)) {
+      const activity = track.activities.find((item) => item.slug === slug);
+      assert.ok(activity);
+      assert.equal(activity.kind, 'CODING');
+      assert.equal(activity.gradingRevision, 1);
+      assert.ok(activity.testCases.length >= 3);
+      for (const item of activity.testCases) {
+        assert.equal(item.revision, 1);
+        const input = item.stdin.trim().split(/\s+/).map(Number);
+        assert.equal(item.expectedOutput, `${calculate(input)}\n`);
+      }
+    }
+    app = await createApp();
+    await app.listen(0, '127.0.0.1');
+    const base = await app.getUrl();
+    for (const slug of Object.keys(calculations)) {
+      const activity = track.activities.find((item) => item.slug === slug)!;
+      const response = await fetch(
+        `${base}/api/tracks/${track.id}/activities/${activity.id}`,
+      );
+      assert.equal(response.status, 200);
+      const body = await response.text();
+      assert.ok(!body.includes('expectedOutput'));
+      assert.ok(!body.includes('testCases'));
+    }
+    const activity = track.activities.find(
+      (item) => item.slug === 'dobro-de-um-inteiro',
+    )!;
+    const first = activity.testCases[0];
+    original = {
+      id: activity.id,
+      content: activity.content,
+      caseId: first.id,
+      expectedOutput: first.expectedOutput,
+    };
+    await prisma.activity.update({
+      where: { id: activity.id },
+      data: { content: 'Editado para teste' },
+    });
+    await prisma.activityTestCase.update({
+      where: { id: first.id },
+      data: { expectedOutput: 'editado\n' },
+    });
+    seed();
+    const unchanged = await prisma.activity.findUniqueOrThrow({
+      where: { id: activity.id },
+      include: { testCases: { orderBy: { position: 'asc' } } },
+    });
+    assert.equal(unchanged.content, 'Editado para teste');
+    assert.equal(unchanged.testCases[0].expectedOutput, 'editado\n');
+    assert.equal(unchanged.testCases.length, activity.testCases.length);
+  } finally {
+    if (app) await app.close();
+    if (original) {
+      await prisma.activity.update({
+        where: { id: original.id },
+        data: { content: original.content },
+      });
+      await prisma.activityTestCase.update({
+        where: { id: original.caseId },
+        data: { expectedOutput: original.expectedOutput },
+      });
+    }
     await prisma.$disconnect();
   }
 });

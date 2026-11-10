@@ -1,0 +1,401 @@
+import assert from 'node:assert/strict';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { after, before, test } from 'node:test';
+import { createApp } from '../src/create-app';
+import { PrismaService } from '../src/platform/database/prisma.service';
+
+let app: Awaited<ReturnType<typeof createApp>>;
+let prisma: PrismaService;
+let base: string;
+const origin = 'http://127.0.0.1:5173';
+const users = [randomUUID(), randomUUID()];
+const cookies = users.map(
+  () => 'codeclass_session=' + randomBytes(32).toString('base64url'),
+);
+const trackId = randomUUID();
+const theoryId = randomUUID();
+const codingId = randomUUID();
+const hiddenId = randomUUID();
+const moreIds = Array.from({ length: 9 }, () => randomUUID());
+
+function completion(id: string) {
+  return `${base}/api/tracks/${trackId}/activities/${id}/completion`;
+}
+function get(path: string, cookie = cookies[0]) {
+  return fetch(`${base}${path}`, { headers: { cookie } });
+}
+function complete(id: string, cookie = cookies[0], requestOrigin = origin) {
+  return fetch(completion(id), {
+    method: 'POST',
+    headers: { cookie, origin: requestOrigin },
+  });
+}
+
+before(async () => {
+  assert.ok(new URL(process.env.DATABASE_URL ?? '').pathname.endsWith('_test'));
+  process.env.FRONTEND_ORIGIN = origin;
+  app = await createApp();
+  await app.listen(0, '127.0.0.1');
+  base = await app.getUrl();
+  prisma = app.get(PrismaService);
+  await prisma.user.createMany({
+    data: users.map((id) => ({
+      id,
+      name: 'Aluno teste',
+      email: `${id}@example.test`,
+      passwordHash: 'fixture',
+      emailVerifiedAt: new Date(),
+    })),
+  });
+  await prisma.authSession.createMany({
+    data: users.map((id, index) => ({
+      userId: id,
+      tokenHash: createHash('sha256')
+        .update(cookies[index].split('=')[1])
+        .digest('hex'),
+      authVersion: 0,
+      expiresAt: new Date(Date.now() + 60_000),
+    })),
+  });
+  await prisma.learningTrack.create({
+    data: {
+      id: trackId,
+      slug: trackId,
+      title: 'Trilha',
+      description: 'Teste',
+      position: 930,
+      published: true,
+    },
+  });
+  await prisma.activity.createMany({
+    data: [
+      {
+        id: theoryId,
+        trackId,
+        slug: theoryId,
+        title: 'Teoria',
+        content: 'Teste',
+        position: 1,
+        kind: 'THEORY',
+        published: true,
+      },
+      {
+        id: codingId,
+        trackId,
+        slug: codingId,
+        title: 'Código',
+        content: 'Teste',
+        position: 2,
+        kind: 'CODING',
+        published: true,
+      },
+      {
+        id: hiddenId,
+        trackId,
+        slug: hiddenId,
+        title: 'Oculta',
+        content: 'Teste',
+        position: 3,
+        kind: 'THEORY',
+        published: false,
+      },
+      ...moreIds.map((id, index) => ({
+        id,
+        trackId,
+        slug: id,
+        title: 'Teoria',
+        content: 'Teste',
+        position: index + 4,
+        kind: 'THEORY' as const,
+        published: true,
+      })),
+    ],
+  });
+});
+
+after(async () => {
+  if (prisma) {
+    await prisma.user.deleteMany({ where: { id: { in: users } } });
+    await prisma.activity.deleteMany({ where: { trackId } });
+    await prisma.learningTrack.deleteMany({ where: { id: trackId } });
+  }
+  if (app) await app.close();
+});
+
+test('protege progresso e restringe conclusão manual a atividades teóricas publicadas', async () => {
+  assert.equal((await get('/api/progress', '')).status, 401);
+  assert.equal((await complete(theoryId, '')).status, 401);
+  assert.equal(
+    (await complete(theoryId, cookies[0], 'https://atacante.example')).status,
+    403,
+  );
+  assert.equal((await complete(codingId)).status, 404);
+  assert.equal((await complete(hiddenId)).status, 404);
+  assert.deepEqual(await (await get('/api/progress')).json(), {
+    xp: 0,
+    points: 0,
+    level: 1,
+    completedActivityCount: 0,
+  });
+});
+
+test('conclui teoria uma vez mesmo com pedidos concorrentes e mantém progresso privado', async () => {
+  const results = await Promise.all([complete(theoryId), complete(theoryId)]);
+  assert.deepEqual(
+    results.map((result) => result.status),
+    [201, 201],
+  );
+  assert.deepEqual(await (await get('/api/progress')).json(), {
+    xp: 10,
+    points: 10,
+    level: 1,
+    completedActivityCount: 1,
+  });
+  assert.deepEqual(
+    await (
+      await fetch(completion(theoryId), { headers: { cookie: cookies[0] } })
+    ).json(),
+    { completed: true },
+  );
+  assert.deepEqual(await (await get('/api/progress', cookies[1])).json(), {
+    xp: 0,
+    points: 0,
+    level: 1,
+    completedActivityCount: 0,
+  });
+  assert.deepEqual(
+    await (
+      await fetch(completion(theoryId), { headers: { cookie: cookies[1] } })
+    ).json(),
+    { completed: false },
+  );
+  assert.equal(
+    await prisma.activityCompletion.count({
+      where: { userId: users[0], activityId: theoryId },
+    }),
+    1,
+  );
+});
+
+test('sobe ao nível 2 ao acumular 100 XP', async () => {
+  for (const id of moreIds) assert.equal((await complete(id)).status, 201);
+  assert.deepEqual(await (await get('/api/progress')).json(), {
+    xp: 100,
+    points: 100,
+    level: 2,
+    completedActivityCount: 10,
+  });
+});
+
+test('histórico privado é paginado e preserva títulos de atividades despublicadas', async () => {
+  assert.equal((await get('/api/progress/history', '')).status, 401);
+  const timestamp = new Date('2026-01-02T12:00:00.000Z');
+  await prisma.activityCompletion.updateMany({
+    where: { userId: users[0] },
+    data: { completedAt: timestamp },
+  });
+  await prisma.submission.createMany({
+    data: Array.from({ length: 25 }, () => ({
+      userId: users[0],
+      activityId: codingId,
+      requestKey: randomUUID(),
+      sourceCode: 'CODIGO_PRIVADO',
+      activityTitle: 'Código',
+      trackTitle: 'Trilha',
+      createdAt: timestamp,
+    })),
+  });
+  await prisma.activity.update({
+    where: { id: codingId },
+    data: { title: 'Título alterado', published: false },
+  });
+  const inaccessible = await fetch(
+    `${base}/api/tracks/${trackId}/activities/${codingId}`,
+  );
+  assert.equal(inaccessible.status, 404);
+  const firstResponse = await get('/api/progress/history');
+  assert.equal(firstResponse.status, 200);
+  assert.equal(firstResponse.headers.get('cache-control'), 'no-store');
+  const firstText = await firstResponse.text();
+  assert.ok(!firstText.includes('CODIGO_PRIVADO'));
+  const first = JSON.parse(firstText) as {
+    items: Array<{
+      id: string;
+      kind: string;
+      activityTitle: string;
+      activityId: string | null;
+      trackId: string | null;
+    }>;
+    nextCursor: string | null;
+  };
+  assert.equal(first.items.length, 20);
+  assert.ok(first.nextCursor);
+  for (const item of first.items) {
+    assert.equal(item.kind, 'SUBMISSION');
+    assert.equal(item.activityTitle, 'Código');
+    assert.equal(item.activityId, null);
+    assert.equal(item.trackId, null);
+  }
+  const second = (await (
+    await get(
+      `/api/progress/history?cursor=${encodeURIComponent(first.nextCursor!)}`,
+    )
+  ).json()) as typeof first;
+  assert.equal(second.items.length, 15);
+  assert.equal(second.nextCursor, null);
+  assert.equal(
+    new Set(
+      [...first.items, ...second.items].map(
+        (item) => `${item.kind}:${item.id}`,
+      ),
+    ).size,
+    35,
+  );
+  const other = (await (
+    await get('/api/progress/history', cookies[1])
+  ).json()) as { items: unknown[] };
+  assert.deepEqual(other.items, []);
+  assert.equal(
+    (await get('/api/progress/history?cursor=invalido')).status,
+    400,
+  );
+});
+
+test('taxa de acerto considera apenas resultados do aluno e mantém os dados privados', async () => {
+  assert.equal((await get('/api/progress/tracks', '')).status, 401);
+  const statuses = [
+    'ACCEPTED',
+    'ACCEPTED',
+    'WRONG_ANSWER',
+    'COMPILATION_ERROR',
+    'RUNTIME_ERROR',
+    'TIME_LIMIT',
+    'EXECUTOR_ERROR',
+    'UNKNOWN',
+    'QUEUED',
+    'RUNNING',
+  ] as const;
+  await prisma.submission.createMany({
+    data: statuses.map((status) => ({
+      userId: users[0],
+      activityId: codingId,
+      requestKey: randomUUID(),
+      sourceCode: 'PRIVADO',
+      activityTitle: 'Código',
+      trackTitle: 'Trilha',
+      status,
+    })),
+  });
+  const response = await get('/api/progress/tracks');
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await response.json(), [
+    {
+      trackId,
+      trackTitle: 'Trilha',
+      attempts: 6,
+      correct: 2,
+      accuracyPercent: 33.3,
+    },
+  ]);
+  assert.deepEqual(
+    await (await get('/api/progress/tracks', cookies[1])).json(),
+    [],
+  );
+});
+
+test('sequência conta dias com qualquer tentativa e preserva ontem até o fim de hoje', async () => {
+  assert.equal(
+    (await get('/api/progress/streak?timeZone=UTC', '')).status,
+    401,
+  );
+  assert.equal((await get('/api/progress/streak')).status, 400);
+  assert.equal(
+    (await get('/api/progress/streak?timeZone=Invalido')).status,
+    400,
+  );
+  assert.deepEqual(
+    await (await get('/api/progress/streak?timeZone=UTC', cookies[1])).json(),
+    { days: 0 },
+  );
+  const today = new Date();
+  const oldDate = (days: number) =>
+    new Date(
+      Date.UTC(
+        today.getUTCFullYear(),
+        today.getUTCMonth(),
+        today.getUTCDate() - days,
+        12,
+      ),
+    );
+  await prisma.submission.createMany({
+    data: [1, 2, 4].map((days) => ({
+      userId: users[1],
+      activityId: codingId,
+      requestKey: randomUUID(),
+      sourceCode: 'Teste',
+      activityTitle: 'Código',
+      trackTitle: 'Trilha',
+      status: 'EXECUTOR_ERROR' as const,
+      createdAt: oldDate(days),
+    })),
+  });
+  const response = await get('/api/progress/streak?timeZone=UTC', cookies[1]);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await response.json(), { days: 2 });
+  await prisma.submission.create({
+    data: {
+      userId: users[1],
+      activityId: codingId,
+      requestKey: randomUUID(),
+      sourceCode: 'Teste',
+      activityTitle: 'Código',
+      trackTitle: 'Trilha',
+    },
+  });
+  assert.deepEqual(
+    await (await get('/api/progress/streak?timeZone=UTC', cookies[1])).json(),
+    { days: 3 },
+  );
+});
+
+test('progresso por trilha considera somente atividades publicadas', async () => {
+  const emptyId = randomUUID();
+  await prisma.learningTrack.create({
+    data: {
+      id: emptyId,
+      slug: emptyId,
+      title: 'Trilha vazia',
+      description: 'Teste',
+      position: 932,
+      published: true,
+    },
+  });
+  try {
+    assert.equal(
+      (await get('/api/progress/tracks/completion', '')).status,
+      401,
+    );
+    const response = await get('/api/progress/tracks/completion');
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    const items = (await response.json()) as Array<{
+      trackId: string;
+      total: number;
+      completed: number;
+      completionPercent: number | null;
+    }>;
+    const track = items.find((item) => item.trackId === trackId)!;
+    assert.equal(track.total, 10);
+    assert.equal(track.completed, 10);
+    assert.equal(track.completionPercent, 100);
+    const empty = items.find((item) => item.trackId === emptyId)!;
+    assert.equal(empty.total, 0);
+    assert.equal(empty.completionPercent, null);
+    const other = (await (
+      await get('/api/progress/tracks/completion', cookies[1])
+    ).json()) as typeof items;
+    assert.equal(other.find((item) => item.trackId === trackId)!.completed, 0);
+  } finally {
+    await prisma.learningTrack.deleteMany({ where: { id: emptyId } });
+  }
+});

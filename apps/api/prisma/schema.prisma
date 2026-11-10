@@ -15,6 +15,22 @@ enum ActivityKind {
 
 enum SubmissionStatus {
   RECORDED
+  QUEUED
+  RUNNING
+  ACCEPTED
+  WRONG_ANSWER
+  TIME_LIMIT
+  COMPILATION_ERROR
+  RUNTIME_ERROR
+  EXECUTOR_ERROR
+  UNKNOWN
+}
+
+enum SubmissionCaseStatus {
+  PENDING
+  SENDING
+  SENT
+  ACCEPTED
 }
 
 model LearningTrack {
@@ -46,6 +62,8 @@ model Activity {
   drafts      ActivityDraft[]
   submissions Submission[]
   testCases   ActivityTestCase[]
+  completions ActivityCompletion[]
+  assignments ClassroomAssignment[]
 
   @@unique([trackId, slug])
   @@unique([trackId, position])
@@ -58,13 +76,99 @@ model User {
   email                  String        @unique @db.VarChar(254)
   passwordHash           String
   authVersion            Int           @default(0)
+  academicTestActive     Boolean       @default(false)
+  emailVerifiedAt        DateTime?
+  emailVerificationHash  String?       @unique
+  emailVerificationExpiresAt DateTime?
   passwordResetHash      String?       @unique
   passwordResetExpiresAt DateTime?
   sessions               AuthSession[]
   drafts                 ActivityDraft[]
   submissions            Submission[]
+  completions            ActivityCompletion[]
+  mentoredClasses        Classroom[]
+  memberships            ClassroomMember[]
+  archivedCompletions    ClassroomArchivedCompletion[]
+  archivedAttempts       ClassroomArchivedAttempt[]
   createdAt              DateTime      @default(now())
   updatedAt              DateTime      @updatedAt
+}
+
+model Classroom {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @db.VarChar(100)
+  mentorId  String   @db.Uuid
+  mentor    User     @relation(fields: [mentorId], references: [id], onDelete: Restrict)
+  createdAt DateTime @default(now())
+  archivedAt DateTime?
+  invitations ClassroomInvitation[]
+  members ClassroomMember[]
+  assignments ClassroomAssignment[]
+
+  @@index([mentorId, createdAt])
+}
+
+model ClassroomAssignment {
+  id          String    @id @default(uuid()) @db.Uuid
+  classroomId String    @db.Uuid
+  classroom   Classroom @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+  activityId  String    @db.Uuid
+  activity    Activity  @relation(fields: [activityId], references: [id], onDelete: Restrict)
+  dueAt       DateTime?
+  archivedActivityTitle String? @db.VarChar(200)
+  archivedTrackTitle String? @db.VarChar(100)
+  createdAt   DateTime  @default(now())
+  archivedCompletions ClassroomArchivedCompletion[]
+  archivedAttempts ClassroomArchivedAttempt[]
+
+  @@unique([classroomId, activityId])
+  @@index([activityId])
+}
+
+model ClassroomArchivedCompletion {
+  assignmentId String @db.Uuid
+  assignment ClassroomAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  userId String @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  completedAt DateTime
+  @@id([assignmentId, userId])
+}
+
+model ClassroomArchivedAttempt {
+  assignmentId String @db.Uuid
+  assignment ClassroomAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  userId String @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  submissionId String @db.Uuid
+  submission Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  status SubmissionStatus
+  createdAt DateTime
+  @@id([assignmentId, userId, submissionId])
+  @@index([assignmentId, userId, createdAt])
+}
+
+model ClassroomInvitation {
+  id          String    @id @default(uuid()) @db.Uuid
+  classroomId String    @db.Uuid
+  classroom   Classroom @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+  email       String    @db.VarChar(254)
+  tokenHash   String    @unique
+  expiresAt   DateTime
+  createdAt   DateTime  @default(now())
+
+  @@unique([classroomId, email])
+}
+
+model ClassroomMember {
+  id          String    @id @default(uuid()) @db.Uuid
+  classroomId String    @db.Uuid
+  classroom   Classroom @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+  userId      String    @db.Uuid
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  joinedAt    DateTime  @default(now())
+
+  @@unique([classroomId, userId])
+  @@index([userId])
 }
 
 model AuthSession {
@@ -102,13 +206,22 @@ model Submission {
   activity   Activity         @relation(fields: [activityId], references: [id], onDelete: Restrict)
   requestKey String           @db.Uuid
   sourceCode String
+  activityTitle String @db.VarChar(200)
+  trackTitle String @db.VarChar(100)
   status     SubmissionStatus @default(RECORDED)
   gradingRevision Int?
   testCases SubmissionTestCase[]
   createdAt  DateTime         @default(now())
+  leaseOwner String?          @db.Uuid
+  leaseUntil DateTime?
+  nextCheckAt DateTime        @default(now())
+  completion ActivityCompletion?
+  archivedAttempts ClassroomArchivedAttempt[]
 
   @@unique([userId, requestKey])
   @@index([userId, activityId, createdAt])
+  @@index([userId, createdAt])
+  @@index([status, nextCheckAt])
 }
 
 model ActivityTestCase {
@@ -130,6 +243,27 @@ model SubmissionTestCase {
   position       Int
   stdin          String
   expectedOutput String
+  status         SubmissionCaseStatus @default(PENDING)
+  executorToken  String?
+  sentAt         DateTime?
 
   @@unique([submissionId, position])
+}
+
+model ActivityCompletion {
+  id           String     @id @default(uuid()) @db.Uuid
+  userId       String     @db.Uuid
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activityId   String     @db.Uuid
+  activity     Activity   @relation(fields: [activityId], references: [id], onDelete: Restrict)
+  submissionId String?    @unique @db.Uuid
+  submission   Submission? @relation(fields: [submissionId], references: [id], onDelete: SetNull)
+  activityTitle String @db.VarChar(200)
+  trackTitle    String @db.VarChar(100)
+  xp           Int
+  points       Int
+  completedAt  DateTime   @default(now())
+
+  @@unique([userId, activityId])
+  @@index([userId, completedAt])
 }

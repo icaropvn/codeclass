@@ -61,6 +61,7 @@ before(async () => {
       name: 'Aluno teste',
       email: `${id}@example.test`,
       passwordHash: 'fixture',
+      emailVerifiedAt: new Date(),
     })),
   });
   await prisma.authSession.createMany({

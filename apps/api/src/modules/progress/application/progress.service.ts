@@ -1,0 +1,152 @@
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { PrismaService } from '../../../platform/database/prisma.service';
+import { POINTS_PER_ACTIVITY, XP_PER_ACTIVITY, XP_PER_LEVEL } from './rewards';
+
+@Injectable()
+export class ProgressService {
+  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+
+  async summary(userId: string) {
+    const aggregate = await this.prisma.activityCompletion.aggregate({
+      where: { userId },
+      _sum: { xp: true, points: true },
+      _count: { _all: true },
+    });
+    const xp = aggregate._sum.xp ?? 0;
+    return {
+      xp,
+      points: aggregate._sum.points ?? 0,
+      level: 1 + Math.floor(xp / XP_PER_LEVEL),
+      completedActivityCount: aggregate._count._all,
+    };
+  }
+
+  async trackAccuracy(userId: string) {
+    const rows = await this.prisma.$queryRaw<
+      Array<{
+        trackId: string;
+        trackTitle: string;
+        attempts: number;
+        correct: number;
+      }>
+    >`
+      SELECT t.id AS "trackId", t.title AS "trackTitle", count(*)::int AS attempts,
+        count(*) FILTER (WHERE s.status = 'ACCEPTED')::int AS correct
+      FROM "Submission" s
+      JOIN "Activity" a ON a.id = s."activityId"
+      JOIN "LearningTrack" t ON t.id = a."trackId"
+      WHERE s."userId" = ${userId}::uuid
+        AND s.status IN ('ACCEPTED', 'WRONG_ANSWER', 'COMPILATION_ERROR', 'RUNTIME_ERROR', 'TIME_LIMIT')
+      GROUP BY t.id, t.title
+      ORDER BY t.title, t.id
+    `;
+    return rows.map((row) => ({
+      ...row,
+      accuracyPercent: Math.round((row.correct / row.attempts) * 1000) / 10,
+    }));
+  }
+
+  async trackCompletion(userId: string) {
+    const rows = await this.prisma.$queryRaw<
+      Array<{
+        trackId: string;
+        trackTitle: string;
+        total: number;
+        completed: number;
+      }>
+    >`
+      SELECT t.id AS "trackId", t.title AS "trackTitle", count(a.id)::int AS total,
+        count(c.id)::int AS completed
+      FROM "LearningTrack" t
+      LEFT JOIN "Activity" a ON a."trackId" = t.id AND a.published = true
+      LEFT JOIN "ActivityCompletion" c ON c."activityId" = a.id AND c."userId" = ${userId}::uuid
+      WHERE t.published = true
+      GROUP BY t.id, t.title, t.position ORDER BY t.position, t.id
+    `;
+    return rows.map((row) => ({
+      ...row,
+      completionPercent: row.total
+        ? Math.round((row.completed / row.total) * 1000) / 10
+        : null,
+    }));
+  }
+
+  async streak(userId: string, timeZone: string) {
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone });
+    } catch {
+      throw new BadRequestException('Fuso horário inválido.');
+    }
+    const zones = await this.prisma.$queryRaw<Array<{ valid: boolean }>>`
+      SELECT EXISTS (SELECT 1 FROM pg_timezone_names WHERE name = ${timeZone}) AS valid
+    `;
+    if (!zones[0]?.valid)
+      throw new BadRequestException('Fuso horário inválido.');
+    const rows = await this.prisma.$queryRaw<Array<{ days: number }>>`
+      WITH local_days AS (
+        SELECT DISTINCT ("createdAt" AT TIME ZONE 'UTC' AT TIME ZONE ${timeZone})::date AS day
+        FROM "Submission" WHERE "userId" = ${userId}::uuid
+      ), ranked AS (
+        SELECT day, row_number() OVER (ORDER BY day DESC)::int AS position
+        FROM local_days WHERE day <= (CURRENT_TIMESTAMP AT TIME ZONE ${timeZone})::date
+      ), runs AS (
+        SELECT day, position, day + position AS group_key FROM ranked
+      )
+      SELECT count(*)::int AS days FROM runs
+      WHERE group_key = (SELECT group_key FROM runs WHERE position = 1)
+        AND (SELECT day FROM runs WHERE position = 1) >= (CURRENT_TIMESTAMP AT TIME ZONE ${timeZone})::date - 1
+    `;
+    return { days: rows[0]?.days ?? 0 };
+  }
+
+  private async requireActivity(
+    trackId: string,
+    activityId: string,
+    theoryOnly = false,
+  ) {
+    const activity = await this.prisma.activity.findFirst({
+      where: {
+        id: activityId,
+        trackId,
+        published: true,
+        track: { published: true },
+        ...(theoryOnly ? { kind: 'THEORY' } : {}),
+      },
+      select: { id: true, title: true, track: { select: { title: true } } },
+    });
+    if (!activity) throw new NotFoundException('Atividade não encontrada.');
+    return activity;
+  }
+
+  async activity(userId: string, trackId: string, activityId: string) {
+    await this.requireActivity(trackId, activityId);
+    const completion = await this.prisma.activityCompletion.findUnique({
+      where: { userId_activityId: { userId, activityId } },
+      select: { id: true },
+    });
+    return { completed: completion !== null };
+  }
+
+  async completeTheory(userId: string, trackId: string, activityId: string) {
+    const activity = await this.requireActivity(trackId, activityId, true);
+    await this.prisma.activityCompletion.createMany({
+      data: [
+        {
+          userId,
+          activityId,
+          xp: XP_PER_ACTIVITY,
+          points: POINTS_PER_ACTIVITY,
+          activityTitle: activity.title,
+          trackTitle: activity.track.title,
+        },
+      ],
+      skipDuplicates: true,
+    });
+    return { completed: true };
+  }
+}

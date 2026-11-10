@@ -1,13 +1,37 @@
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
-import { expect, test } from '@playwright/test';
+import { expect, test, type BrowserContext } from '@playwright/test';
 import { SMTPServer } from 'smtp-server';
 
-test('aluno cria conta, entra, sai e recupera senha', async ({ page }) => {
+test('aluno cria conta, entra, sai e recupera senha', async ({
+  page,
+  browser,
+}) => {
   const email = `${randomUUID()}@example.test`;
+  const studentEmail = `${randomUUID()}@example.test`;
   const password = 'Senha de teste longa e segura';
   const newPassword = 'Nova senha longa e segura';
   const messages: string[] = [];
+  let studentContext: BrowserContext | undefined;
+  function linkFromMail(
+    recipient: string,
+    fragment: 'confirmar-email' | 'redefinir-senha' | 'convite-turma',
+  ) {
+    const message =
+      [...messages]
+        .reverse()
+        .find(
+          (value) => value.includes(recipient) && value.includes(fragment),
+        ) ?? '';
+    const decoded = message
+      .replace(/=\r?\n/g, '')
+      .replace(/=([A-F0-9]{2})/g, (_, hex: string) =>
+        String.fromCharCode(parseInt(hex, 16)),
+      );
+    return new RegExp(
+      `http://127\\.0\\.0\\.1:5174/#${fragment}=[A-Za-z0-9_-]{43}`,
+    ).exec(decoded)?.[0];
+  }
   const smtp = new SMTPServer({
     disabledCommands: ['AUTH', 'STARTTLS'],
     onData(stream, _session, callback) {
@@ -39,6 +63,11 @@ test('aluno cria conta, entra, sai e recupera senha', async ({ page }) => {
     await page.getByLabel('Senha', { exact: true }).fill(password);
     await page.getByRole('button', { name: 'Cadastrar' }).click();
     await expect(page.getByRole('status')).toContainText('Conta criada');
+    const verificationLink = linkFromMail(email, 'confirmar-email');
+    expect(verificationLink).toBeTruthy();
+    await page.goto(verificationLink!);
+    await page.getByRole('button', { name: 'Confirmar e-mail' }).click();
+    await expect(page.getByRole('status')).toContainText('E-mail confirmado');
     await page.getByLabel('E-mail').fill(email);
     await page.getByLabel('Senha', { exact: true }).fill(password);
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
@@ -51,15 +80,7 @@ test('aluno cria conta, entra, sai e recupera senha', async ({ page }) => {
     await page.getByLabel('E-mail').fill(email);
     await page.getByRole('button', { name: 'Enviar instruções' }).click();
     await expect(page.getByRole('status')).toContainText('Se houver uma conta');
-    const mail = (messages.at(-1) ?? '')
-      .replace(/=\r?\n/g, '')
-      .replace(/=([A-F0-9]{2})/g, (_, hex: string) =>
-        String.fromCharCode(parseInt(hex, 16)),
-      );
-    const link =
-      /http:\/\/127\.0\.0\.1:5174\/#redefinir-senha=[A-Za-z0-9_-]{43}/.exec(
-        mail,
-      )?.[0];
+    const link = linkFromMail(email, 'redefinir-senha');
     expect(link).toBeTruthy();
     await page.goto(link!);
     await expect(
@@ -72,7 +93,167 @@ test('aluno cria conta, entra, sai e recupera senha', async ({ page }) => {
     await page.getByLabel('Senha', { exact: true }).fill(newPassword);
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
     await expect(page.getByText(/Conectado como Aluno de teste/)).toBeVisible();
+
+    await page.getByRole('button', { name: 'Ativar plano de teste' }).click();
+    const mentorClasses = page.getByRole('region', { name: 'Minhas turmas' });
+    await mentorClasses.getByLabel('Nome da turma').fill('Turma convite');
+    await mentorClasses.getByRole('button', { name: 'Criar turma' }).click();
+    const classroom = mentorClasses
+      .getByRole('listitem')
+      .filter({ hasText: 'Turma convite' });
+    await classroom.getByRole('button', { name: 'Atribuir atividade' }).click();
+    await classroom
+      .getByLabel('Trilha')
+      .selectOption({ label: 'Introdução à linguagem C' });
+    await classroom
+      .getByRole('combobox', { name: 'Atividade', exact: true })
+      .selectOption({ label: 'Estrutura de um programa' });
+    await classroom
+      .getByRole('button', { name: 'Confirmar atribuição' })
+      .click();
+    await expect(classroom.getByText('Atividade atribuída.')).toBeVisible();
+    await classroom.getByLabel('E-mail do aluno').fill(studentEmail);
+    await classroom.getByRole('button', { name: 'Convidar aluno' }).click();
+    await expect(classroom.getByText('Convite enviado.')).toBeVisible();
+    const invitationLink = linkFromMail(studentEmail, 'convite-turma');
+    expect(invitationLink).toBeTruthy();
+    await page.getByRole('button', { name: 'Sair' }).click();
+    await page.goto(invitationLink!);
+    await expect(
+      page.getByText(/Entre ou crie uma conta com o e-mail convidado/),
+    ).toBeVisible();
+    await page.getByRole('button', { name: 'Criar conta' }).click();
+    await page.getByLabel('Nome').fill('Aluno convidado');
+    await page.getByLabel('E-mail').fill(studentEmail);
+    await page.getByLabel('Senha', { exact: true }).fill(password);
+    await page.getByRole('button', { name: 'Cadastrar' }).click();
+    await expect(page.getByRole('status')).toContainText('Conta criada');
+    const studentVerificationLink = linkFromMail(
+      studentEmail,
+      'confirmar-email',
+    );
+    expect(studentVerificationLink).toBeTruthy();
+    await page.goto(studentVerificationLink!);
+    await page.getByRole('button', { name: 'Confirmar e-mail' }).click();
+    await expect(page.getByRole('status')).toContainText('E-mail confirmado');
+    await page.goto(invitationLink!);
+    await page.getByLabel('E-mail').fill(studentEmail);
+    await page.getByLabel('Senha', { exact: true }).fill(password);
+    await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+    await page.getByRole('button', { name: 'Aceitar convite' }).click();
+    await expect(
+      page.getByRole('region', { name: 'Turmas como aluno' }),
+    ).toContainText('Turma convite');
+    const studentClasses = page.getByRole('region', {
+      name: 'Turmas como aluno',
+    });
+    await studentClasses
+      .getByRole('button', { name: 'Consultar atividades da turma' })
+      .click();
+    await expect(studentClasses).toContainText('Pendente');
+    await studentClasses
+      .getByRole('button', { name: 'Abrir atividade' })
+      .click();
+    await page.getByRole('button', { name: 'Marcar como concluída' }).click();
+    await studentClasses
+      .getByRole('button', { name: 'Consultar atividades da turma' })
+      .click();
+    await expect(studentClasses).toContainText('Concluída');
+    await page.reload();
+    await expect(
+      page.getByRole('region', { name: 'Turmas como aluno' }),
+    ).toContainText('Turma convite');
+    await page.getByRole('button', { name: 'Sair' }).click();
+    await page.getByLabel('E-mail').fill(email);
+    await page.getByLabel('Senha', { exact: true }).fill(newPassword);
+    await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+    await classroom.getByRole('button', { name: 'Consultar alunos' }).click();
+    await expect(classroom).toContainText(studentEmail);
+    const student = classroom
+      .getByRole('listitem')
+      .filter({ hasText: studentEmail });
+    await student.getByRole('button', { name: 'Consultar desempenho' }).click();
+    await expect(student).toContainText('Estrutura de um programa');
+    await expect(student).toContainText('Concluída');
+    await classroom
+      .getByRole('button', { name: 'Consultar resumo da turma' })
+      .click();
+    await expect(classroom).toContainText('1 de 1 alunos concluíram.');
+    await student.getByRole('button', { name: 'Consultar tentativas' }).click();
+    await expect(student).toContainText(
+      'Nenhuma tentativa registrada após a entrada e atribuição.',
+    );
+    studentContext = await browser.newContext({
+      baseURL: 'http://127.0.0.1:5174',
+    });
+    const studentPage = await studentContext.newPage();
+    await studentPage.goto('/');
+    await studentPage.getByLabel('E-mail').fill(studentEmail);
+    await studentPage.getByLabel('Senha', { exact: true }).fill(password);
+    await studentPage
+      .getByRole('button', { name: 'Entrar', exact: true })
+      .click();
+    const studentClassroom = studentPage.getByRole('region', {
+      name: 'Turmas como aluno',
+    });
+    await expect(studentClassroom).toContainText('Turma convite');
+    await studentClassroom
+      .getByRole('button', { name: 'Consultar atividades da turma' })
+      .click();
+    await expect(
+      studentClassroom.getByRole('button', { name: 'Abrir atividade' }),
+    ).toBeVisible();
+    page.once('dialog', (dialog) => dialog.accept());
+    await classroom.getByRole('button', { name: 'Arquivar turma' }).click();
+    await expect(classroom).toContainText('Arquivada');
+    await studentClassroom
+      .getByRole('button', { name: 'Abrir atividade' })
+      .click();
+    await expect(studentClassroom).toContainText('Atividade indisponível.');
+    await expect(
+      studentClassroom.getByRole('button', { name: 'Abrir atividade' }),
+    ).toHaveCount(0);
+    await classroom.getByRole('button', { name: 'Reativar turma' }).click();
+    await expect(
+      classroom.getByRole('button', { name: 'Arquivar turma' }),
+    ).toBeVisible();
+    await studentPage.reload();
+    await studentClassroom
+      .getByRole('button', { name: 'Consultar atividades da turma' })
+      .click();
+    await expect(
+      studentClassroom.getByRole('button', { name: 'Abrir atividade' }),
+    ).toBeVisible();
+    await classroom.getByRole('button', { name: 'Consultar alunos' }).click();
+    page.once('dialog', (dialog) => dialog.accept());
+    await student.getByRole('button', { name: 'Remover aluno' }).click();
+    await expect(classroom).toContainText('Nenhum aluno vinculado.');
+    await studentClassroom
+      .getByRole('button', { name: 'Abrir atividade' })
+      .click();
+    await expect(
+      studentClassroom.getByRole('button', { name: 'Abrir atividade' }),
+    ).toHaveCount(0);
+    await expect(studentClassroom.getByRole('alert')).toContainText(
+      'Não foi possível consultar',
+    );
+    await studentContext.close();
+    studentContext = undefined;
+    page.once('dialog', (dialog) => dialog.accept());
+    await classroom.getByRole('button', { name: 'Excluir turma' }).click();
+    await expect(mentorClasses).toContainText('Nenhuma turma criada.');
+    const progress = await client.query(
+      'SELECT count(*)::int AS count FROM "ActivityCompletion" c JOIN "User" u ON u.id = c."userId" WHERE u.email = $1',
+      [studentEmail],
+    );
+    expect(progress.rows[0].count).toBe(1);
   } finally {
+    if (studentContext) await studentContext.close();
+    await client.query(
+      'DELETE FROM "Classroom" WHERE "mentorId" IN (SELECT id FROM "User" WHERE email = $1)',
+      [email],
+    );
+    await client.query('DELETE FROM "User" WHERE email = $1', [studentEmail]);
     await client.query('DELETE FROM "User" WHERE email = $1', [email]);
     await client.end();
     await new Promise<void>((resolve, reject) =>

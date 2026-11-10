@@ -1,0 +1,705 @@
+import {
+  ForbiddenException,
+  BadRequestException,
+  ConflictException,
+  Inject,
+  Injectable,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { Prisma } from '../../../generated/prisma/client';
+import { PrismaService } from '../../../platform/database/prisma.service';
+import { PlansService } from '../../plans/application/plans.service';
+import { newToken, tokenHash } from '../../auth/application/credentials';
+import { MailService } from '../../auth/infrastructure/mail.service';
+
+@Injectable()
+export class ClassroomsService {
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(PlansService) private readonly plans: PlansService,
+    @Inject(MailService) private readonly mail: MailService,
+  ) {}
+
+  async list(userId: string) {
+    if (!(await this.plans.status(userId)).active)
+      throw new ForbiddenException('Plano Acadêmico ativo necessário.');
+    return this.prisma.classroom.findMany({
+      where: { mentorId: userId },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { id: true, name: true, createdAt: true, archivedAt: true },
+    });
+  }
+
+  async rename(userId: string, classroomId: string, name: string) {
+    if (!this.plans.available())
+      throw new ForbiddenException('Plano Acadêmico ativo necessário.');
+    return this.prisma.$transaction(async (tx) => {
+      const users = await tx.$queryRaw<Array<{ academicTestActive: boolean }>>`
+        SELECT "academicTestActive" FROM "User" WHERE id = ${userId}::uuid FOR UPDATE
+      `;
+      if (!users[0]?.academicTestActive)
+        throw new ForbiddenException('Plano Acadêmico ativo necessário.');
+      const updated = await tx.classroom.updateMany({
+        where: { id: classroomId, mentorId: userId, archivedAt: null },
+        data: { name: name.trim() },
+      });
+      if (!updated.count) throw new NotFoundException('Turma não encontrada.');
+      return tx.classroom.findUniqueOrThrow({
+        where: { id: classroomId },
+        select: { id: true, name: true, createdAt: true, archivedAt: true },
+      });
+    });
+  }
+
+  async setArchived(userId: string, classroomId: string, archived: boolean) {
+    if (!this.plans.available())
+      throw new ForbiddenException('Plano Acadêmico ativo necessário.');
+    return this.prisma.$transaction(
+      async (tx) => {
+        const users = await tx.$queryRaw<
+          Array<{ academicTestActive: boolean }>
+        >`
+        SELECT "academicTestActive" FROM "User" WHERE id = ${userId}::uuid FOR UPDATE
+      `;
+        if (!users[0]?.academicTestActive)
+          throw new ForbiddenException('Plano Acadêmico ativo necessário.');
+        const classroom = await tx.classroom.findFirst({
+          where: { id: classroomId, mentorId: userId },
+          select: { id: true, name: true, createdAt: true, archivedAt: true },
+        });
+        if (!classroom) throw new NotFoundException('Turma não encontrada.');
+        if (Boolean(classroom.archivedAt) === archived) return classroom;
+        if (archived) {
+          const times = await tx.$queryRaw<
+            Array<{ archivedAt: Date }>
+          >`SELECT CURRENT_TIMESTAMP AT TIME ZONE 'UTC' AS "archivedAt"`;
+          const archivedAt = times[0].archivedAt;
+          await tx.$executeRaw`
+          UPDATE "ClassroomAssignment" ca SET "archivedActivityTitle" = a.title, "archivedTrackTitle" = t.title
+          FROM "Activity" a JOIN "LearningTrack" t ON t.id = a."trackId"
+          WHERE ca."activityId" = a.id AND ca."classroomId" = ${classroomId}::uuid
+        `;
+          await tx.$executeRaw`
+          INSERT INTO "ClassroomArchivedCompletion" ("assignmentId", "userId", "completedAt")
+          SELECT ca.id, m."userId", c."completedAt" FROM "ClassroomAssignment" ca
+          JOIN "ClassroomMember" m ON m."classroomId" = ca."classroomId"
+          JOIN "ActivityCompletion" c ON c."activityId" = ca."activityId" AND c."userId" = m."userId"
+          WHERE ca."classroomId" = ${classroomId}::uuid AND c."completedAt" <= ${archivedAt}
+        `;
+          await tx.$executeRaw`
+          INSERT INTO "ClassroomArchivedAttempt" ("assignmentId", "userId", "submissionId", status, "createdAt")
+          SELECT ca.id, m."userId", s.id, s.status, s."createdAt" FROM "ClassroomAssignment" ca
+          JOIN "ClassroomMember" m ON m."classroomId" = ca."classroomId"
+          JOIN "Submission" s ON s."activityId" = ca."activityId" AND s."userId" = m."userId"
+          WHERE ca."classroomId" = ${classroomId}::uuid
+            AND s."createdAt" > GREATEST(ca."createdAt", m."joinedAt") AND s."createdAt" <= ${archivedAt}
+        `;
+          return tx.classroom.update({
+            where: { id: classroomId },
+            data: { archivedAt },
+            select: { id: true, name: true, createdAt: true, archivedAt: true },
+          });
+        }
+        await tx.classroomArchivedAttempt.deleteMany({
+          where: { assignment: { classroomId } },
+        });
+        await tx.classroomArchivedCompletion.deleteMany({
+          where: { assignment: { classroomId } },
+        });
+        await tx.classroomAssignment.updateMany({
+          where: { classroomId },
+          data: { archivedActivityTitle: null, archivedTrackTitle: null },
+        });
+        return tx.classroom.update({
+          where: { id: classroomId },
+          data: { archivedAt: null },
+          select: { id: true, name: true, createdAt: true, archivedAt: true },
+        });
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+  }
+
+  async remove(userId: string, classroomId: string) {
+    if (!this.plans.available())
+      throw new ForbiddenException('Plano Acadêmico ativo necessário.');
+    await this.prisma.$transaction(async (tx) => {
+      const users = await tx.$queryRaw<Array<{ academicTestActive: boolean }>>`
+        SELECT "academicTestActive" FROM "User" WHERE id = ${userId}::uuid FOR UPDATE
+      `;
+      if (!users[0]?.academicTestActive)
+        throw new ForbiddenException('Plano Acadêmico ativo necessário.');
+      const deleted = await tx.classroom.deleteMany({
+        where: { id: classroomId, mentorId: userId },
+      });
+      if (!deleted.count) throw new NotFoundException('Turma não encontrada.');
+    });
+    return { message: 'Turma excluída.' };
+  }
+
+  async invite(userId: string, classroomId: string, email: string) {
+    if (!this.plans.available())
+      throw new ForbiddenException('Plano Acadêmico ativo necessário.');
+    const token = newToken();
+    const hash = tokenHash(token);
+    const classroom = await this.prisma.$transaction(async (tx) => {
+      const users = await tx.$queryRaw<Array<{ academicTestActive: boolean }>>`
+        SELECT "academicTestActive" FROM "User" WHERE id = ${userId}::uuid FOR UPDATE
+      `;
+      if (!users[0]?.academicTestActive)
+        throw new ForbiddenException('Plano Acadêmico ativo necessário.');
+      const owned = await tx.classroom.findFirst({
+        where: { id: classroomId, mentorId: userId },
+        select: { name: true, archivedAt: true },
+      });
+      if (!owned) throw new NotFoundException('Turma não encontrada.');
+      if (owned.archivedAt) throw new ConflictException('Turma arquivada.');
+      const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+      await tx.classroomInvitation.upsert({
+        where: { classroomId_email: { classroomId, email } },
+        create: { classroomId, email, tokenHash: hash, expiresAt },
+        update: { tokenHash: hash, expiresAt, createdAt: new Date() },
+      });
+      return owned;
+    });
+    if (
+      !(await this.mail.sendClassroomInvitation(email, token, classroom.name))
+    ) {
+      await this.prisma.classroomInvitation.deleteMany({
+        where: { tokenHash: hash },
+      });
+      throw new ServiceUnavailableException(
+        'Não foi possível enviar o convite. Tente novamente.',
+      );
+    }
+    return { message: 'Convite enviado.' };
+  }
+
+  async enrolled(userId: string) {
+    const memberships = await this.prisma.classroomMember.findMany({
+      where: { userId },
+      orderBy: [{ joinedAt: 'desc' }, { id: 'desc' }],
+      select: {
+        classroom: {
+          select: { id: true, name: true, createdAt: true, archivedAt: true },
+        },
+      },
+    });
+    return memberships.map((item) => item.classroom);
+  }
+
+  async members(userId: string, classroomId: string) {
+    if (!(await this.plans.status(userId)).active)
+      throw new ForbiddenException('Plano Acadêmico ativo necessário.');
+    const classroom = await this.prisma.classroom.findFirst({
+      where: { id: classroomId, mentorId: userId },
+      select: {
+        members: {
+          orderBy: [{ joinedAt: 'asc' }, { id: 'asc' }],
+          select: {
+            user: { select: { id: true, name: true, email: true } },
+            joinedAt: true,
+          },
+        },
+      },
+    });
+    if (!classroom) throw new NotFoundException('Turma não encontrada.');
+    return classroom.members.map(({ user, joinedAt }) => ({
+      ...user,
+      joinedAt,
+    }));
+  }
+
+  async removeMember(mentorId: string, classroomId: string, studentId: string) {
+    if (!this.plans.available())
+      throw new ForbiddenException('Plano Acadêmico ativo necessário.');
+    await this.prisma.$transaction(async (tx) => {
+      const users = await tx.$queryRaw<Array<{ academicTestActive: boolean }>>`
+        SELECT "academicTestActive" FROM "User" WHERE id = ${mentorId}::uuid FOR UPDATE
+      `;
+      if (!users[0]?.academicTestActive)
+        throw new ForbiddenException('Plano Acadêmico ativo necessário.');
+      const classroom = await tx.classroom.findFirst({
+        where: { id: classroomId, mentorId },
+        select: { id: true, archivedAt: true },
+      });
+      if (!classroom) throw new NotFoundException('Turma não encontrada.');
+      if (classroom.archivedAt) throw new ConflictException('Turma arquivada.');
+      const membership = await tx.classroomMember.findUnique({
+        where: { classroomId_userId: { classroomId, userId: studentId } },
+        select: { user: { select: { email: true } } },
+      });
+      if (!membership) throw new NotFoundException('Aluno não encontrado.');
+      await tx.classroomMember.delete({
+        where: { classroomId_userId: { classroomId, userId: studentId } },
+      });
+      await tx.classroomInvitation.deleteMany({
+        where: { classroomId, email: membership.user.email },
+      });
+    });
+    return { message: 'Aluno removido da turma.' };
+  }
+
+  async assignments(userId: string, classroomId: string) {
+    const classroom = await this.prisma.classroom.findFirst({
+      where: {
+        id: classroomId,
+        OR: [{ mentorId: userId }, { members: { some: { userId } } }],
+      },
+      select: {
+        mentorId: true,
+        members: { where: { userId }, select: { id: true } },
+      },
+    });
+    if (!classroom) throw new NotFoundException('Turma não encontrada.');
+    if (
+      classroom.mentorId === userId &&
+      classroom.members.length === 0 &&
+      !(await this.plans.status(userId)).active
+    )
+      throw new ForbiddenException('Plano Acadêmico ativo necessário.');
+    return this.assignmentRows(userId, classroomId);
+  }
+
+  async performance(mentorId: string, classroomId: string, studentId: string) {
+    if (!(await this.plans.status(mentorId)).active)
+      throw new ForbiddenException('Plano Acadêmico ativo necessário.');
+    const classroom = await this.prisma.classroom.findFirst({
+      where: {
+        id: classroomId,
+        mentorId,
+        members: { some: { userId: studentId } },
+      },
+      select: { id: true },
+    });
+    if (!classroom)
+      throw new NotFoundException('Aluno ou turma não encontrado.');
+    return this.assignmentRows(studentId, classroomId);
+  }
+
+  async collective(mentorId: string, classroomId: string) {
+    if (!(await this.plans.status(mentorId)).active)
+      throw new ForbiddenException('Plano Acadêmico ativo necessário.');
+    return this.prisma.$transaction(
+      async (tx) => {
+        const classroom = await tx.classroom.findFirst({
+          where: { id: classroomId, mentorId },
+          select: {
+            archivedAt: true,
+            members: { select: { userId: true } },
+            assignments: {
+              orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+              select: {
+                id: true,
+                activityId: true,
+                archivedActivityTitle: true,
+                archivedTrackTitle: true,
+                activity: {
+                  select: { title: true, track: { select: { title: true } } },
+                },
+              },
+            },
+          },
+        });
+        if (!classroom) throw new NotFoundException('Turma não encontrada.');
+        const counts = classroom.archivedAt
+          ? []
+          : await tx.activityCompletion.groupBy({
+              by: ['activityId'],
+              where: {
+                activityId: {
+                  in: classroom.assignments.map((item) => item.activityId),
+                },
+                userId: { in: classroom.members.map((item) => item.userId) },
+              },
+              _count: { _all: true },
+            });
+        const byActivity = new Map(
+          counts.map((item) => [item.activityId, item._count._all]),
+        );
+        const archivedCounts = classroom.archivedAt
+          ? await tx.classroomArchivedCompletion.groupBy({
+              by: ['assignmentId'],
+              where: {
+                assignmentId: {
+                  in: classroom.assignments.map((item) => item.id),
+                },
+              },
+              _count: { _all: true },
+            })
+          : [];
+        const byAssignment = new Map(
+          archivedCounts.map((item) => [item.assignmentId, item._count._all]),
+        );
+        return classroom.assignments.map((item) => ({
+          id: item.id,
+          activityTitle: classroom.archivedAt
+            ? (item.archivedActivityTitle ?? item.activity.title)
+            : item.activity.title,
+          trackTitle: classroom.archivedAt
+            ? (item.archivedTrackTitle ?? item.activity.track.title)
+            : item.activity.track.title,
+          completedCount: classroom.archivedAt
+            ? (byAssignment.get(item.id) ?? 0)
+            : (byActivity.get(item.activityId) ?? 0),
+          studentCount: classroom.members.length,
+        }));
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+  }
+
+  async accuracy(mentorId: string, classroomId: string) {
+    if (!(await this.plans.status(mentorId)).active)
+      throw new ForbiddenException('Plano Acadêmico ativo necessário.');
+    return this.prisma.$transaction(
+      async (tx) => {
+        const classroom = await tx.classroom.findFirst({
+          where: { id: classroomId, mentorId },
+          select: { archivedAt: true },
+        });
+        if (!classroom) throw new NotFoundException('Turma não encontrada.');
+        const rows = classroom.archivedAt
+          ? await tx.$queryRaw<
+              Array<{ studentCount: number; average: number | null }>
+            >`
+              SELECT count(*)::int AS "studentCount", avg(rate)::float8 AS average FROM (
+                SELECT aa."userId", count(*) FILTER (WHERE aa.status = 'ACCEPTED')::float8 / count(*) AS rate
+                FROM "ClassroomArchivedAttempt" aa
+                JOIN "ClassroomAssignment" ca ON ca.id = aa."assignmentId"
+                JOIN "ClassroomMember" m ON m."classroomId" = ca."classroomId" AND m."userId" = aa."userId"
+                WHERE ca."classroomId" = ${classroomId}::uuid
+                  AND aa.status IN ('ACCEPTED', 'WRONG_ANSWER', 'COMPILATION_ERROR', 'RUNTIME_ERROR', 'TIME_LIMIT')
+                GROUP BY aa."userId"
+              ) rates
+            `
+          : await tx.$queryRaw<
+              Array<{ studentCount: number; average: number | null }>
+            >`
+              SELECT count(*)::int AS "studentCount", avg(rate)::float8 AS average FROM (
+                SELECT m."userId", count(*) FILTER (WHERE s.status = 'ACCEPTED')::float8 / count(*) AS rate
+                FROM "ClassroomMember" m
+                JOIN "ClassroomAssignment" ca ON ca."classroomId" = m."classroomId"
+                JOIN "Submission" s ON s."userId" = m."userId" AND s."activityId" = ca."activityId"
+                WHERE m."classroomId" = ${classroomId}::uuid
+                  AND s."createdAt" > GREATEST(m."joinedAt", ca."createdAt")
+                  AND s.status IN ('ACCEPTED', 'WRONG_ANSWER', 'COMPILATION_ERROR', 'RUNTIME_ERROR', 'TIME_LIMIT')
+                GROUP BY m."userId"
+              ) rates
+            `;
+        const { studentCount, average } = rows[0];
+        return {
+          studentCount,
+          accuracyPercent:
+            average === null ? null : Math.round(average * 1000) / 10,
+        };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+  }
+
+  async attempts(
+    mentorId: string,
+    classroomId: string,
+    studentId: string,
+    assignmentId: string,
+    cursor?: string,
+  ) {
+    if (!(await this.plans.status(mentorId)).active)
+      throw new ForbiddenException('Plano Acadêmico ativo necessário.');
+    const assignment = await this.prisma.classroomAssignment.findFirst({
+      where: {
+        id: assignmentId,
+        classroomId,
+        classroom: { mentorId, members: { some: { userId: studentId } } },
+      },
+      select: {
+        activityId: true,
+        createdAt: true,
+        classroom: {
+          select: {
+            archivedAt: true,
+            members: {
+              where: { userId: studentId },
+              select: { joinedAt: true },
+            },
+          },
+        },
+      },
+    });
+    if (!assignment)
+      throw new NotFoundException('Atribuição ou aluno não encontrado.');
+    const membership = assignment.classroom.members[0];
+    if (!membership)
+      throw new NotFoundException('Atribuição ou aluno não encontrado.');
+    if (assignment.classroom.archivedAt) {
+      const base = { assignmentId, userId: studentId };
+      let after: Prisma.ClassroomArchivedAttemptWhereInput = {};
+      if (cursor) {
+        const boundary = await this.prisma.classroomArchivedAttempt.findFirst({
+          where: { ...base, submissionId: cursor },
+          select: { submissionId: true, createdAt: true },
+        });
+        if (!boundary)
+          throw new BadRequestException('Cursor de tentativas inválido.');
+        after = {
+          OR: [
+            { createdAt: { lt: boundary.createdAt } },
+            {
+              createdAt: boundary.createdAt,
+              submissionId: { lt: boundary.submissionId },
+            },
+          ],
+        };
+      }
+      const rows = await this.prisma.classroomArchivedAttempt.findMany({
+        where: { ...base, ...after },
+        orderBy: [{ createdAt: 'desc' }, { submissionId: 'desc' }],
+        take: 21,
+        select: { submissionId: true, status: true, createdAt: true },
+      });
+      const items = rows.slice(0, 20).map((item) => ({
+        id: item.submissionId,
+        status: item.status,
+        createdAt: item.createdAt,
+      }));
+      return {
+        items,
+        nextCursor: rows.length > 20 ? items[items.length - 1].id : null,
+      };
+    }
+    const since = new Date(
+      Math.max(assignment.createdAt.getTime(), membership.joinedAt.getTime()),
+    );
+    const base = {
+      userId: studentId,
+      activityId: assignment.activityId,
+      createdAt: { gt: since },
+    };
+    let after: Prisma.SubmissionWhereInput = {};
+    if (cursor) {
+      const boundary = await this.prisma.submission.findFirst({
+        where: { ...base, id: cursor },
+        select: { id: true, createdAt: true },
+      });
+      if (!boundary)
+        throw new BadRequestException('Cursor de tentativas inválido.');
+      after = {
+        OR: [
+          { createdAt: { lt: boundary.createdAt } },
+          { createdAt: boundary.createdAt, id: { lt: boundary.id } },
+        ],
+      };
+    }
+    const rows = await this.prisma.submission.findMany({
+      where: { ...base, ...after },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 21,
+      select: { id: true, status: true, createdAt: true },
+    });
+    const items = rows.slice(0, 20);
+    return {
+      items,
+      nextCursor: rows.length > 20 ? items[items.length - 1].id : null,
+    };
+  }
+
+  private async assignmentRows(userId: string, classroomId: string) {
+    const assignments = await this.prisma.classroomAssignment.findMany({
+      where: { classroomId },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: {
+        id: true,
+        dueAt: true,
+        archivedActivityTitle: true,
+        archivedTrackTitle: true,
+        classroom: { select: { archivedAt: true } },
+        archivedCompletions: {
+          where: { userId },
+          select: { completedAt: true },
+          take: 1,
+        },
+        activity: {
+          select: {
+            id: true,
+            trackId: true,
+            title: true,
+            published: true,
+            track: { select: { title: true, published: true } },
+            completions: {
+              where: { userId },
+              select: { completedAt: true },
+              take: 1,
+            },
+          },
+        },
+      },
+    });
+    return assignments.map(
+      ({
+        id,
+        dueAt,
+        activity,
+        classroom,
+        archivedCompletions,
+        archivedActivityTitle,
+        archivedTrackTitle,
+      }) => {
+        const completedAt =
+          (classroom.archivedAt
+            ? archivedCompletions[0]?.completedAt
+            : activity.completions[0]?.completedAt) ?? null;
+        const accessible =
+          !classroom.archivedAt &&
+          activity.published &&
+          activity.track.published;
+        return {
+          id,
+          dueAt,
+          completedAt,
+          late: Boolean(completedAt && dueAt && completedAt > dueAt),
+          activityTitle: classroom.archivedAt
+            ? (archivedActivityTitle ?? activity.title)
+            : activity.title,
+          trackTitle: classroom.archivedAt
+            ? (archivedTrackTitle ?? activity.track.title)
+            : activity.track.title,
+          activityId: accessible ? activity.id : null,
+          trackId: accessible ? activity.trackId : null,
+        };
+      },
+    );
+  }
+
+  async assign(
+    userId: string,
+    classroomId: string,
+    activityId: string,
+    dueAt?: string | null,
+  ) {
+    if (!this.plans.available())
+      throw new ForbiddenException('Plano Acadêmico ativo necessário.');
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        const users = await tx.$queryRaw<
+          Array<{ academicTestActive: boolean }>
+        >`
+          SELECT "academicTestActive" FROM "User" WHERE id = ${userId}::uuid FOR UPDATE
+        `;
+        if (!users[0]?.academicTestActive)
+          throw new ForbiddenException('Plano Acadêmico ativo necessário.');
+        const classroom = await tx.classroom.findFirst({
+          where: { id: classroomId, mentorId: userId },
+          select: { id: true, archivedAt: true },
+        });
+        if (!classroom) throw new NotFoundException('Turma não encontrada.');
+        if (classroom.archivedAt)
+          throw new ConflictException('Turma arquivada.');
+        const activity = await tx.activity.findFirst({
+          where: {
+            id: activityId,
+            published: true,
+            track: { published: true },
+          },
+          select: { id: true },
+        });
+        if (!activity) throw new NotFoundException('Atividade não encontrada.');
+        await tx.classroomAssignment.create({
+          data: {
+            classroomId,
+            activityId,
+            dueAt: dueAt ? new Date(dueAt) : null,
+          },
+        });
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      )
+        throw new ConflictException(
+          'Atividade já atribuída; o prazo anterior foi mantido.',
+        );
+      throw error;
+    }
+    return { message: 'Atividade atribuída.' };
+  }
+
+  async accept(userId: string, email: string, token: string) {
+    const hash = tokenHash(token);
+    return this.prisma.$transaction(async (tx) => {
+      const invitation = await tx.classroomInvitation.findUnique({
+        where: { tokenHash: hash },
+        select: {
+          email: true,
+          expiresAt: true,
+          classroom: {
+            select: {
+              id: true,
+              mentorId: true,
+              name: true,
+              createdAt: true,
+              archivedAt: true,
+            },
+          },
+        },
+      });
+      if (
+        !invitation ||
+        invitation.email !== email ||
+        invitation.expiresAt <= new Date()
+      )
+        throw new BadRequestException('Convite inválido ou expirado.');
+      const mentors = await tx.$queryRaw<
+        Array<{ academicTestActive: boolean }>
+      >`
+        SELECT "academicTestActive" FROM "User" WHERE id = ${invitation.classroom.mentorId}::uuid FOR UPDATE
+      `;
+      if (!this.plans.available() || !mentors[0]?.academicTestActive)
+        throw new ForbiddenException(
+          'O convite aguarda a reativação do plano do mentor.',
+        );
+      const currentClassroom = await tx.classroom.findUnique({
+        where: { id: invitation.classroom.id },
+        select: { archivedAt: true },
+      });
+      if (!currentClassroom || currentClassroom.archivedAt)
+        throw new ConflictException('Turma arquivada.');
+      const deleted = await tx.classroomInvitation.deleteMany({
+        where: { tokenHash: hash, email, expiresAt: { gt: new Date() } },
+      });
+      if (deleted.count !== 1)
+        throw new BadRequestException('Convite inválido ou expirado.');
+      await tx.classroomMember.upsert({
+        where: {
+          classroomId_userId: { classroomId: invitation.classroom.id, userId },
+        },
+        create: { classroomId: invitation.classroom.id, userId },
+        update: {},
+      });
+      return {
+        id: invitation.classroom.id,
+        name: invitation.classroom.name,
+        createdAt: invitation.classroom.createdAt,
+        archivedAt: currentClassroom.archivedAt,
+      };
+    });
+  }
+
+  async create(userId: string, name: string) {
+    if (!this.plans.available())
+      throw new ForbiddenException('Plano Acadêmico ativo necessário.');
+    return this.prisma.$transaction(async (tx) => {
+      const users = await tx.$queryRaw<Array<{ academicTestActive: boolean }>>`
+        SELECT "academicTestActive" FROM "User" WHERE id = ${userId}::uuid FOR UPDATE
+      `;
+      if (!users[0]?.academicTestActive)
+        throw new ForbiddenException('Plano Acadêmico ativo necessário.');
+      return tx.classroom.create({
+        data: { mentorId: userId, name: name.trim() },
+        select: { id: true, name: true, createdAt: true, archivedAt: true },
+      });
+    });
+  }
+}

@@ -63,6 +63,17 @@ export class UserDto {
   @ApiProperty({ format: 'email' }) email!: string;
 }
 
+export class RegistrationDto extends UserDto {
+  @ApiProperty() verificationEmailSent!: boolean;
+}
+
+export class VerificationTokenDto {
+  @ApiProperty({ minLength: 43, maxLength: 43 })
+  @IsString()
+  @Matches(/^[A-Za-z0-9_-]{43}$/)
+  token!: string;
+}
+
 export class MessageDto {
   @ApiProperty() message!: string;
 }

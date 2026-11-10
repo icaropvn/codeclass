@@ -21,6 +21,7 @@ const hiddenId = randomUUID();
 const draftId = randomUUID();
 const key = randomUUID();
 let submissionId = '';
+let noCasesId = '';
 
 function url(track = trackId, activity = activityId) {
   return `${base}/api/tracks/${track}/activities/${activity}/submissions`;
@@ -59,6 +60,7 @@ before(async () => {
       name: 'Aluno teste',
       email: `${id}@example.test`,
       passwordHash: 'fixture',
+      emailVerifiedAt: new Date(),
     })),
   });
   await prisma.authSession.createMany({
@@ -350,7 +352,7 @@ test('somente o aluno dono pode acessar suas tentativas e cada aluno tem suas pr
     otherId,
   );
   assert.equal(noCases.status, 201);
-  const noCasesId = ((await noCases.json()) as { id: string }).id;
+  noCasesId = ((await noCases.json()) as { id: string }).id;
   const stored = await prisma.submission.findUniqueOrThrow({
     where: { id: noCasesId },
     select: { gradingRevision: true, _count: { select: { testCases: true } } },
@@ -404,5 +406,41 @@ test('mantém a tentativa após reiniciar a API', async () => {
   assert.equal(
     ((await response.json()) as { requestKey: string }).requestKey,
     key,
+  );
+});
+
+test('enfileira somente a tentativa do aluno com casos, sem duplicar pedidos concorrentes', async () => {
+  function queue(cookie: string, id: string, requestOrigin = origin) {
+    return fetch(`${url()}/${id}/queue`, {
+      method: 'POST',
+      headers: { cookie, origin: requestOrigin },
+    });
+  }
+  assert.equal((await queue('', submissionId)).status, 401);
+  assert.equal((await queue(cookies[1], submissionId)).status, 404);
+  assert.equal(
+    (await queue(cookies[0], submissionId, 'https://atacante.example')).status,
+    403,
+  );
+  const otherActivity = await fetch(
+    `${url(trackId, otherId)}/${noCasesId}/queue`,
+    { method: 'POST', headers: { cookie: cookies[1], origin } },
+  );
+  assert.equal(otherActivity.status, 409);
+  const results = await Promise.all([
+    queue(cookies[0], submissionId),
+    queue(cookies[0], submissionId),
+  ]);
+  assert.deepEqual(
+    results.map((result) => result.status),
+    [201, 201],
+  );
+  const payloads = await Promise.all(results.map((result) => result.json()));
+  assert.deepEqual(payloads[0], payloads[1]);
+  assert.equal((payloads[0] as { status: string }).status, 'QUEUED');
+  assert.equal(
+    (await prisma.submission.findUniqueOrThrow({ where: { id: submissionId } }))
+      .status,
+    'QUEUED',
   );
 });

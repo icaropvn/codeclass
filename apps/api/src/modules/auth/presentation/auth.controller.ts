@@ -26,8 +26,10 @@ import {
   LoginDto,
   MessageDto,
   RegisterDto,
+  RegistrationDto,
   ResetPasswordDto,
   UserDto,
+  VerificationTokenDto,
 } from './auth.dto';
 import { AuthRateGuard, OriginGuard } from './auth.guards';
 import { cookieName, sessionToken } from './session-cookie';
@@ -40,11 +42,29 @@ export class AuthController {
   constructor(@Inject(AuthService) private readonly auth: AuthService) {}
 
   @Post('register')
-  @ApiCreatedResponse({ type: UserDto })
+  @ApiCreatedResponse({ type: RegistrationDto })
   @ApiBadRequestResponse()
   @ApiConflictResponse()
-  register(@Body() body: RegisterDto): Promise<UserDto> {
+  register(@Body() body: RegisterDto): Promise<RegistrationDto> {
     return this.auth.register(body.name, body.email, body.password);
+  }
+
+  @Post('request-email-verification')
+  @HttpCode(202)
+  async requestEmailVerification(@Body() body: EmailDto): Promise<void> {
+    await Promise.all([
+      this.auth.requestEmailVerification(body.email),
+      delay(750),
+    ]);
+  }
+
+  @Post('confirm-email')
+  @HttpCode(200)
+  @ApiOkResponse({ type: MessageDto })
+  @ApiBadRequestResponse()
+  async confirmEmail(@Body() body: VerificationTokenDto): Promise<MessageDto> {
+    await this.auth.confirmEmail(body.token);
+    return { message: 'E-mail confirmado. Entre para continuar.' };
   }
 
   @Post('login')

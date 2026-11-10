@@ -1,0 +1,140 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import { api } from '../../shared/api/client';
+import type { components } from '../../shared/api/schema';
+import { InviteStudent } from './InviteStudent';
+import { ClassroomMembers } from './ClassroomMembers';
+import { AssignActivity } from './AssignActivity';
+import { AssignedActivities } from './AssignedActivities';
+import { ClassroomSummary } from './ClassroomSummary';
+import { RenameClassroom } from './RenameClassroom';
+import { ClassroomActions } from './ClassroomActions';
+
+type Classroom = components['schemas']['ClassroomDto'];
+
+export function ClassroomsPanel() {
+  const [items, setItems] = useState<Classroom[] | null>(null);
+  const [error, setError] = useState('');
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    void api
+      .GET('/api/classrooms')
+      .then(({ data, response }) => {
+        if (!response.ok || !data) throw new Error();
+        if (active) {
+          setItems(data);
+          setError('');
+        }
+      })
+      .catch(() => {
+        if (active) setError('Não foi possível carregar as turmas.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [retry]);
+
+  async function create(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!name.trim()) return;
+    setBusy(true);
+    setError('');
+    try {
+      const { data, response } = await api.POST('/api/classrooms', {
+        body: { name },
+      });
+      if (!response.ok || !data) throw new Error();
+      setItems((current) => [data, ...(current ?? [])]);
+      setName('');
+    } catch {
+      setError(
+        'Não foi possível criar a turma. Verifique seu plano e tente novamente.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section aria-labelledby="classrooms-title">
+      <h2 id="classrooms-title">Minhas turmas</h2>
+      <form onSubmit={(event) => void create(event)}>
+        <label>
+          Nome da turma{' '}
+          <input
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            maxLength={100}
+            required
+          />
+        </label>{' '}
+        <button disabled={busy || items === null} type="submit">
+          Criar turma
+        </button>
+      </form>
+      {items === null && !error && <p>Carregando turmas...</p>}
+      {items?.length === 0 && <p>Nenhuma turma criada.</p>}
+      {items && items.length > 0 && (
+        <ul>
+          {items.map((item) => (
+            <li key={item.id}>
+              {item.name}
+              {item.archivedAt && ' (Arquivada)'}
+              {!item.archivedAt && (
+                <RenameClassroom
+                  classroom={item}
+                  onRenamed={(updated) =>
+                    setItems(
+                      (current) =>
+                        current?.map((classroom) =>
+                          classroom.id === updated.id ? updated : classroom,
+                        ) ?? null,
+                    )
+                  }
+                />
+              )}
+              <ClassroomActions
+                classroom={item}
+                onChanged={(updated) =>
+                  setItems(
+                    (current) =>
+                      current?.map((classroom) =>
+                        classroom.id === updated.id ? updated : classroom,
+                      ) ?? null,
+                  )
+                }
+                onRemoved={() =>
+                  setItems(
+                    (current) =>
+                      current?.filter(
+                        (classroom) => classroom.id !== item.id,
+                      ) ?? null,
+                  )
+                }
+              />
+              {!item.archivedAt && <InviteStudent classroomId={item.id} />}
+              <ClassroomMembers
+                classroomId={item.id}
+                archived={Boolean(item.archivedAt)}
+              />
+              {!item.archivedAt && <AssignActivity classroomId={item.id} />}
+              <AssignedActivities classroomId={item.id} student={false} />
+              <ClassroomSummary classroomId={item.id} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {error && (
+        <p role="alert">
+          {error}{' '}
+          <button onClick={() => setRetry((value) => value + 1)}>
+            Tentar novamente
+          </button>
+        </p>
+      )}
+    </section>
+  );
+}

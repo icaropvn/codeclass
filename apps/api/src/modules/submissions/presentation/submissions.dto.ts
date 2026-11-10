@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { IsString, IsUUID, MaxLength } from 'class-validator';
+import { SubmissionStatus } from '../../../generated/prisma/enums';
 
 export class RecordSubmissionDto {
   @ApiProperty({
@@ -27,11 +28,10 @@ export class SubmissionDto {
   sourceCode!: string;
 
   @ApiProperty({
-    enum: ['RECORDED'],
-    description:
-      'Tentativa apenas registrada; não está na fila e não será corrigida automaticamente nesta etapa.',
+    enum: SubmissionStatus,
+    description: 'Estado da tentativa de correção.',
   })
-  status!: 'RECORDED';
+  status!: SubmissionStatus;
 
   @ApiProperty({ type: String, format: 'date-time' })
   createdAt!: Date;

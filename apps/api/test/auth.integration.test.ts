@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
 import { SMTPServer } from 'smtp-server';
 import { createApp } from '../src/create-app';
 import { PrismaService } from '../src/platform/database/prisma.service';
+import { AuthService } from '../src/modules/auth/application/auth.service';
+import { MailService } from '../src/modules/auth/infrastructure/mail.service';
+import { UnauthorizedException } from '@nestjs/common';
 
 let app: Awaited<ReturnType<typeof createApp>>;
 let prisma: PrismaService;
@@ -28,6 +31,23 @@ const smtp = new SMTPServer({
     });
     stream.on('error', callback);
   },
+});
+
+test('rejeita sessão se usuário for removido durante a consulta', async () => {
+  const database = {
+    authSession: {
+      findUnique: async () => ({
+        user: null,
+        expiresAt: new Date(Date.now() + 60_000),
+        authVersion: 0,
+      }),
+    },
+  } as unknown as PrismaService;
+  const auth = new AuthService(database, {} as MailService);
+  await assert.rejects(
+    auth.authenticate('A'.repeat(43)),
+    UnauthorizedException,
+  );
 });
 
 function post(
@@ -55,6 +75,17 @@ function tokenFromLastMessage(): string {
       ) ?? '';
   const token = /#redefinir-senha=([A-Za-z0-9_-]{43})/.exec(message)?.[1];
   assert.ok(token, 'E-mail deve conter um link de recuperação com token.');
+  return token;
+}
+
+function verificationTokenFromLastMessage(): string {
+  const message = (messages.at(-1) ?? '')
+    .replace(/=\r?\n/g, '')
+    .replace(/=([A-F0-9]{2})/g, (_, hex: string) =>
+      String.fromCharCode(parseInt(hex, 16)),
+    );
+  const token = /#confirmar-email=([A-Za-z0-9_-]{43})/.exec(message)?.[1];
+  assert.ok(token);
   return token;
 }
 
@@ -97,13 +128,123 @@ test('cadastro valida campos, normaliza e impede contas duplicadas', async () =>
   const user = (await response.json()) as Record<string, unknown>;
   assert.equal(user.name, 'Aluno');
   assert.equal(user.email, email);
-  assert.deepEqual(Object.keys(user).sort(), ['email', 'id', 'name']);
+  assert.deepEqual(Object.keys(user).sort(), [
+    'email',
+    'id',
+    'name',
+    'verificationEmailSent',
+  ]);
+  assert.equal(user.verificationEmailSent, true);
   const stored = await prisma.user.findUniqueOrThrow({ where: { email } });
   assert.notEqual(stored.passwordHash, password);
   assert.equal(
     (await post('register', { name: 'Outro', email, password })).status,
     409,
   );
+});
+
+test('conta pendente exige confirmação de e-mail com expiração, reenvio e uso único', async () => {
+  const first = verificationTokenFromLastMessage();
+  const stored = await prisma.user.findUniqueOrThrow({ where: { email } });
+  assert.notEqual(stored.emailVerificationHash, first);
+  assert.ok(
+    stored.emailVerificationExpiresAt &&
+      stored.emailVerificationExpiresAt.getTime() - Date.now() >
+        23 * 60 * 60 * 1000,
+  );
+  assert.equal((await post('login', { email, password })).status, 403);
+  const oldToken = randomBytes(32).toString('base64url');
+  await prisma.authSession.create({
+    data: {
+      userId: stored.id,
+      tokenHash: createHash('sha256').update(oldToken).digest('hex'),
+      authVersion: stored.authVersion,
+      expiresAt: new Date(Date.now() + 60_000),
+    },
+  });
+  assert.equal(
+    (
+      await fetch(baseUrl + '/api/auth/me', {
+        headers: { cookie: `codeclass_session=${oldToken}` },
+      })
+    ).status,
+    401,
+  );
+  await prisma.user.update({
+    where: { email },
+    data: { emailVerificationExpiresAt: new Date(Date.now() - 1000) },
+  });
+  assert.equal((await post('confirm-email', { token: first })).status, 400);
+  assert.equal(
+    (
+      await post('request-email-verification', {
+        email: 'desconhecido@example.test',
+      })
+    ).status,
+    202,
+  );
+  assert.equal(
+    (await post('request-email-verification', { email })).status,
+    202,
+  );
+  const token = verificationTokenFromLastMessage();
+  const results = await Promise.all([
+    post('confirm-email', { token }),
+    post('confirm-email', { token }),
+  ]);
+  assert.deepEqual(results.map((result) => result.status).sort(), [200, 400]);
+  assert.equal(
+    await prisma.authSession.count({ where: { userId: stored.id } }),
+    0,
+  );
+  assert.ok(
+    (await prisma.user.findUniqueOrThrow({ where: { email } })).emailVerifiedAt,
+  );
+});
+
+test('falha de e-mail mantém conta pendente e permite reenviar', async () => {
+  const pendingEmail = `${randomUUID()}@example.test`;
+  const mail = app.get(MailService);
+  const original = mail.sendEmailVerification.bind(mail);
+  mail.sendEmailVerification = async () => false;
+  try {
+    const registered = await post('register', {
+      name: 'Pendente',
+      email: pendingEmail,
+      password,
+    });
+    assert.equal(registered.status, 201);
+    assert.equal(
+      ((await registered.json()) as { verificationEmailSent: boolean })
+        .verificationEmailSent,
+      false,
+    );
+    assert.equal(
+      (await post('login', { email: pendingEmail, password })).status,
+      403,
+    );
+    mail.sendEmailVerification = original;
+    assert.equal(
+      (await post('request-email-verification', { email: pendingEmail }))
+        .status,
+      202,
+    );
+    assert.equal(
+      (
+        await post('confirm-email', {
+          token: verificationTokenFromLastMessage(),
+        })
+      ).status,
+      200,
+    );
+    assert.equal(
+      (await post('login', { email: pendingEmail, password })).status,
+      200,
+    );
+  } finally {
+    mail.sendEmailVerification = original;
+    await prisma.user.deleteMany({ where: { email: pendingEmail } });
+  }
 });
 
 test('login usa credenciais válidas, sessão opaca e cookie protegido', async () => {
@@ -156,6 +297,7 @@ test('ações de escrita rejeitam outra origem e preservam a sessão', async () 
 });
 
 test('recuperação responde igualmente e envia token aleatório por SMTP', async () => {
+  const previousMessages = messages.length;
   const unknown = await post('forgot-password', {
     email: 'desconhecido@example.test',
   });
@@ -163,7 +305,7 @@ test('recuperação responde igualmente e envia token aleatório por SMTP', asyn
   assert.equal(unknown.status, 202);
   assert.equal(known.status, 202);
   assert.equal(await unknown.text(), await known.text());
-  assert.equal(messages.length, 1);
+  assert.equal(messages.length, previousMessages + 1);
   const token = tokenFromLastMessage();
   const user = await prisma.user.findUniqueOrThrow({ where: { email } });
   assert.ok(

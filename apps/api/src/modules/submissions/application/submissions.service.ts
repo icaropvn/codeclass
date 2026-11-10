@@ -33,7 +33,12 @@ export class SubmissionsService {
         published: true,
         track: { published: true },
       },
-      select: { id: true, gradingRevision: true },
+      select: {
+        id: true,
+        title: true,
+        gradingRevision: true,
+        track: { select: { title: true } },
+      },
     });
     if (!activity) throw new NotFoundException('Atividade não encontrada.');
     return activity;
@@ -103,6 +108,8 @@ export class SubmissionsService {
               activityId,
               requestKey,
               sourceCode,
+              activityTitle: activity.title,
+              trackTitle: activity.track.title,
               gradingRevision: activity.gradingRevision,
               testCases: { create: cases },
             },
@@ -146,5 +153,43 @@ export class SubmissionsService {
     });
     if (!submission) throw new NotFoundException('Tentativa não encontrada.');
     return submission;
+  }
+
+  async queue(userId: string, trackId: string, activityId: string, id: string) {
+    await this.requireActivity(trackId, activityId);
+    const submission = await this.prisma.submission.findFirst({
+      where: { id, userId, activityId },
+      select: {
+        ...responseFields,
+        gradingRevision: true,
+        _count: { select: { testCases: true } },
+      },
+    });
+    if (!submission) throw new NotFoundException('Tentativa não encontrada.');
+    if (submission.status === 'RECORDED') {
+      if (
+        submission.gradingRevision === null ||
+        submission._count.testCases === 0
+      )
+        throw new ConflictException(
+          'Esta tentativa não possui casos de avaliação.',
+        );
+      await this.prisma.submission.updateMany({
+        where: {
+          id,
+          userId,
+          activityId,
+          status: 'RECORDED',
+          testCases: { some: {} },
+        },
+        data: { status: 'QUEUED', nextCheckAt: new Date() },
+      });
+    }
+    const result = await this.get(userId, trackId, activityId, id);
+    if (result.status === 'RECORDED')
+      throw new ConflictException(
+        'Não foi possível preparar a tentativa para correção.',
+      );
+    return result;
   }
 }

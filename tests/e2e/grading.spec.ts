@@ -1,0 +1,216 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { Client } from 'pg';
+import { expect, test } from '@playwright/test';
+
+test('aluno conclui teoria, envia código e recebe resultado e progresso', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const duplicateKeyWarnings: string[] = [];
+  page.on('console', (message) => {
+    if (message.text().includes('Encountered two children with the same key'))
+      duplicateKeyWarnings.push(message.text());
+  });
+  const email = `${randomUUID()}@example.test`;
+  const password = 'Senha de teste longa e segura';
+  const database = new URL(process.env.DATABASE_URL ?? '');
+  if (!database.pathname.endsWith('_test'))
+    throw new Error('O teste exige banco isolado.');
+  const client = new Client({ connectionString: database.toString() });
+  await client.connect();
+  const realExecutor = process.env.E2E_REAL_JUDGE0 === '1';
+  const workerArgs = realExecutor
+    ? [
+        '--env-file-if-exists=.local/codeclass/judge0/client.env',
+        'apps/api/dist/grading-worker.js',
+      ]
+    : ['tests/e2e/helpers/fake-worker.mjs'];
+  const worker = spawn(process.execPath, workerArgs, {
+    env: process.env,
+    stdio: 'ignore',
+  });
+  try {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Criar conta' }).click();
+    await page.getByLabel('Nome').fill('Aluno progresso');
+    await page.getByLabel('E-mail').fill(email);
+    await page.getByLabel('Senha', { exact: true }).fill(password);
+    await page.getByRole('button', { name: 'Cadastrar' }).click();
+    await expect(page.getByRole('status')).toContainText('Conta criada');
+    await client.query(
+      'UPDATE "User" SET "emailVerifiedAt" = now() WHERE email = $1',
+      [email],
+    );
+    await page.getByLabel('E-mail').fill(email);
+    await page.getByLabel('Senha', { exact: true }).fill(password);
+    await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+    const plan = page.getByRole('region', { name: 'Plano Acadêmico de teste' });
+    await expect(plan).toContainText('Inativo');
+    await plan.getByRole('button', { name: 'Ativar plano de teste' }).click();
+    await expect(plan).toContainText('Ativo');
+    const classrooms = page.getByRole('region', { name: 'Minhas turmas' });
+    await classrooms.getByLabel('Nome da turma').fill('Turma de teste');
+    await classrooms.getByRole('button', { name: 'Criar turma' }).click();
+    await expect(classrooms).toContainText('Turma de teste');
+    await classrooms.getByRole('button', { name: 'Renomear turma' }).click();
+    await classrooms.getByLabel('Novo nome da turma').fill('Turma renomeada');
+    await classrooms.getByRole('button', { name: 'Salvar nome' }).click();
+    await expect(classrooms).toContainText('Turma renomeada');
+    await page.reload();
+    await expect(plan).toContainText('Ativo');
+    await expect(classrooms).toContainText('Turma renomeada');
+    await client.query(
+      'INSERT INTO "ClassroomMember" (id, "classroomId", "userId") SELECT $1, c.id, u.id FROM "Classroom" c JOIN "User" u ON u.id = c."mentorId" WHERE u.email = $2',
+      [randomUUID(), email],
+    );
+    await client.query(
+      'INSERT INTO "ClassroomAssignment" (id, "classroomId", "activityId") SELECT $1, c.id, a.id FROM "Classroom" c JOIN "User" u ON u.id = c."mentorId" JOIN "Activity" a ON a.slug = $3 JOIN "LearningTrack" t ON t.id = a."trackId" AND t.slug = $4 WHERE u.email = $2',
+      [randomUUID(), email, 'ola-mundo', 'introducao-a-c'],
+    );
+    await classrooms
+      .getByRole('button', { name: 'Consultar resumo da turma' })
+      .click();
+    await expect(classrooms).toContainText(
+      'Ainda não há tentativas avaliadas para calcular a média de acertos.',
+    );
+    await plan
+      .getByRole('button', { name: 'Desativar plano de teste' })
+      .click();
+    await expect(plan).toContainText('Inativo');
+    await expect(classrooms).toHaveCount(0);
+    const progress = page.getByRole('region', { name: 'Seu progresso' });
+    await expect(progress).toContainText('0 XP');
+    const completionMeter = page.getByRole('meter', {
+      name: 'Progresso na trilha Introdução à linguagem C',
+    });
+    await expect(completionMeter).toHaveAttribute('value', '0');
+    const accuracyMeter = page.getByRole('meter', {
+      name: 'Taxa de acerto na trilha Introdução à linguagem C',
+    });
+    await expect(accuracyMeter).toHaveCount(0);
+    await page.getByRole('button', { name: 'Carregar trilhas' }).click();
+    await page
+      .getByRole('button', { name: 'Introdução à linguagem C' })
+      .click();
+    await page
+      .getByRole('button', { name: 'Estrutura de um programa' })
+      .click();
+    await page.getByRole('button', { name: 'Marcar como concluída' }).click();
+    await expect(page.getByText('Atividade concluída.')).toBeVisible();
+    await expect(progress).toContainText('10 XP');
+    await expect(
+      page.getByRole('region', { name: 'Progresso por trilha' }),
+    ).toContainText('1 de 10 atividades');
+    await expect(completionMeter).toHaveAttribute('value', '1');
+    await expect(completionMeter).toHaveAttribute('max', '10');
+    const accuracy = page.getByRole('region', {
+      name: 'Taxa de acerto por trilha',
+    });
+    await page
+      .getByRole('button', { name: 'Estrutura de um programa' })
+      .click();
+    await expect(page.getByText('Atividade concluída.')).toBeVisible();
+    await expect(progress).toContainText('10 pontos');
+    const history = page.getByRole('region', {
+      name: 'Histórico de atividades',
+    });
+    await expect(history).toContainText('Estrutura de um programa');
+
+    await page.getByRole('button', { name: 'Olá, mundo!' }).click();
+    const editor = page.locator('.monaco-editor');
+    await expect(editor).toBeVisible({ timeout: 20_000 });
+    await editor.click({ position: { x: 80, y: 12 } });
+    await page.keyboard.press('ControlOrMeta+A');
+    await page.keyboard.insertText(
+      'int main(void) { return 0; } // E2E_INCORRETO',
+    );
+    await page.getByRole('button', { name: 'Enviar para correção' }).click();
+    await expect(
+      page
+        .getByRole('region', { name: 'Rascunho de código' })
+        .getByText('A saída não corresponde ao resultado esperado.'),
+    ).toBeVisible({ timeout: 60_000 });
+    await expect(progress).toContainText('10 XP');
+    await expect(accuracy).toContainText('0 de 1 tentativas');
+    await expect(
+      page.getByRole('region', { name: 'Sequência de estudos' }),
+    ).toContainText('1 dia consecutivo');
+    page.once('dialog', (dialog) => dialog.dismiss());
+    await history
+      .getByRole('listitem')
+      .filter({ hasText: 'Estrutura de um programa' })
+      .getByRole('button', { name: 'Abrir atividade' })
+      .click();
+    await expect(editor).toBeVisible();
+    await expect(page.getByText('Alterações não salvas.')).toBeVisible();
+    await editor.click({ position: { x: 80, y: 12 } });
+    await page.keyboard.press('ControlOrMeta+A');
+    await page.keyboard.insertText(
+      '#include <stdio.h>\nint main(void) { printf("Olá, mundo!\\n"); return 0; } // E2E_CORRETO',
+    );
+    await page.getByRole('button', { name: 'Enviar para correção' }).click();
+    await expect(
+      page
+        .getByRole('region', { name: 'Rascunho de código' })
+        .getByText('Resposta correta. Atividade concluída!'),
+    ).toBeVisible({ timeout: 60_000 });
+    await expect(progress).toContainText('20 XP');
+    await expect(progress).toContainText('20 pontos');
+    await expect(progress).toContainText('2 atividades concluídas');
+    await expect(
+      page.getByRole('region', { name: 'Progresso por trilha' }),
+    ).toContainText('2 de 10 atividades');
+    await expect(accuracy).toContainText('1 de 2 tentativas');
+    await expect(accuracyMeter).toHaveAttribute('value', '1');
+    await expect(accuracyMeter).toHaveAttribute('max', '2');
+
+    const queueResponse = page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/queue') &&
+        response.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: 'Enviar para correção' }).click();
+    assert.equal((await queueResponse).status(), 201);
+    await expect
+      .poll(
+        async () => {
+          const result = await client.query(
+            'SELECT count(*)::int AS count FROM "Submission" s JOIN "User" u ON u.id=s."userId" WHERE u.email=$1 AND s.status=$2',
+            [email, 'ACCEPTED'],
+          );
+          return Number(result.rows[0].count);
+        },
+        { timeout: 60_000 },
+      )
+      .toBe(2);
+    await expect(progress).toContainText('20 XP');
+    const result = await client.query(
+      'SELECT count(*)::int AS count FROM "ActivityCompletion" c JOIN "User" u ON u.id=c."userId" WHERE u.email=$1',
+      [email],
+    );
+    expect(Number(result.rows[0].count)).toBe(2);
+    await plan.getByRole('button', { name: 'Ativar plano de teste' }).click();
+    await expect(classrooms).toContainText('Turma renomeada');
+    await classrooms
+      .getByRole('button', { name: 'Consultar resumo da turma' })
+      .click();
+    await expect(classrooms).toContainText(
+      'Média de acertos: 66,7% (média das taxas de 1 aluno com tentativas avaliadas).',
+    );
+    expect(duplicateKeyWarnings).toEqual([]);
+  } finally {
+    if (worker.exitCode === null && worker.signalCode === null) {
+      worker.kill('SIGTERM');
+      await once(worker, 'exit');
+    }
+    await client.query(
+      'DELETE FROM "Classroom" WHERE "mentorId" IN (SELECT id FROM "User" WHERE email = $1)',
+      [email],
+    );
+    await client.query('DELETE FROM "User" WHERE email = $1', [email]);
+    await client.end();
+  }
+});

@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   UnauthorizedException,
@@ -17,6 +18,7 @@ import {
 
 const sessionDuration = 7 * 24 * 60 * 60 * 1000;
 const resetDuration = 30 * 60 * 1000;
+const verificationDuration = 24 * 60 * 60 * 1000;
 const userFields = { id: true, name: true, email: true } as const;
 
 @Injectable()
@@ -33,7 +35,8 @@ export class AuthService {
         data: { name, email, passwordHash },
         select: userFields,
       });
-      return user;
+      const verificationEmailSent = await this.requestEmailVerification(email);
+      return { ...user, verificationEmailSent };
     } catch (error) {
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -48,6 +51,8 @@ export class AuthService {
     const user = await this.prisma.user.findUnique({ where: { email } });
     if (!(await verifyPassword(password, user?.passwordHash)) || !user)
       throw new UnauthorizedException('E-mail ou senha inválidos.');
+    if (!user.emailVerifiedAt)
+      throw new ForbiddenException('Confirme seu e-mail antes de entrar.');
     const token = newToken();
     await this.prisma.authSession.create({
       data: {
@@ -65,10 +70,16 @@ export class AuthService {
       throw new UnauthorizedException('Sessão inválida.');
     const session = await this.prisma.authSession.findUnique({
       where: { tokenHash: tokenHash(token) },
-      include: { user: { select: { ...userFields, authVersion: true } } },
+      include: {
+        user: {
+          select: { ...userFields, authVersion: true, emailVerifiedAt: true },
+        },
+      },
     });
     if (
       !session ||
+      !session.user ||
+      !session.user.emailVerifiedAt ||
       session.expiresAt <= new Date() ||
       session.authVersion !== session.user.authVersion
     )
@@ -85,6 +96,54 @@ export class AuthService {
 
   async logout(sessionId: string) {
     await this.prisma.authSession.deleteMany({ where: { id: sessionId } });
+  }
+
+  async requestEmailVerification(email: string): Promise<boolean> {
+    const token = newToken();
+    const hash = tokenHash(token);
+    const updated = await this.prisma.user.updateMany({
+      where: { email, emailVerifiedAt: null },
+      data: {
+        emailVerificationHash: hash,
+        emailVerificationExpiresAt: new Date(Date.now() + verificationDuration),
+      },
+    });
+    if (!updated.count) return true;
+    const sent = await this.mail.sendEmailVerification(email, token);
+    if (!sent)
+      await this.prisma.user.updateMany({
+        where: { email, emailVerificationHash: hash, emailVerifiedAt: null },
+        data: { emailVerificationHash: null, emailVerificationExpiresAt: null },
+      });
+    return sent;
+  }
+
+  async confirmEmail(token: string) {
+    const hash = tokenHash(token);
+    await this.prisma.$transaction(async (tx) => {
+      const user = await tx.user.findUnique({
+        where: { emailVerificationHash: hash },
+        select: { id: true },
+      });
+      if (!user) throw new BadRequestException('Link inválido ou expirado.');
+      const updated = await tx.user.updateMany({
+        where: {
+          id: user.id,
+          emailVerificationHash: hash,
+          emailVerificationExpiresAt: { gt: new Date() },
+          emailVerifiedAt: null,
+        },
+        data: {
+          emailVerifiedAt: new Date(),
+          emailVerificationHash: null,
+          emailVerificationExpiresAt: null,
+          authVersion: { increment: 1 },
+        },
+      });
+      if (updated.count !== 1)
+        throw new BadRequestException('Link inválido ou expirado.');
+      await tx.authSession.deleteMany({ where: { userId: user.id } });
+    });
   }
 
   async requestPasswordReset(email: string) {
