@@ -147,23 +147,19 @@ export class AuthService {
   }
 
   async requestPasswordReset(email: string) {
-    const user = await this.prisma.user.findUnique({
-      where: { email },
-      select: { id: true },
-    });
-    if (!user) return;
     const token = newToken();
     const hash = tokenHash(token);
-    await this.prisma.user.update({
-      where: { id: user.id },
+    const updated = await this.prisma.user.updateMany({
+      where: { email },
       data: {
         passwordResetHash: hash,
         passwordResetExpiresAt: new Date(Date.now() + resetDuration),
       },
     });
+    if (!updated.count) return;
     if (!(await this.mail.sendPasswordReset(email, token))) {
       await this.prisma.user.updateMany({
-        where: { id: user.id, passwordResetHash: hash },
+        where: { email, passwordResetHash: hash },
         data: { passwordResetHash: null, passwordResetExpiresAt: null },
       });
     }

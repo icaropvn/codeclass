@@ -3,6 +3,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
 import { SMTPServer } from 'smtp-server';
+import { Client } from 'pg';
 import { createApp } from '../src/create-app';
 import { PrismaService } from '../src/platform/database/prisma.service';
 import { AuthService } from '../src/modules/auth/application/auth.service';
@@ -314,6 +315,55 @@ test('recuperação responde igualmente e envia token aleatório por SMTP', asyn
   assert.notEqual(user.passwordResetHash, token);
 });
 
+test('recuperação mantém resposta genérica se a conta for removida durante a solicitação', async () => {
+  const removedEmail = `${randomUUID()}@example.test`;
+  await prisma.user.create({
+    data: {
+      name: 'Conta temporária',
+      email: removedEmail,
+      passwordHash: 'fixture',
+    },
+  });
+  const connection = new Client({ connectionString: process.env.DATABASE_URL });
+  await connection.connect();
+  let pending: Promise<Response> | undefined;
+  try {
+    await connection.query('BEGIN');
+    await connection.query('DELETE FROM "User" WHERE email = $1', [
+      removedEmail,
+    ]);
+    const previousMessages = messages.length;
+    pending = post('forgot-password', { email: removedEmail });
+    let waiting = false;
+    for (let index = 0; index < 100 && !waiting; index++) {
+      await connection.query('SELECT pg_stat_clear_snapshot()');
+      const result = await connection.query<{ waiting: boolean }>(
+        `SELECT EXISTS (
+          SELECT 1 FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'
+            AND query LIKE '%UPDATE%User%'
+        ) AS waiting`,
+      );
+      waiting = result.rows[0].waiting;
+      if (!waiting) await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.ok(waiting, 'A solicitação deve aguardar a remoção concorrente.');
+    await connection.query('COMMIT');
+    const response = await pending;
+    const unknown = await post('forgot-password', {
+      email: 'ausente@example.test',
+    });
+    assert.equal(response.status, 202);
+    assert.equal(await response.text(), await unknown.text());
+    assert.equal(messages.length, previousMessages);
+  } finally {
+    await connection.query('ROLLBACK');
+    if (pending) await pending.catch(() => undefined);
+    await connection.end();
+    await prisma.user.deleteMany({ where: { email: removedEmail } });
+  }
+});
+
 test('token expira, só funciona uma vez e troca de senha invalida sessões', async () => {
   let token = tokenFromLastMessage();
   await prisma.user.update({
@@ -360,4 +410,128 @@ test('limita tentativas consecutivas de autenticação', async () => {
       (await post('login', { email, password: 'incorreta' })).status,
     );
   assert.ok(statuses.includes(429));
+});
+
+test('falha atrasada de recuperação não invalida um link mais recente', async () => {
+  const testEmail = `${randomUUID()}@example.test`;
+  const mail = app.get(MailService);
+  const original = mail.sendPasswordReset.bind(mail);
+  const tokens: string[] = [];
+  let started!: () => void;
+  let release!: () => void;
+  const firstStarted = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const firstRelease = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let first: Promise<Response> | undefined;
+  try {
+    await prisma.user.create({
+      data: {
+        name: 'Aluno fictício',
+        email: testEmail,
+        passwordHash: 'fixture',
+      },
+    });
+    mail.sendPasswordReset = async (_email, token) => {
+      tokens.push(token);
+      if (tokens.length === 1) {
+        started();
+        await firstRelease;
+        return false;
+      }
+      return true;
+    };
+    first = post('forgot-password', { email: testEmail });
+    await firstStarted;
+    assert.equal(
+      (await post('forgot-password', { email: testEmail })).status,
+      202,
+    );
+    release();
+    assert.equal((await first).status, 202);
+    assert.equal(tokens.length, 2);
+    assert.equal(
+      (await post('reset-password', { token: tokens[0], password })).status,
+      400,
+    );
+    assert.equal(
+      (await post('reset-password', { token: tokens[1], password })).status,
+      200,
+    );
+    assert.equal(
+      (await post('reset-password', { token: tokens[1], password })).status,
+      400,
+    );
+  } finally {
+    release();
+    if (first) await first.catch(() => undefined);
+    mail.sendPasswordReset = original;
+    await prisma.user.deleteMany({ where: { email: testEmail } });
+  }
+});
+
+test('falha atrasada de confirmação não invalida um link mais recente', async () => {
+  const testEmail = `${randomUUID()}@example.test`;
+  const mail = app.get(MailService);
+  const original = mail.sendEmailVerification.bind(mail);
+  const tokens: string[] = [];
+  let started!: () => void;
+  let release!: () => void;
+  const firstStarted = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const firstRelease = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let first: Promise<Response> | undefined;
+  try {
+    await prisma.user.create({
+      data: {
+        name: 'Aluno fictício',
+        email: testEmail,
+        passwordHash: 'fixture',
+      },
+    });
+    mail.sendEmailVerification = async (_email, token) => {
+      tokens.push(token);
+      if (tokens.length === 1) {
+        started();
+        await firstRelease;
+        return false;
+      }
+      return true;
+    };
+    first = post('request-email-verification', { email: testEmail });
+    await firstStarted;
+    assert.equal(
+      (await post('request-email-verification', { email: testEmail })).status,
+      202,
+    );
+    release();
+    assert.equal((await first).status, 202);
+    assert.equal(tokens.length, 2);
+    assert.equal(
+      (await post('confirm-email', { token: tokens[0] })).status,
+      400,
+    );
+    assert.equal(
+      (await post('confirm-email', { token: tokens[1] })).status,
+      200,
+    );
+    assert.equal(
+      (await post('confirm-email', { token: tokens[1] })).status,
+      400,
+    );
+    assert.ok(
+      (await prisma.user.findUniqueOrThrow({ where: { email: testEmail } }))
+        .emailVerifiedAt,
+    );
+  } finally {
+    release();
+    if (first) await first.catch(() => undefined);
+    mail.sendEmailVerification = original;
+    await prisma.user.deleteMany({ where: { email: testEmail } });
+  }
 });

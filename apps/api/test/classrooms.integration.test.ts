@@ -1352,3 +1352,73 @@ test('mentor consulta acerto por trilha apenas nas tentativas autorizadas, inclu
     await prisma.learningTrack.deleteMany({ where: { id: { in: tracks } } });
   }
 });
+
+test('falha atrasada de convite não invalida o convite mais recente', async () => {
+  await setPlan(cookies[0], true);
+  const classroom = await prisma.classroom.create({
+    data: { mentorId: users[0], name: 'Convites concorrentes' },
+  });
+  const mail = app.get(MailService);
+  const original = mail.sendClassroomInvitation.bind(mail);
+  const tokens: string[] = [];
+  let started!: () => void;
+  let release!: () => void;
+  const firstStarted = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const firstRelease = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let first: Promise<Response> | undefined;
+  try {
+    mail.sendClassroomInvitation = async (_email, token) => {
+      tokens.push(token);
+      if (tokens.length === 1) {
+        started();
+        await firstRelease;
+        return false;
+      }
+      return true;
+    };
+    const invite = () =>
+      fetch(`${base}/api/classrooms/${classroom.id}/invitations`, {
+        method: 'POST',
+        headers: {
+          cookie: cookies[0],
+          origin,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ email: `${users[1]}@example.test` }),
+      });
+    const accept = (token: string) =>
+      fetch(`${base}/api/classrooms/invitations/accept`, {
+        method: 'POST',
+        headers: {
+          cookie: cookies[1],
+          origin,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ token }),
+      });
+    first = invite();
+    await firstStarted;
+    assert.equal((await invite()).status, 201);
+    release();
+    assert.equal((await first).status, 503);
+    assert.equal(tokens.length, 2);
+    assert.equal((await accept(tokens[0])).status, 400);
+    assert.equal((await accept(tokens[1])).status, 201);
+    assert.equal((await accept(tokens[1])).status, 400);
+    assert.equal(
+      await prisma.classroomMember.count({
+        where: { classroomId: classroom.id, userId: users[1] },
+      }),
+      1,
+    );
+  } finally {
+    release();
+    if (first) await first.catch(() => undefined);
+    mail.sendClassroomInvitation = original;
+    await prisma.classroom.deleteMany({ where: { id: classroom.id } });
+  }
+});
