@@ -56,7 +56,21 @@ export function ClassroomSummary({ classroomId }: { classroomId: string }) {
           {items.map((item) => (
             <li key={item.id}>
               {item.activityTitle} — {item.trackTitle}: {item.completedCount} de{' '}
-              {item.studentCount} alunos concluíram.
+              {item.studentCount}{' '}
+              {item.studentCount === 1
+                ? 'aluno concluiu.'
+                : 'alunos concluíram.'}{' '}
+              {item.completionPercent === null
+                ? 'Percentual indisponível: turma sem alunos.'
+                : `${item.completionPercent.toLocaleString('pt-BR')}% de conclusão.`}
+              {item.studentCount > 0 && (
+                <meter
+                  aria-label={`Conclusão de ${item.activityTitle} na trilha ${item.trackTitle}`}
+                  min={0}
+                  max={item.studentCount}
+                  value={item.completedCount}
+                />
+              )}
             </li>
           ))}
         </ul>

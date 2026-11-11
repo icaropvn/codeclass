@@ -63,10 +63,6 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
     await expect(plan).toContainText('Ativo');
     await expect(classrooms).toContainText('Turma renomeada');
     await client.query(
-      'INSERT INTO "ClassroomMember" (id, "classroomId", "userId") SELECT $1, c.id, u.id FROM "Classroom" c JOIN "User" u ON u.id = c."mentorId" WHERE u.email = $2',
-      [randomUUID(), email],
-    );
-    await client.query(
       'INSERT INTO "ClassroomAssignment" (id, "classroomId", "activityId") SELECT $1, c.id, a.id FROM "Classroom" c JOIN "User" u ON u.id = c."mentorId" JOIN "Activity" a ON a.slug = $3 JOIN "LearningTrack" t ON t.id = a."trackId" AND t.slug = $4 WHERE u.email = $2',
       [randomUUID(), email, 'ola-mundo', 'introducao-a-c'],
     );
@@ -74,8 +70,27 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
       .getByRole('button', { name: 'Consultar resumo da turma' })
       .click();
     await expect(classrooms).toContainText(
+      '0 de 0 alunos concluíram. Percentual indisponível: turma sem alunos.',
+    );
+    const classroomCompletion = classrooms.getByRole('meter', {
+      name: 'Conclusão de Olá, mundo! na trilha Introdução à linguagem C',
+    });
+    await expect(classroomCompletion).toHaveCount(0);
+    await client.query(
+      'INSERT INTO "ClassroomMember" (id, "classroomId", "userId") SELECT $1, c.id, u.id FROM "Classroom" c JOIN "User" u ON u.id = c."mentorId" WHERE u.email = $2',
+      [randomUUID(), email],
+    );
+    await classrooms
+      .getByRole('button', { name: 'Consultar resumo da turma' })
+      .click();
+    await expect(classrooms).toContainText(
       'Ainda não há tentativas avaliadas para calcular a média de acertos.',
     );
+    await expect(classrooms).toContainText(
+      '0 de 1 aluno concluiu. 0% de conclusão.',
+    );
+    await expect(classroomCompletion).toHaveAttribute('value', '0');
+    await expect(classroomCompletion).toHaveAttribute('max', '1');
     await plan
       .getByRole('button', { name: 'Desativar plano de teste' })
       .click();
@@ -200,6 +215,10 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
     await expect(classrooms).toContainText(
       'Média de acertos: 66,7% (média das taxas de 1 aluno com tentativas avaliadas).',
     );
+    await expect(classrooms).toContainText(
+      '1 de 1 aluno concluiu. 100% de conclusão.',
+    );
+    await expect(classroomCompletion).toHaveAttribute('value', '1');
     expect(duplicateKeyWarnings).toEqual([]);
   } finally {
     if (worker.exitCode === null && worker.signalCode === null) {

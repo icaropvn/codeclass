@@ -178,7 +178,14 @@ test('aluno cria conta, entra, sai e recupera senha', async ({
     await classroom
       .getByRole('button', { name: 'Consultar resumo da turma' })
       .click();
-    await expect(classroom).toContainText('1 de 1 alunos concluíram.');
+    await expect(classroom).toContainText(
+      '1 de 1 aluno concluiu. 100% de conclusão.',
+    );
+    await expect(
+      classroom.getByRole('meter', {
+        name: 'Conclusão de Estrutura de um programa na trilha Introdução à linguagem C',
+      }),
+    ).toHaveAttribute('value', '1');
     await student.getByRole('button', { name: 'Consultar tentativas' }).click();
     await expect(student).toContainText(
       'Nenhuma tentativa registrada após a entrada e atribuição.',
