@@ -207,6 +207,7 @@ model Submission {
   requestKey String           @db.Uuid
   sourceCode String
   activityTitle String @db.VarChar(200)
+  activityContentSnapshot String?
   trackTitle String @db.VarChar(100)
   status     SubmissionStatus @default(RECORDED)
   gradingRevision Int?

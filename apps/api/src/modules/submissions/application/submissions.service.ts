@@ -36,6 +36,7 @@ export class SubmissionsService {
       select: {
         id: true,
         title: true,
+        content: true,
         gradingRevision: true,
         track: { select: { title: true } },
       },
@@ -109,6 +110,7 @@ export class SubmissionsService {
               requestKey,
               sourceCode,
               activityTitle: activity.title,
+              activityContentSnapshot: activity.content,
               trackTitle: activity.track.title,
               gradingRevision: activity.gradingRevision,
               testCases: { create: cases },

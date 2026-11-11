@@ -8,7 +8,7 @@ let app: Awaited<ReturnType<typeof createApp>>;
 let prisma: PrismaService;
 let base: string;
 const origin = 'http://127.0.0.1:5173';
-const users = [randomUUID(), randomUUID(), randomUUID()];
+const users = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
 const cookies = users.map(
   () => 'codeclass_session=' + randomBytes(32).toString('base64url'),
 );
@@ -263,6 +263,7 @@ test('preserva os casos originais privadamente e recusa revisão incompleta', as
     where: { id: submissionId },
     select: {
       gradingRevision: true,
+      activityContentSnapshot: true,
       testCases: {
         orderBy: { position: 'asc' },
         select: { position: true, stdin: true, expectedOutput: true },
@@ -271,6 +272,7 @@ test('preserva os casos originais privadamente e recusa revisão incompleta', as
   });
   assert.deepEqual(saved, {
     gradingRevision: 1,
+    activityContentSnapshot: 'Fixture',
     testCases: [
       {
         position: 1,
@@ -288,11 +290,37 @@ test('preserva os casos originais privadamente e recusa revisão incompleta', as
   assert.ok(!response.includes('entrada privada'));
   assert.ok(!response.includes('resultado privado'));
   assert.ok(!response.includes('gradingRevision'));
+  assert.ok(!response.includes('activityContentSnapshot'));
   const activity = await (
     await fetch(`${base}/api/tracks/${trackId}/activities/${activityId}`)
   ).text();
   assert.ok(!activity.includes('resultado privado'));
   assert.ok(!activity.includes('gradingRevision'));
+
+  await prisma.activity.update({
+    where: { id: activityId },
+    data: { content: 'Enunciado atualizado' },
+  });
+  const nextResponse = await post(cookies[3], {
+    requestKey: randomUUID(),
+    sourceCode: 'nova tentativa',
+  });
+  assert.equal(nextResponse.status, 201);
+  const next = (await nextResponse.json()) as { id: string };
+  assert.equal(
+    (await prisma.submission.findUniqueOrThrow({ where: { id: submissionId } }))
+      .activityContentSnapshot,
+    'Fixture',
+  );
+  assert.equal(
+    (await prisma.submission.findUniqueOrThrow({ where: { id: next.id } }))
+      .activityContentSnapshot,
+    'Enunciado atualizado',
+  );
+  await prisma.activity.update({
+    where: { id: activityId },
+    data: { content: 'Fixture' },
+  });
 
   await prisma.activityTestCase.update({
     where: {

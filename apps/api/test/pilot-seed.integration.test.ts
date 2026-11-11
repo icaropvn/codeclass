@@ -89,7 +89,7 @@ test('amplia a trilha com casos variados sem expor dados privados nem sobrescrev
         },
       },
     });
-    assert.equal(track.activities.length, 10);
+    assert.equal(track.activities.filter((item) => item.published).length, 10);
     for (const [slug, calculate] of Object.entries(calculations)) {
       const activity = track.activities.find((item) => item.slug === slug);
       assert.ok(activity);
@@ -153,6 +153,63 @@ test('amplia a trilha com casos variados sem expor dados privados nem sobrescrev
         data: { expectedOutput: original.expectedOutput },
       });
     }
+    await prisma.$disconnect();
+  }
+});
+
+test('prepara novos conteúdos de C como rascunhos privados e mantém seus casos ao repetir o seed', async () => {
+  assert.ok(new URL(process.env.DATABASE_URL ?? '').pathname.endsWith('_test'));
+  const prisma = new PrismaService();
+  await prisma.$connect();
+  let app: Awaited<ReturnType<typeof createApp>> | undefined;
+  try {
+    seed();
+    seed();
+    const activities = await prisma.activity.findMany({
+      where: {
+        track: { slug: 'introducao-a-c' },
+        slug: {
+          in: [
+            'funcoes-em-c',
+            'quadrado-com-funcao',
+            'vetores-em-c',
+            'soma-de-vetor',
+            'matrizes-em-c',
+            'diagonal-principal',
+          ],
+        },
+      },
+      include: { testCases: true },
+    });
+    assert.equal(activities.length, 6);
+    assert.ok(activities.every((activity) => !activity.published));
+    const calculations: Record<string, (input: number[]) => number> = {
+      'quadrado-com-funcao': ([n]) => n * n,
+      'soma-de-vetor': ([n, ...values]) =>
+        values.slice(0, n).reduce((sum, value) => sum + value, 0),
+      'diagonal-principal': (values) => values[0] + values[4] + values[8],
+    };
+    for (const [slug, calculate] of Object.entries(calculations)) {
+      const activity = activities.find((item) => item.slug === slug);
+      assert.ok(activity);
+      assert.equal(activity.gradingRevision, 1);
+      assert.equal(activity.testCases.length, 4);
+      for (const item of activity.testCases) {
+        const input = item.stdin.trim().split(/\s+/).map(Number);
+        assert.equal(item.expectedOutput, `${calculate(input)}\n`);
+      }
+    }
+    app = await createApp();
+    await app.listen(0, '127.0.0.1');
+    const base = await app.getUrl();
+    for (const activity of activities) {
+      const response = await fetch(
+        `${base}/api/tracks/${activity.trackId}/activities/${activity.id}`,
+      );
+      assert.equal(response.status, 404);
+    }
+  } finally {
+    if (app) await app.close();
     await prisma.$disconnect();
   }
 });

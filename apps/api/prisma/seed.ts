@@ -174,6 +174,108 @@ async function seed() {
     });
   }
 
+  // Unpublished until the statements, examples and test cases receive review.
+  const draftActivities = [
+    {
+      slug: 'funcoes-em-c',
+      title: 'Funções em C',
+      kind: 'THEORY' as const,
+      position: 11,
+      content:
+        'Uma função reúne instruções sob um nome e pode receber parâmetros e devolver um resultado. Por exemplo, int dobro(int n) { return 2 * n; } recebe um inteiro e devolve seu dobro. A função main pode chamar dobro(4) e usar o valor retornado.',
+      starterCode: null,
+      cases: [],
+    },
+    {
+      slug: 'quadrado-com-funcao',
+      title: 'Quadrado de um inteiro',
+      kind: 'CODING' as const,
+      position: 12,
+      content:
+        'Leia um inteiro n entre -1000 e 1000. Escreva uma função que receba esse inteiro e devolva seu quadrado; em main, use o resultado para imprimir o quadrado seguido de uma quebra de linha. Não imprima mensagens adicionais. Exemplo: entrada -3, saída 9.',
+      starterCode,
+      cases: [
+        { stdin: '-3\n', expectedOutput: '9\n' },
+        { stdin: '0\n', expectedOutput: '0\n' },
+        { stdin: '7\n', expectedOutput: '49\n' },
+        { stdin: '-1000\n', expectedOutput: '1000000\n' },
+      ],
+    },
+    {
+      slug: 'vetores-em-c',
+      title: 'Vetores em C',
+      kind: 'THEORY' as const,
+      position: 13,
+      content:
+        'Um vetor guarda vários valores do mesmo tipo em posições numeradas a partir de zero. A declaração int valores[5]; reserva cinco inteiros, acessíveis de valores[0] até valores[4]. Um laço pode percorrer essas posições para ler valores ou acumulá-los.',
+      starterCode: null,
+      cases: [],
+    },
+    {
+      slug: 'soma-de-vetor',
+      title: 'Soma dos valores de um vetor',
+      kind: 'CODING' as const,
+      position: 14,
+      content:
+        'Leia um inteiro n entre 1 e 5 e, em seguida, n inteiros entre -1000 e 1000. Guarde os valores em um vetor e imprima a soma deles, seguida de uma quebra de linha. Não imprima mensagens adicionais. Exemplo: entrada 3 2 -1 4, saída 5.',
+      starterCode,
+      cases: [
+        { stdin: '3\n2 -1 4\n', expectedOutput: '5\n' },
+        { stdin: '1\n-8\n', expectedOutput: '-8\n' },
+        { stdin: '5\n1 2 3 4 5\n', expectedOutput: '15\n' },
+        { stdin: '4\n-2 2 0 0\n', expectedOutput: '0\n' },
+      ],
+    },
+    {
+      slug: 'matrizes-em-c',
+      title: 'Matrizes em C',
+      kind: 'THEORY' as const,
+      position: 15,
+      content:
+        'Uma matriz organiza valores em linhas e colunas. Em C, int matriz[3][3]; declara uma matriz de três linhas e três colunas, com índices de 0 a 2. Na diagonal principal, os índices de linha e coluna são iguais: matriz[0][0], matriz[1][1] e matriz[2][2].',
+      starterCode: null,
+      cases: [],
+    },
+    {
+      slug: 'diagonal-principal',
+      title: 'Soma da diagonal principal',
+      kind: 'CODING' as const,
+      position: 16,
+      content:
+        'Leia nove inteiros entre -1000 e 1000, em ordem de linhas, formando uma matriz 3 por 3. Imprima a soma dos três valores da diagonal principal, seguida de uma quebra de linha. Não imprima mensagens adicionais. Exemplo: para as linhas 1 2 3, 4 5 6 e 7 8 9, a saída é 15.',
+      starterCode,
+      cases: [
+        { stdin: '1 2 3\n4 5 6\n7 8 9\n', expectedOutput: '15\n' },
+        { stdin: '-1 9 8\n7 0 6\n5 4 -3\n', expectedOutput: '-4\n' },
+        { stdin: '0 1 0\n1 0 1\n0 1 0\n', expectedOutput: '0\n' },
+        { stdin: '1000 0 0\n0 1000 0\n0 0 1000\n', expectedOutput: '3000\n' },
+      ],
+    },
+  ];
+  for (const { cases, ...activity } of draftActivities) {
+    await prisma.activity.upsert({
+      where: { trackId_slug: { trackId: track.id, slug: activity.slug } },
+      create: {
+        ...activity,
+        trackId: track.id,
+        published: false,
+        ...(activity.kind === 'CODING'
+          ? {
+              gradingRevision: 1,
+              testCases: {
+                create: cases.map((item, index) => ({
+                  ...item,
+                  revision: 1,
+                  position: index + 1,
+                })),
+              },
+            }
+          : {}),
+      },
+      update: {},
+    });
+  }
+
   // Only attach the pilot case to the unchanged seeded exercise. Existing
   // editorial changes or an existing evaluation revision are left intact.
   const pilot = activities.find((activity) => activity.slug === 'ola-mundo')!;
