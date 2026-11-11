@@ -27,7 +27,13 @@ const env = {
 for (const args of [
   ['run', 'db:migrate', '-w', '@codeclass/api'],
   ['run', 'db:seed', '-w', '@codeclass/api'],
-  ['exec', 'playwright', 'test'],
+  [
+    'exec',
+    '--',
+    'playwright',
+    'test',
+    ...(process.argv.includes('--firefox') ? ['--browser=firefox'] : []),
+  ],
 ]) {
   const result = spawnSync('npm', args, { env, stdio: 'inherit' });
   if (result.error) throw result.error;

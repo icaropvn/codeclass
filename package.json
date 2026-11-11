@@ -36,6 +36,7 @@
     "judge0:validate": "node --import tsx --env-file-if-exists=.env --env-file-if-exists=.local/codeclass/judge0/client.env scripts/judge0-smoke.mjs",
     "test:integration": "node --env-file-if-exists=.env scripts/test-integration.mjs",
     "test:e2e": "node --env-file-if-exists=.env scripts/test-e2e.mjs",
+    "test:e2e:firefox": "node --env-file-if-exists=.env scripts/test-e2e.mjs --firefox",
     "test:e2e:judge0": "node --env-file-if-exists=.env scripts/test-e2e.mjs --judge0",
     "build": "npm run build --workspaces",
     "check": "npm run generate && npm run format:check && npm run lint && npm run typecheck && npm test && npm run build"
