@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsString, IsUUID, MaxLength } from 'class-validator';
+import { IsString, IsUUID, Matches, MaxLength } from 'class-validator';
 import { SubmissionStatus } from '../../../generated/prisma/enums';
 
 export class RecordSubmissionDto {
@@ -15,6 +15,14 @@ export class RecordSubmissionDto {
   @IsString()
   @MaxLength(65536)
   sourceCode!: string;
+
+  @ApiProperty({
+    pattern: '^[a-f0-9]{64}$',
+    description: 'Versão do enunciado carregado pelo aluno.',
+  })
+  @IsString()
+  @Matches(/^[a-f0-9]{64}$/)
+  contentVersion!: string;
 }
 
 export class SubmissionDto {

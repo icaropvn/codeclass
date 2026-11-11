@@ -59,6 +59,7 @@ export class SubmissionsController {
       activityId,
       body.requestKey,
       body.sourceCode,
+      body.contentVersion,
     );
   }
 

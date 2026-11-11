@@ -8,7 +8,13 @@ let app: Awaited<ReturnType<typeof createApp>>;
 let prisma: PrismaService;
 let base: string;
 const origin = 'http://127.0.0.1:5173';
-const users = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+const users = [
+  randomUUID(),
+  randomUUID(),
+  randomUUID(),
+  randomUUID(),
+  randomUUID(),
+];
 const cookies = users.map(
   () => 'codeclass_session=' + randomBytes(32).toString('base64url'),
 );
@@ -22,6 +28,8 @@ const draftId = randomUUID();
 const key = randomUUID();
 let submissionId = '';
 let noCasesId = '';
+let fixtureContentVersion = '';
+let otherContentVersion = '';
 
 function url(track = trackId, activity = activityId) {
   return `${base}/api/tracks/${track}/activities/${activity}/submissions`;
@@ -40,7 +48,11 @@ function post(
       origin: requestOrigin,
       'content-type': 'application/json',
     },
-    body: JSON.stringify(body),
+    body: JSON.stringify({
+      contentVersion:
+        activity === otherId ? otherContentVersion : fixtureContentVersion,
+      ...(body as object),
+    }),
   });
 }
 function get(cookie: string, path = '') {
@@ -166,6 +178,20 @@ before(async () => {
       },
     ],
   });
+  const activityResponse = await fetch(
+    `${base}/api/tracks/${trackId}/activities/${activityId}`,
+  );
+  assert.equal(activityResponse.status, 200);
+  fixtureContentVersion = (
+    (await activityResponse.json()) as { contentVersion: string }
+  ).contentVersion;
+  const otherResponse = await fetch(
+    `${base}/api/tracks/${trackId}/activities/${otherId}`,
+  );
+  assert.equal(otherResponse.status, 200);
+  otherContentVersion = (
+    (await otherResponse.json()) as { contentVersion: string }
+  ).contentVersion;
 });
 
 after(async () => {
@@ -301,10 +327,27 @@ test('preserva os casos originais privadamente e recusa revisão incompleta', as
     where: { id: activityId },
     data: { content: 'Enunciado atualizado' },
   });
-  const nextResponse = await post(cookies[3], {
+  const changed = await fetch(
+    `${base}/api/tracks/${trackId}/activities/${activityId}`,
+  );
+  const changedVersion = ((await changed.json()) as { contentVersion: string })
+    .contentVersion;
+  assert.notEqual(changedVersion, fixtureContentVersion);
+  assert.equal(
+    (await post(cookies[4], { requestKey: randomUUID(), sourceCode: 'antigo' }))
+      .status,
+    409,
+  );
+  assert.equal(
+    await prisma.submission.count({ where: { userId: users[4] } }),
+    0,
+  );
+  const nextBody = {
     requestKey: randomUUID(),
     sourceCode: 'nova tentativa',
-  });
+    contentVersion: changedVersion,
+  };
+  const nextResponse = await post(cookies[3], nextBody);
   assert.equal(nextResponse.status, 201);
   const next = (await nextResponse.json()) as { id: string };
   assert.equal(
@@ -316,6 +359,22 @@ test('preserva os casos originais privadamente e recusa revisão incompleta', as
     (await prisma.submission.findUniqueOrThrow({ where: { id: next.id } }))
       .activityContentSnapshot,
     'Enunciado atualizado',
+  );
+  await prisma.activity.update({
+    where: { id: activityId },
+    data: { content: 'Outra alteração' },
+  });
+  const retried = await post(cookies[3], nextBody);
+  assert.equal(retried.status, 201);
+  assert.equal(((await retried.json()) as { id: string }).id, next.id);
+  assert.equal(
+    (
+      await post(cookies[3], {
+        ...nextBody,
+        contentVersion: fixtureContentVersion,
+      })
+    ).status,
+    409,
   );
   await prisma.activity.update({
     where: { id: activityId },
@@ -396,6 +455,8 @@ test('valida campos e impede dados arbitrários ou identificação de outro alun
     { requestKey: randomUUID(), sourceCode: 'x'.repeat(65537) },
     { requestKey: randomUUID(), sourceCode: 'x', userId: users[0] },
     { requestKey: randomUUID(), sourceCode: 'x', status: 'ACCEPTED' },
+    { requestKey: randomUUID(), sourceCode: 'x', contentVersion: undefined },
+    { requestKey: randomUUID(), sourceCode: 'x', contentVersion: 'inválida' },
   ])
     assert.equal((await post(cookies[1], body)).status, 400);
   assert.equal((await get(cookies[1], '/not-a-uuid')).status, 400);

@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../platform/database/prisma.service';
+import { activityContentVersion } from '../../../platform/activity-content-version';
 
 @Injectable()
 export class LearningService {
@@ -60,7 +61,10 @@ export class LearningService {
       },
     });
     if (!activity) throw new NotFoundException('Atividade nao encontrada.');
-    return activity;
+    return {
+      ...activity,
+      contentVersion: activityContentVersion(activity.id, activity.content),
+    };
   }
 
   private async requireCodingActivity(trackId: string, activityId: string) {

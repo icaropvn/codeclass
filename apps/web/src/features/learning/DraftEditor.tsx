@@ -239,10 +239,17 @@ export default function DraftEditor({
           body: {
             requestKey: pendingRequest.current.key,
             sourceCode: pendingRequest.current.code,
+            contentVersion: activity.contentVersion,
           },
         },
       );
-      if (recorded.response.status === 409) pendingRequest.current = null;
+      if (recorded.response.status === 409) {
+        pendingRequest.current = null;
+        setSubmissionError(
+          'O enunciado pode ter sido alterado. Salve seu código e abra a atividade novamente antes de enviar.',
+        );
+        return;
+      }
       if (!recorded.response.ok || !recorded.data)
         throw new Error('Registro indisponível');
       const queued = await api.POST(

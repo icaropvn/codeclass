@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../platform/database/prisma.service';
+import { activityContentVersion } from '../../../platform/activity-content-version';
 
 const responseFields = {
   id: true,
@@ -50,15 +51,23 @@ export class SubmissionsService {
     requestKey: string,
     activityId: string,
     sourceCode: string,
+    contentVersion: string,
   ) {
     const existing = await this.prisma.submission.findUnique({
       where: { userId_requestKey: { userId, requestKey } },
-      select: { ...responseFields, activityId: true },
+      select: {
+        ...responseFields,
+        activityId: true,
+        activityContentSnapshot: true,
+      },
     });
     if (!existing) return null;
     if (
       existing.activityId !== activityId ||
-      existing.sourceCode !== sourceCode
+      existing.sourceCode !== sourceCode ||
+      existing.activityContentSnapshot === null ||
+      activityContentVersion(activityId, existing.activityContentSnapshot) !==
+        contentVersion
     )
       throw new ConflictException(
         'Chave de envio já utilizada para outra tentativa.',
@@ -78,6 +87,7 @@ export class SubmissionsService {
     activityId: string,
     requestKey: string,
     sourceCode: string,
+    contentVersion: string,
   ) {
     await this.requireActivity(trackId, activityId);
     const existing = await this.existing(
@@ -85,12 +95,20 @@ export class SubmissionsService {
       requestKey,
       activityId,
       sourceCode,
+      contentVersion,
     );
     if (existing) return existing;
     try {
       return await this.prisma.$transaction(
         async (tx) => {
           const activity = await this.requireActivity(trackId, activityId, tx);
+          if (
+            activityContentVersion(activity.id, activity.content) !==
+            contentVersion
+          )
+            throw new ConflictException(
+              'O enunciado da atividade foi alterado.',
+            );
           const cases =
             activity.gradingRevision === null
               ? []
@@ -131,6 +149,7 @@ export class SubmissionsService {
         requestKey,
         activityId,
         sourceCode,
+        contentVersion,
       );
       if (!previous) throw error;
       return previous;
