@@ -16,6 +16,7 @@ export function ProgressHistory({
 }) {
   const [page, setPage] = useState<Page | null>(null);
   const [error, setError] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
 
@@ -28,6 +29,7 @@ export function ProgressHistory({
         if (active) {
           setPage(data);
           setError(false);
+          setLoadMoreError(false);
         }
       })
       .catch(() => {
@@ -42,7 +44,7 @@ export function ProgressHistory({
     const cursor = page?.nextCursor;
     if (!cursor || loadingMore) return;
     setLoadingMore(true);
-    setError(false);
+    setLoadMoreError(false);
     try {
       const { data, response } = await api.GET('/api/progress/history', {
         params: { query: { cursor } },
@@ -64,7 +66,7 @@ export function ProgressHistory({
         };
       });
     } catch {
-      setError(true);
+      setLoadMoreError(true);
     } finally {
       setLoadingMore(false);
     }
@@ -106,6 +108,14 @@ export function ProgressHistory({
         <button disabled={loadingMore} onClick={() => void loadMore()}>
           {loadingMore ? 'Carregando...' : 'Carregar mais'}
         </button>
+      )}
+      {loadMoreError && (
+        <p>
+          Não foi possível carregar mais atividades.{' '}
+          <button disabled={loadingMore} onClick={() => void loadMore()}>
+            Tentar novamente
+          </button>
+        </p>
       )}
       {error && (
         <p>
