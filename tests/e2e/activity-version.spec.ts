@@ -64,7 +64,7 @@ test('avisa sobre enunciado alterado e preserva o código ao reabrir a atividade
     ]);
     await page.getByRole('button', { name: 'Enviar para correção' }).click();
     await expect(
-      page.getByText('O enunciado pode ter sido alterado.', { exact: false }),
+      page.getByText('A atividade pode ter sido alterada.', { exact: false }),
     ).toBeVisible();
     await expect(editor).toContainText('CODIGO_PRESERVADO');
     const staleCount = await client.query(
@@ -80,6 +80,23 @@ test('avisa sobre enunciado alterado e preserva o código ao reabrir a atividade
     await expect(page.getByRole('article')).toContainText(
       'Enunciado atualizado',
     );
+    await expect(editor).toContainText('CODIGO_PRESERVADO', {
+      timeout: 20_000,
+    });
+    await client.query(
+      'INSERT INTO "ActivityTestCase" (id, "activityId", revision, position, stdin, "expectedOutput") VALUES ($1, $2, 2, 1, $3, $4)',
+      [randomUUID(), activityId, '', 'NOVO\n'],
+    );
+    await client.query(
+      'UPDATE "Activity" SET "gradingRevision" = 2 WHERE id = $1',
+      [activityId],
+    );
+    await page.getByRole('button', { name: 'Enviar para correção' }).click();
+    await expect(
+      page.getByText('A atividade pode ter sido alterada.', { exact: false }),
+    ).toBeVisible();
+    await expect(editor).toContainText('CODIGO_PRESERVADO');
+    await page.getByRole('button', { name: 'Atividade de versão' }).click();
     await expect(editor).toContainText('CODIGO_PRESERVADO', {
       timeout: 20_000,
     });

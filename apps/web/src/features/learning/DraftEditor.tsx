@@ -246,7 +246,7 @@ export default function DraftEditor({
       if (recorded.response.status === 409) {
         pendingRequest.current = null;
         setSubmissionError(
-          'O enunciado pode ter sido alterado. Salve seu código e abra a atividade novamente antes de enviar.',
+          'A atividade pode ter sido alterada. Salve seu código e abra a atividade novamente antes de enviar.',
         );
         return;
       }

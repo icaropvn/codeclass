@@ -7,7 +7,10 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../platform/database/prisma.service';
-import { activityContentVersion } from '../../../platform/activity-content-version';
+import {
+  activityContentVersion,
+  legacyActivityContentVersion,
+} from '../../../platform/activity-content-version';
 
 const responseFields = {
   id: true,
@@ -59,6 +62,7 @@ export class SubmissionsService {
         ...responseFields,
         activityId: true,
         activityContentSnapshot: true,
+        gradingRevision: true,
       },
     });
     if (!existing) return null;
@@ -66,8 +70,15 @@ export class SubmissionsService {
       existing.activityId !== activityId ||
       existing.sourceCode !== sourceCode ||
       (existing.activityContentSnapshot !== null &&
-        activityContentVersion(activityId, existing.activityContentSnapshot) !==
-          contentVersion)
+        activityContentVersion(
+          activityId,
+          existing.activityContentSnapshot,
+          existing.gradingRevision,
+        ) !== contentVersion &&
+        legacyActivityContentVersion(
+          activityId,
+          existing.activityContentSnapshot,
+        ) !== contentVersion)
     )
       throw new ConflictException(
         'Chave de envio já utilizada para outra tentativa.',
@@ -103,12 +114,13 @@ export class SubmissionsService {
         async (tx) => {
           const activity = await this.requireActivity(trackId, activityId, tx);
           if (
-            activityContentVersion(activity.id, activity.content) !==
-            contentVersion
+            activityContentVersion(
+              activity.id,
+              activity.content,
+              activity.gradingRevision,
+            ) !== contentVersion
           )
-            throw new ConflictException(
-              'O enunciado da atividade foi alterado.',
-            );
+            throw new ConflictException('A atividade foi alterada.');
           const cases =
             activity.gradingRevision === null
               ? []

@@ -18,7 +18,7 @@ export class RecordSubmissionDto {
 
   @ApiProperty({
     pattern: '^[a-f0-9]{64}$',
-    description: 'Versão do enunciado carregado pelo aluno.',
+    description: 'Versão da atividade carregada pelo aluno.',
   })
   @IsString()
   @Matches(/^[a-f0-9]{64}$/)

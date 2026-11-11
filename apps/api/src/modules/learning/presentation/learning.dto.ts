@@ -33,7 +33,10 @@ export class ActivityDetailDto extends ActivitySummaryDto {
   trackId!: string;
   @ApiProperty()
   content!: string;
-  @ApiProperty({ pattern: '^[a-f0-9]{64}$' })
+  @ApiProperty({
+    pattern: '^[a-f0-9]{64}$',
+    description: 'Versão do enunciado e da revisão de correção.',
+  })
   contentVersion!: string;
   @ApiProperty({ type: String, nullable: true })
   starterCode!: string | null;

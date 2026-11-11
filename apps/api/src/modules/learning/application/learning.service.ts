@@ -58,12 +58,18 @@ export class LearningService {
         position: true,
         content: true,
         starterCode: true,
+        gradingRevision: true,
       },
     });
     if (!activity) throw new NotFoundException('Atividade nao encontrada.');
+    const { gradingRevision, ...detail } = activity;
     return {
-      ...activity,
-      contentVersion: activityContentVersion(activity.id, activity.content),
+      ...detail,
+      contentVersion: activityContentVersion(
+        activity.id,
+        activity.content,
+        gradingRevision,
+      ),
     };
   }
 

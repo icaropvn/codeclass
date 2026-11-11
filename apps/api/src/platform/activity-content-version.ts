@@ -1,7 +1,22 @@
 import { createHash } from 'node:crypto';
 
-export function activityContentVersion(id: string, content: string): string {
+function digest(fields: unknown[]): string {
   return createHash('sha256')
-    .update(JSON.stringify([id, content]), 'utf8')
+    .update(JSON.stringify(fields), 'utf8')
     .digest('hex');
+}
+
+export function legacyActivityContentVersion(
+  id: string,
+  content: string,
+): string {
+  return digest([id, content]);
+}
+
+export function activityContentVersion(
+  id: string,
+  content: string,
+  gradingRevision: number | null,
+): string {
+  return digest([id, content, gradingRevision]);
 }

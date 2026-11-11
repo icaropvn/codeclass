@@ -410,8 +410,47 @@ test('preserva os casos originais privadamente e recusa revisão incompleta', as
     sourceCode: 'int main(void) { return 0; }',
   };
   assert.equal((await post(cookies[0], original)).status, 201);
+  const legacyVersion = createHash('sha256')
+    .update(JSON.stringify([activityId, 'Fixture']), 'utf8')
+    .digest('hex');
   assert.equal(
-    (await post(cookies[0], { ...original, requestKey: randomUUID() })).status,
+    (await post(cookies[0], { ...original, contentVersion: legacyVersion }))
+      .status,
+    201,
+  );
+  const current = await fetch(
+    `${base}/api/tracks/${trackId}/activities/${activityId}`,
+  );
+  const currentVersion = ((await current.json()) as { contentVersion: string })
+    .contentVersion;
+  assert.notEqual(currentVersion, fixtureContentVersion);
+  assert.equal(
+    (
+      await post(cookies[4], {
+        requestKey: randomUUID(),
+        sourceCode: 'versão de correção anterior',
+      })
+    ).status,
+    409,
+  );
+  assert.equal(
+    (
+      await post(cookies[4], {
+        requestKey: randomUUID(),
+        sourceCode: 'cliente anterior',
+        contentVersion: legacyVersion,
+      })
+    ).status,
+    409,
+  );
+  assert.equal(
+    (
+      await post(cookies[4], {
+        ...original,
+        requestKey: randomUUID(),
+        contentVersion: currentVersion,
+      })
+    ).status,
     503,
   );
   await prisma.activity.update({
