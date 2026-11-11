@@ -22,6 +22,7 @@ const env = {
   SMTP_USER: '',
   SMTP_PASSWORD: '',
   NODE_ENV: 'test',
+  E2E_BROWSER: process.argv.includes('--edge') ? 'edge' : 'default',
   E2E_REAL_JUDGE0: process.argv.includes('--judge0') ? '1' : '0',
 };
 for (const args of [
