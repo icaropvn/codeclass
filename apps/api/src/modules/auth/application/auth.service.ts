@@ -54,13 +54,33 @@ export class AuthService {
     if (!user.emailVerifiedAt)
       throw new ForbiddenException('Confirme seu e-mail antes de entrar.');
     const token = newToken();
-    await this.prisma.authSession.create({
-      data: {
-        tokenHash: tokenHash(token),
-        userId: user.id,
-        authVersion: user.authVersion,
-        expiresAt: new Date(Date.now() + sessionDuration),
-      },
+    await this.prisma.$transaction(async (tx) => {
+      const users = await tx.$queryRaw<
+        Array<{
+          authVersion: number;
+          passwordHash: string;
+          emailVerifiedAt: Date | null;
+        }>
+      >`
+        SELECT "authVersion", "passwordHash", "emailVerifiedAt"
+        FROM "User" WHERE id = ${user.id}::uuid FOR UPDATE
+      `;
+      const current = users[0];
+      if (
+        !current ||
+        !current.emailVerifiedAt ||
+        current.authVersion !== user.authVersion ||
+        current.passwordHash !== user.passwordHash
+      )
+        throw new UnauthorizedException('E-mail ou senha inválidos.');
+      await tx.authSession.create({
+        data: {
+          tokenHash: tokenHash(token),
+          userId: user.id,
+          authVersion: current.authVersion,
+          expiresAt: new Date(Date.now() + sessionDuration),
+        },
+      });
     });
     return { token, user: { id: user.id, name: user.name, email: user.email } };
   }

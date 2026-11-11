@@ -7,6 +7,10 @@ import { Client } from 'pg';
 import { createApp } from '../src/create-app';
 import { PrismaService } from '../src/platform/database/prisma.service';
 import { AuthService } from '../src/modules/auth/application/auth.service';
+import {
+  hashPassword,
+  tokenHash,
+} from '../src/modules/auth/application/credentials';
 import { MailService } from '../src/modules/auth/infrastructure/mail.service';
 import { UnauthorizedException } from '@nestjs/common';
 
@@ -108,6 +112,125 @@ after(async () => {
   await new Promise<void>((resolve, reject) =>
     smtp.close((error?: Error) => (error ? reject(error) : resolve())),
   );
+});
+
+for (const change of ['redefinição de senha', 'remoção da conta'] as const) {
+  test(`login rejeita dados obtidos antes de ${change}`, async () => {
+    const temporaryEmail = `${randomUUID()}@example.test`;
+    const resetToken = randomBytes(32).toString('base64url');
+    const user = await prisma.user.create({
+      data: {
+        name: 'Conta temporária',
+        email: temporaryEmail,
+        passwordHash: await hashPassword(password),
+        emailVerifiedAt: new Date(),
+        passwordResetHash: tokenHash(resetToken),
+        passwordResetExpiresAt: new Date(Date.now() + 60_000),
+      },
+    });
+    let resume!: () => void;
+    let observed!: () => void;
+    const paused = new Promise<void>((resolve) => (resume = resolve));
+    const lookupCompleted = new Promise<void>(
+      (resolve) => (observed = resolve),
+    );
+    const database = {
+      user: {
+        findUnique: async () => {
+          const snapshot = await prisma.user.findUnique({
+            where: { email: temporaryEmail },
+          });
+          observed();
+          await paused;
+          return snapshot;
+        },
+      },
+      authSession: prisma.authSession,
+      $transaction: prisma.$transaction.bind(prisma),
+    } as unknown as PrismaService;
+    const pending = new AuthService(database, {} as MailService).login(
+      temporaryEmail,
+      password,
+    );
+    try {
+      await lookupCompleted;
+      if (change === 'redefinição de senha') {
+        await new AuthService(prisma, {} as MailService).resetPassword(
+          resetToken,
+          newPassword,
+        );
+      } else {
+        await prisma.user.delete({ where: { id: user.id } });
+      }
+      resume();
+      await assert.rejects(pending, UnauthorizedException);
+      assert.equal(
+        await prisma.authSession.count({ where: { userId: user.id } }),
+        0,
+      );
+      if (change === 'redefinição de senha') {
+        const auth = new AuthService(prisma, {} as MailService);
+        const login = await auth.login(temporaryEmail, newPassword);
+        assert.equal((await auth.authenticate(login.token)).user.id, user.id);
+      }
+    } finally {
+      resume();
+      await pending.catch(() => undefined);
+      await prisma.user.deleteMany({ where: { id: user.id } });
+    }
+  });
+}
+
+test('login aguarda troca de senha em andamento antes de criar sessão', async () => {
+  const temporaryEmail = `${randomUUID()}@example.test`;
+  const user = await prisma.user.create({
+    data: {
+      name: 'Conta temporária',
+      email: temporaryEmail,
+      passwordHash: await hashPassword(password),
+      emailVerifiedAt: new Date(),
+    },
+  });
+  const replacementHash = await hashPassword(newPassword);
+  const connection = new Client({ connectionString: process.env.DATABASE_URL });
+  await connection.connect();
+  let pending: ReturnType<AuthService['login']> | undefined;
+  try {
+    await connection.query('BEGIN');
+    await connection.query(
+      'UPDATE "User" SET "passwordHash" = $1, "authVersion" = "authVersion" + 1 WHERE id = $2',
+      [replacementHash, user.id],
+    );
+    pending = new AuthService(prisma, {} as MailService).login(
+      temporaryEmail,
+      password,
+    );
+    let waiting = false;
+    for (let index = 0; index < 100 && !waiting; index++) {
+      await connection.query('SELECT pg_stat_clear_snapshot()');
+      const result = await connection.query<{ waiting: boolean }>(
+        `SELECT EXISTS (
+          SELECT 1 FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'
+            AND query LIKE '%FOR UPDATE%' AND query LIKE '%authVersion%'
+        ) AS waiting`,
+      );
+      waiting = result.rows[0].waiting;
+      if (!waiting) await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.ok(waiting, 'O login deve aguardar a troca de senha.');
+    await connection.query('COMMIT');
+    await assert.rejects(pending, UnauthorizedException);
+    assert.equal(
+      await prisma.authSession.count({ where: { userId: user.id } }),
+      0,
+    );
+  } finally {
+    await connection.query('ROLLBACK');
+    if (pending) await pending.catch(() => undefined);
+    await connection.end();
+    await prisma.user.deleteMany({ where: { id: user.id } });
+  }
 });
 
 test('cadastro valida campos, normaliza e impede contas duplicadas', async () => {
