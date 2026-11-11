@@ -181,6 +181,29 @@ test('aluno cria conta, entra, sai e recupera senha', async ({
     await expect(student).toContainText(
       'Nenhuma tentativa avaliada após a entrada e a atribuição na turma.',
     );
+    await page.route(
+      '**/api/classrooms/*/members/*/track-accuracy',
+      (route) => route.fulfill({ status: 503 }),
+      { times: 1 },
+    );
+    await student
+      .getByRole('button', { name: 'Consultar acertos por trilha' })
+      .click();
+    await expect(student.getByRole('alert')).toContainText(
+      'Não foi possível consultar os acertos por trilha. Tente novamente.',
+    );
+    await expect(
+      student.getByText(
+        'Nenhuma tentativa avaliada após a entrada e a atribuição na turma.',
+      ),
+    ).toHaveCount(0);
+    await student
+      .getByRole('button', { name: 'Consultar acertos por trilha' })
+      .click();
+    await expect(student.getByRole('alert')).toHaveCount(0);
+    await expect(student).toContainText(
+      'Nenhuma tentativa avaliada após a entrada e a atribuição na turma.',
+    );
     await classroom
       .getByRole('button', { name: 'Consultar resumo da turma' })
       .click();
