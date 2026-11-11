@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api } from '../../shared/api/client';
 import type { components } from '../../shared/api/schema';
 import { StudentAttempts } from './StudentAttempts';
+import { StudentTrackAccuracy } from './StudentTrackAccuracy';
 
 type Assignment = components['schemas']['ClassroomAssignmentDto'];
 
@@ -36,6 +37,7 @@ export function StudentPerformance({
       <button disabled={busy} onClick={() => void load()}>
         Consultar desempenho
       </button>
+      <StudentTrackAccuracy classroomId={classroomId} studentId={studentId} />
       {items?.length === 0 && <p>Nenhuma atividade atribuída.</p>}
       {items && items.length > 0 && (
         <ul>

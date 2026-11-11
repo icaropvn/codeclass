@@ -175,6 +175,12 @@ test('aluno cria conta, entra, sai e recupera senha', async ({
     await student.getByRole('button', { name: 'Consultar desempenho' }).click();
     await expect(student).toContainText('Estrutura de um programa');
     await expect(student).toContainText('Concluída');
+    await student
+      .getByRole('button', { name: 'Consultar acertos por trilha' })
+      .click();
+    await expect(student).toContainText(
+      'Nenhuma tentativa avaliada após a entrada e a atribuição na turma.',
+    );
     await classroom
       .getByRole('button', { name: 'Consultar resumo da turma' })
       .click();

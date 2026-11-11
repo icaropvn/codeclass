@@ -219,6 +219,17 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
       '1 de 1 aluno concluiu. 100% de conclusão.',
     );
     await expect(classroomCompletion).toHaveAttribute('value', '1');
+    await classrooms.getByRole('button', { name: 'Consultar alunos' }).click();
+    const classroom = classrooms
+      .getByRole('listitem')
+      .filter({ hasText: 'Turma renomeada' });
+    const student = classroom.getByRole('listitem').filter({ hasText: email });
+    await student
+      .getByRole('button', { name: 'Consultar acertos por trilha' })
+      .click();
+    await expect(student).toContainText(
+      'Introdução à linguagem C: 66,7% (2 de 3 tentativas avaliadas).',
+    );
     expect(duplicateKeyWarnings).toEqual([]);
   } finally {
     if (worker.exitCode === null && worker.signalCode === null) {
