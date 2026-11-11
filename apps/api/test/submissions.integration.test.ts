@@ -448,6 +448,33 @@ test('somente o aluno dono pode acessar suas tentativas e cada aluno tem suas pr
   assert.equal(stored._count.testCases, 0);
 });
 
+test('permite repetição idempotente de tentativa anterior sem enunciado preservado', async () => {
+  const requestKey = randomUUID();
+  const sourceCode = 'tentativa antiga';
+  const legacy = await prisma.submission.create({
+    data: {
+      userId: users[4],
+      activityId,
+      requestKey,
+      sourceCode,
+      activityTitle: 'Código',
+      trackTitle: 'Trilha',
+      activityContentSnapshot: null,
+    },
+  });
+  const repeated = await post(cookies[4], { requestKey, sourceCode });
+  assert.equal(repeated.status, 201);
+  assert.equal(((await repeated.json()) as { id: string }).id, legacy.id);
+  assert.equal(
+    (await post(cookies[4], { requestKey, sourceCode: 'outro código' })).status,
+    409,
+  );
+  assert.equal(
+    await prisma.submission.count({ where: { userId: users[4] } }),
+    1,
+  );
+});
+
 test('valida campos e impede dados arbitrários ou identificação de outro aluno', async () => {
   for (const body of [
     { sourceCode: 'x' },

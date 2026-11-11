@@ -65,9 +65,9 @@ export class SubmissionsService {
     if (
       existing.activityId !== activityId ||
       existing.sourceCode !== sourceCode ||
-      existing.activityContentSnapshot === null ||
-      activityContentVersion(activityId, existing.activityContentSnapshot) !==
-        contentVersion
+      (existing.activityContentSnapshot !== null &&
+        activityContentVersion(activityId, existing.activityContentSnapshot) !==
+          contentVersion)
     )
       throw new ConflictException(
         'Chave de envio já utilizada para outra tentativa.',
