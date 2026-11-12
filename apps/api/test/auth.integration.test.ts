@@ -535,6 +535,30 @@ test('limita tentativas consecutivas de autenticação', async () => {
   assert.ok(statuses.includes(429));
 });
 
+test('variações de rota compartilham o limite de autenticação', async () => {
+  const isolatedApp = await createApp();
+  try {
+    await isolatedApp.listen(0, '127.0.0.1');
+    const base = await isolatedApp.getUrl();
+    const request = (path: string) =>
+      fetch(`${base}/api/auth/${path}`, {
+        method: 'POST',
+        headers: { origin, 'content-type': 'application/json' },
+        body: '{}',
+      });
+
+    for (let index = 0; index < 10; index++)
+      assert.equal((await request(index % 2 ? 'LOGIN/' : 'login')).status, 400);
+    assert.equal((await request('LoGiN')).status, 429);
+    assert.equal((await request('register')).status, 400);
+
+    for (let index = 0; index < 12; index++)
+      assert.equal((await request('LOGOUT/')).status, 401);
+  } finally {
+    await isolatedApp.close();
+  }
+});
+
 test('falha atrasada de recuperação não invalida um link mais recente', async () => {
   const testEmail = `${randomUUID()}@example.test`;
   const mail = app.get(MailService);

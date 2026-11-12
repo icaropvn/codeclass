@@ -28,11 +28,12 @@ export class AuthRateGuard implements CanActivate {
   >();
   canActivate(context: ExecutionContext) {
     const req = context.switchToHttp().getRequest<Request>();
-    if (req.method !== 'POST' || req.path.endsWith('/logout')) return true;
+    const route = req.route.path as string;
+    if (req.method !== 'POST' || route.endsWith('/logout')) return true;
     const now = Date.now();
     for (const [key, entry] of this.attempts)
       if (entry.expires <= now) this.attempts.delete(key);
-    const key = `${req.ip ?? req.socket.remoteAddress ?? 'unknown'}:${req.path}`;
+    const key = `${req.ip ?? req.socket.remoteAddress ?? 'unknown'}:${route}`;
     let entry = this.attempts.get(key);
     if (!entry) {
       if (this.attempts.size >= 10_000)
