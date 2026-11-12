@@ -251,6 +251,54 @@ async function seed() {
         { stdin: '1000 0 0\n0 1000 0\n0 0 1000\n', expectedOutput: '3000\n' },
       ],
     },
+    {
+      slug: 'maior-valor-vetor',
+      title: 'Maior valor de um vetor',
+      kind: 'CODING' as const,
+      position: 17,
+      content:
+        'Leia um inteiro n entre 1 e 5 e, em seguida, n inteiros entre -1000 e 1000. Guarde-os em um vetor e imprima o maior valor, seguido de uma quebra de linha. Não imprima mensagens adicionais. Exemplo: entrada 3 -5 -2 -7, saída -2.',
+      starterCode,
+      cases: [
+        { stdin: '3\n-5 -2 -7\n', expectedOutput: '-2\n' },
+        { stdin: '1\n-1000\n', expectedOutput: '-1000\n' },
+        { stdin: '5\n0 1000 4 1000 -1\n', expectedOutput: '1000\n' },
+        { stdin: '4\n5 5 5 5\n', expectedOutput: '5\n' },
+      ],
+    },
+    {
+      slug: 'busca-linear-vetor',
+      title: 'Busca em um vetor',
+      kind: 'CODING' as const,
+      position: 18,
+      content:
+        'Leia um inteiro n entre 1 e 5, depois n inteiros entre -1000 e 1000 e, por último, um inteiro x no mesmo intervalo. Procure x no vetor e imprima o índice da primeira ocorrência, começando em zero. Se x não estiver no vetor, imprima -1. Termine com uma quebra de linha e não imprima mensagens adicionais. Exemplo: entrada 4 8 3 8 1 8, saída 0.',
+      starterCode,
+      cases: [
+        { stdin: '4\n8 3 8 1\n8\n', expectedOutput: '0\n' },
+        { stdin: '3\n4 6 9\n9\n', expectedOutput: '2\n' },
+        { stdin: '1\n-1000\n1000\n', expectedOutput: '-1\n' },
+        { stdin: '5\n0 -2 7 -2 4\n-2\n', expectedOutput: '1\n' },
+      ],
+    },
+    {
+      slug: 'soma-colunas-matriz',
+      title: 'Soma das colunas de uma matriz',
+      kind: 'CODING' as const,
+      position: 19,
+      content:
+        'Leia nove inteiros entre -1000 e 1000, em ordem de linhas, formando uma matriz 3 por 3. Calcule a soma de cada coluna e imprima as três somas na ordem das colunas, separadas por um espaço e seguidas de uma quebra de linha. Não imprima mensagens adicionais. Exemplo: para as linhas 1 2 3, 4 5 6 e 7 8 9, a saída é 12 15 18.',
+      starterCode,
+      cases: [
+        { stdin: '1 2 3\n4 5 6\n7 8 9\n', expectedOutput: '12 15 18\n' },
+        { stdin: '-1 2 0\n3 -4 5\n0 6 -7\n', expectedOutput: '2 4 -2\n' },
+        { stdin: '0 0 0\n0 0 0\n0 0 0\n', expectedOutput: '0 0 0\n' },
+        {
+          stdin: '1000 -1000 0\n1000 -1000 0\n1000 -1000 0\n',
+          expectedOutput: '3000 -3000 0\n',
+        },
+      ],
+    },
   ];
   for (const { cases, ...activity } of draftActivities) {
     await prisma.activity.upsert({

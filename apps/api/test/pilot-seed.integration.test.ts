@@ -176,18 +176,28 @@ test('prepara novos conteúdos de C como rascunhos privados e mantém seus casos
             'soma-de-vetor',
             'matrizes-em-c',
             'diagonal-principal',
+            'maior-valor-vetor',
+            'busca-linear-vetor',
+            'soma-colunas-matriz',
           ],
         },
       },
       include: { testCases: true },
     });
-    assert.equal(activities.length, 6);
+    assert.equal(activities.length, 9);
     assert.ok(activities.every((activity) => !activity.published));
-    const calculations: Record<string, (input: number[]) => number> = {
+    const calculations: Record<string, (input: number[]) => number | string> = {
       'quadrado-com-funcao': ([n]) => n * n,
       'soma-de-vetor': ([n, ...values]) =>
         values.slice(0, n).reduce((sum, value) => sum + value, 0),
       'diagonal-principal': (values) => values[0] + values[4] + values[8],
+      'maior-valor-vetor': ([n, ...values]) => Math.max(...values.slice(0, n)),
+      'busca-linear-vetor': ([n, ...values]) =>
+        values.slice(0, n).indexOf(values[n]),
+      'soma-colunas-matriz': (values) =>
+        [0, 1, 2]
+          .map((i) => values[i] + values[i + 3] + values[i + 6])
+          .join(' '),
     };
     for (const [slug, calculate] of Object.entries(calculations)) {
       const activity = activities.find((item) => item.slug === slug);
