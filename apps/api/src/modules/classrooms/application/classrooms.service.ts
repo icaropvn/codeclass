@@ -556,6 +556,9 @@ export class ClassroomsService {
         );
         return classroom.assignments.map((assignment) => {
           const row = byAssignment.get(assignment.id);
+          const studentCount = row?.studentCount ?? 0;
+          const attemptCount = row?.attemptCount ?? 0;
+          const acceptedCount = row?.acceptedCount ?? 0;
           return {
             assignmentId: assignment.id,
             activityTitle: classroom.archivedAt
@@ -565,13 +568,19 @@ export class ClassroomsService {
               ? (assignment.archivedTrackTitle ??
                 assignment.activity.track.title)
               : assignment.activity.track.title,
-            studentCount: row?.studentCount ?? 0,
-            attemptCount: row?.attemptCount ?? 0,
-            acceptedCount: row?.acceptedCount ?? 0,
+            studentCount,
+            attemptCount,
+            acceptedCount,
             wrongAnswerCount: row?.wrongAnswerCount ?? 0,
             compilationErrorCount: row?.compilationErrorCount ?? 0,
             runtimeErrorCount: row?.runtimeErrorCount ?? 0,
             timeLimitCount: row?.timeLimitCount ?? 0,
+            errorRatePercent: attemptCount
+              ? Math.round(
+                  ((attemptCount - acceptedCount) / attemptCount) * 1000,
+                ) / 10
+              : null,
+            insufficientSample: studentCount < 5 || attemptCount < 10,
           };
         });
       },

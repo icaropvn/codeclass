@@ -120,6 +120,18 @@ export class ClassroomActivityResultsDto {
   @ApiProperty({ type: 'integer' }) compilationErrorCount!: number;
   @ApiProperty({ type: 'integer' }) runtimeErrorCount!: number;
   @ApiProperty({ type: 'integer' }) timeLimitCount!: number;
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description:
+      'Percentual de tentativas elegíveis não aceitas; nulo sem resultados.',
+  })
+  errorRatePercent!: number | null;
+  @ApiProperty({
+    description:
+      'Amostra insuficiente quando há menos de cinco alunos ou dez tentativas elegíveis.',
+  })
+  insufficientSample!: boolean;
 }
 
 export class ClassroomStudentTrackAccuracyDto {

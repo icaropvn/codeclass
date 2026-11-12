@@ -1654,11 +1654,17 @@ test('mentor consulta contagens de resultados por atividade com recorte da turma
       assignmentId: string;
       attemptCount: number;
       studentCount: number;
+      errorRatePercent: number | null;
+      insufficientSample: boolean;
     }>;
     assert.equal(emptyRows.length, 2);
     assert.ok(
       emptyRows.every(
-        (row) => row.attemptCount === 0 && row.studentCount === 0,
+        (row) =>
+          row.attemptCount === 0 &&
+          row.studentCount === 0 &&
+          row.errorRatePercent === null &&
+          row.insufficientSample,
       ),
     );
 
@@ -1723,6 +1729,8 @@ test('mentor consulta contagens de resultados por atividade com recorte da turma
       compilationErrorCount: 1,
       runtimeErrorCount: 1,
       timeLimitCount: 1,
+      errorRatePercent: 66.7,
+      insufficientSample: true,
     };
     const response = await results(cookies[0]);
     const body = await response.text();
@@ -1773,6 +1781,7 @@ test('mentor consulta contagens de resultados por atividade com recorte da turma
         activityTitle: 'Atividade alterada',
         attemptCount: 7,
         acceptedCount: 3,
+        errorRatePercent: 57.1,
       },
     );
     assert.equal(
@@ -1808,6 +1817,139 @@ test('mentor consulta contagens de resultados por atividade com recorte da turma
     });
     await prisma.activity.deleteMany({ where: { id: { in: activities } } });
     await prisma.learningTrack.deleteMany({ where: { id: trackId } });
+  }
+});
+
+test('taxa de erro sinaliza os limites de alunos e tentativas elegíveis', async () => {
+  const trackId = randomUUID();
+  const activityId = randomUUID();
+  const students = Array.from({ length: 5 }, () => randomUUID());
+  const past = new Date(Date.now() - 60_000);
+  const recent = new Date(Date.now() - 30_000);
+  await setPlan(cookies[0], true);
+  const classroom = await prisma.classroom.create({
+    data: { mentorId: users[0], name: 'Amostra de resultados' },
+  });
+  try {
+    await prisma.user.createMany({
+      data: students.map((id) => ({
+        id,
+        name: 'Aluno fictício',
+        email: `${id}@example.test`,
+        passwordHash: 'fixture',
+      })),
+    });
+    await prisma.learningTrack.create({
+      data: {
+        id: trackId,
+        slug: trackId,
+        title: 'Trilha de teste',
+        description: 'Teste',
+        position: 283831,
+        published: true,
+      },
+    });
+    await prisma.activity.create({
+      data: {
+        id: activityId,
+        trackId,
+        slug: activityId,
+        title: 'Atividade de teste',
+        content: 'Teste',
+        kind: 'CODING',
+        position: 1,
+        published: true,
+      },
+    });
+    await prisma.classroomMember.createMany({
+      data: students.map((userId) => ({
+        classroomId: classroom.id,
+        userId,
+        joinedAt: past,
+      })),
+    });
+    await prisma.classroomAssignment.create({
+      data: { classroomId: classroom.id, activityId, createdAt: past },
+    });
+    const submission = (
+      userId: string,
+      status: 'ACCEPTED' | 'WRONG_ANSWER',
+    ) => ({
+      userId,
+      activityId,
+      requestKey: randomUUID(),
+      sourceCode: 'código privado',
+      activityTitle: 'Atividade de teste',
+      trackTitle: 'Trilha de teste',
+      status,
+      createdAt: recent,
+    });
+    await prisma.submission.createMany({
+      data: [
+        ...students.map((id) => submission(id, 'WRONG_ANSWER')),
+        submission(students[0], 'WRONG_ANSWER'),
+        ...Array.from({ length: 3 }, () => submission(students[0], 'ACCEPTED')),
+      ],
+    });
+    const results = async () => {
+      const response = await fetch(
+        `${base}/api/classrooms/${classroom.id}/activity-results`,
+        { headers: { cookie: cookies[0] } },
+      );
+      assert.equal(response.status, 200);
+      return (
+        (await response.json()) as Array<{
+          studentCount: number;
+          attemptCount: number;
+          errorRatePercent: number | null;
+          insufficientSample: boolean;
+        }>
+      )[0];
+    };
+    const fewAttempts = await results();
+    assert.equal(fewAttempts.studentCount, 5);
+    assert.equal(fewAttempts.attemptCount, 9);
+    assert.equal(fewAttempts.errorRatePercent, 66.7);
+    assert.equal(fewAttempts.insufficientSample, true);
+    await prisma.submission.create({
+      data: submission(students[0], 'ACCEPTED'),
+    });
+    const enough = await results();
+    assert.equal(enough.studentCount, 5);
+    assert.equal(enough.attemptCount, 10);
+    assert.equal(enough.errorRatePercent, 60);
+    assert.equal(enough.insufficientSample, false);
+    await prisma.classroomMember.delete({
+      where: {
+        classroomId_userId: { classroomId: classroom.id, userId: students[4] },
+      },
+    });
+    await prisma.submission.createMany({
+      data: [
+        submission(students[0], 'ACCEPTED'),
+        submission(students[0], 'ACCEPTED'),
+      ],
+    });
+    const fewStudents = await results();
+    assert.equal(fewStudents.studentCount, 4);
+    assert.equal(fewStudents.attemptCount, 11);
+    assert.equal(fewStudents.insufficientSample, true);
+    await prisma.submission.updateMany({
+      where: { activityId },
+      data: { status: 'ACCEPTED' },
+    });
+    assert.equal((await results()).errorRatePercent, 0);
+    await prisma.submission.updateMany({
+      where: { activityId },
+      data: { status: 'WRONG_ANSWER' },
+    });
+    assert.equal((await results()).errorRatePercent, 100);
+  } finally {
+    await prisma.classroom.deleteMany({ where: { id: classroom.id } });
+    await prisma.submission.deleteMany({ where: { activityId } });
+    await prisma.activity.deleteMany({ where: { id: activityId } });
+    await prisma.learningTrack.deleteMany({ where: { id: trackId } });
+    await prisma.user.deleteMany({ where: { id: { in: students } } });
   }
 });
 

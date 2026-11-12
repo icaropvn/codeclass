@@ -268,7 +268,7 @@ export class ClassroomsController {
   @ApiOperation({
     summary: 'Contagens de resultados por atividade atribuída',
     description:
-      'Somente para o mentor autorizado. Conta resultados elegíveis posteriores à entrada e atribuição; turmas arquivadas usam os resultados congelados. Não calcula taxa nem classificação de dificuldade.',
+      'Somente para o mentor autorizado. Conta resultados elegíveis posteriores à entrada e atribuição; turmas arquivadas usam os resultados congelados. A taxa de erro considera tentativas não aceitas entre as elegíveis e informa amostra insuficiente.',
   })
   @ApiOkResponse({ type: [ClassroomActivityResultsDto] })
   @ApiUnauthorizedResponse()
