@@ -134,6 +134,21 @@ export class ClassroomActivityResultsDto {
   insufficientSample!: boolean;
 }
 
+export class ClassroomAssignedXpDto {
+  @ApiProperty({
+    type: 'integer',
+    description: 'Alunos atualmente vinculados.',
+  })
+  studentCount!: number;
+  @ApiProperty({
+    type: 'integer',
+    nullable: true,
+    description:
+      'XP das atividades atribuídas, incluindo conclusões anteriores à atribuição; nulo quando não há retrato arquivado confiável.',
+  })
+  assignedActivityXp!: number | null;
+}
+
 export class ClassroomWeeklyCompletionDto {
   @ApiProperty({
     type: String,

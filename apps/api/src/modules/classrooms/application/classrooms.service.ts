@@ -82,8 +82,8 @@ export class ClassroomsService {
           WHERE ca."activityId" = a.id AND ca."classroomId" = ${classroomId}::uuid
         `;
           await tx.$executeRaw`
-          INSERT INTO "ClassroomArchivedCompletion" ("assignmentId", "userId", "completedAt")
-          SELECT ca.id, m."userId", c."completedAt" FROM "ClassroomAssignment" ca
+          INSERT INTO "ClassroomArchivedCompletion" ("assignmentId", "userId", "completedAt", "xp")
+          SELECT ca.id, m."userId", c."completedAt", c.xp FROM "ClassroomAssignment" ca
           JOIN "ClassroomMember" m ON m."classroomId" = ca."classroomId"
           JOIN "ActivityCompletion" c ON c."activityId" = ca."activityId" AND c."userId" = m."userId"
           WHERE ca."classroomId" = ${classroomId}::uuid AND c."completedAt" <= ${archivedAt}
@@ -98,7 +98,7 @@ export class ClassroomsService {
         `;
           return tx.classroom.update({
             where: { id: classroomId },
-            data: { archivedAt },
+            data: { archivedAt, archivedXpCaptured: true },
             select: { id: true, name: true, createdAt: true, archivedAt: true },
           });
         }
@@ -114,7 +114,7 @@ export class ClassroomsService {
         });
         return tx.classroom.update({
           where: { id: classroomId },
-          data: { archivedAt: null },
+          data: { archivedAt: null, archivedXpCaptured: false },
           select: { id: true, name: true, createdAt: true, archivedAt: true },
         });
       },
@@ -584,6 +584,50 @@ export class ClassroomsService {
             insufficientSample: studentCount < 5 || attemptCount < 10,
           };
         });
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+  }
+
+  async assignedActivityXp(mentorId: string, classroomId: string) {
+    if (!(await this.plans.status(mentorId)).active)
+      throw new ForbiddenException('Plano Acadêmico ativo necessário.');
+    return this.prisma.$transaction(
+      async (tx) => {
+        const classroom = await tx.classroom.findFirst({
+          where: { id: classroomId, mentorId },
+          select: {
+            archivedAt: true,
+            archivedXpCaptured: true,
+            _count: { select: { members: true } },
+          },
+        });
+        if (!classroom) throw new NotFoundException('Turma não encontrada.');
+        const studentCount = classroom._count.members;
+        if (classroom.archivedAt && !classroom.archivedXpCaptured)
+          return { studentCount, assignedActivityXp: null };
+        const rows = classroom.archivedAt
+          ? await tx.$queryRaw<Array<{ total: bigint; missingCount: number }>>`
+              SELECT COALESCE(sum(ac.xp), 0)::bigint AS total,
+                count(*) FILTER (WHERE ac.xp IS NULL)::int AS "missingCount"
+              FROM "ClassroomArchivedCompletion" ac
+              JOIN "ClassroomAssignment" ca ON ca.id = ac."assignmentId"
+              JOIN "ClassroomMember" m ON m."classroomId" = ca."classroomId" AND m."userId" = ac."userId"
+              WHERE ca."classroomId" = ${classroomId}::uuid
+            `
+          : await tx.$queryRaw<Array<{ total: bigint; missingCount: number }>>`
+              SELECT COALESCE(sum(c.xp), 0)::bigint AS total, 0::int AS "missingCount"
+              FROM "ClassroomAssignment" ca
+              JOIN "ClassroomMember" m ON m."classroomId" = ca."classroomId"
+              JOIN "ActivityCompletion" c ON c."activityId" = ca."activityId" AND c."userId" = m."userId"
+              WHERE ca."classroomId" = ${classroomId}::uuid
+            `;
+        const { total, missingCount } = rows[0];
+        if (missingCount) return { studentCount, assignedActivityXp: null };
+        const xp = Number(total);
+        if (!Number.isSafeInteger(xp))
+          throw new ServiceUnavailableException('Total de XP indisponível.');
+        return { studentCount, assignedActivityXp: xp };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );

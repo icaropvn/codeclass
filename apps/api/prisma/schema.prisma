@@ -102,6 +102,7 @@ model Classroom {
   mentor    User     @relation(fields: [mentorId], references: [id], onDelete: Restrict)
   createdAt DateTime @default(now())
   archivedAt DateTime?
+  archivedXpCaptured Boolean @default(false)
   invitations ClassroomInvitation[]
   members ClassroomMember[]
   assignments ClassroomAssignment[]
@@ -132,6 +133,7 @@ model ClassroomArchivedCompletion {
   userId String @db.Uuid
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   completedAt DateTime
+  xp Int?
   @@id([assignmentId, userId])
 }
 

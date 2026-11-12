@@ -37,6 +37,7 @@ import {
   ClassroomCollectiveDto,
   ClassroomAccuracyDto,
   ClassroomActivityResultsDto,
+  ClassroomAssignedXpDto,
   ClassroomWeeklyProgressDto,
   ClassroomStudentTrackAccuracyDto,
   ClassroomAttemptPageDto,
@@ -282,6 +283,24 @@ export class ClassroomsController {
     classroomId: string,
   ): Promise<ClassroomActivityResultsDto[]> {
     return this.classrooms.activityResults(req.auth.user.id, classroomId);
+  }
+
+  @Get(':classroomId/assigned-activity-xp')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({
+    summary: 'XP dos alunos nas atividades atribuídas à turma',
+    description:
+      'Somente para o mentor autorizado; não inclui XP global. Arquivamentos antigos sem retrato retornam XP nulo.',
+  })
+  @ApiOkResponse({ type: ClassroomAssignedXpDto })
+  @ApiUnauthorizedResponse()
+  @ApiForbiddenResponse()
+  assignedActivityXp(
+    @Req() req: AuthenticatedRequest,
+    @Param('classroomId', new ParseUUIDPipe({ version: '4' }))
+    classroomId: string,
+  ): Promise<ClassroomAssignedXpDto> {
+    return this.classrooms.assignedActivityXp(req.auth.user.id, classroomId);
   }
 
   @Get(':classroomId/weekly-progress')
