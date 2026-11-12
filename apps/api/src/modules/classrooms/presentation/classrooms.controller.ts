@@ -15,6 +15,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import {
+  ApiBadRequestResponse,
   ApiCreatedResponse,
   ApiForbiddenResponse,
   ApiOkResponse,
@@ -36,6 +37,7 @@ import {
   ClassroomCollectiveDto,
   ClassroomAccuracyDto,
   ClassroomActivityResultsDto,
+  ClassroomWeeklyProgressDto,
   ClassroomStudentTrackAccuracyDto,
   ClassroomAttemptPageDto,
   AttemptQueryDto,
@@ -44,6 +46,7 @@ import {
   CreateClassroomDto,
 } from './classrooms.dto';
 import { EmailDto, MessageDto } from '../../auth/presentation/auth.dto';
+import { TimeZoneQueryDto } from '../../../platform/presentation/time-zone.dto';
 
 @ApiTags('classrooms')
 @UseGuards(OriginGuard, SessionGuard)
@@ -279,6 +282,30 @@ export class ClassroomsController {
     classroomId: string,
   ): Promise<ClassroomActivityResultsDto[]> {
     return this.classrooms.activityResults(req.auth.user.id, classroomId);
+  }
+
+  @Get(':classroomId/weekly-progress')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({
+    summary: 'Conclusões semanais da turma e linha de base',
+    description:
+      'Somente para o mentor autorizado. Considera alunos atualmente vinculados e conclusões das atividades atribuídas; turmas arquivadas usam conclusões congeladas.',
+  })
+  @ApiOkResponse({ type: ClassroomWeeklyProgressDto })
+  @ApiBadRequestResponse()
+  @ApiUnauthorizedResponse()
+  @ApiForbiddenResponse()
+  weeklyProgress(
+    @Req() req: AuthenticatedRequest,
+    @Param('classroomId', new ParseUUIDPipe({ version: '4' }))
+    classroomId: string,
+    @Query() query: TimeZoneQueryDto,
+  ): Promise<ClassroomWeeklyProgressDto> {
+    return this.classrooms.weeklyProgress(
+      req.auth.user.id,
+      classroomId,
+      query.timeZone,
+    );
   }
 
   @Get(':classroomId/members/:studentId/assignments/:assignmentId/attempts')

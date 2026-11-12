@@ -23,6 +23,7 @@ import { SessionGuard } from '../../auth/presentation/session.guard';
 import type { AuthenticatedRequest } from '../../auth/presentation/session.guard';
 import { ProgressService } from '../application/progress.service';
 import { ProgressHistoryService } from '../application/progress-history.service';
+import { TimeZoneQueryDto } from '../../../platform/presentation/time-zone.dto';
 import {
   ActivityCompletionDto,
   HistoryPageDto,
@@ -31,7 +32,6 @@ import {
   TrackAccuracyDto,
   TrackCompletionDto,
   StreakDto,
-  StreakQueryDto,
 } from './progress.dto';
 
 @ApiTags('progress')
@@ -77,7 +77,7 @@ export class ProgressController {
   @ApiUnauthorizedResponse()
   streak(
     @Req() req: AuthenticatedRequest,
-    @Query() query: StreakQueryDto,
+    @Query() query: TimeZoneQueryDto,
   ): Promise<StreakDto> {
     return this.progress.streak(req.auth.user.id, query.timeZone);
   }

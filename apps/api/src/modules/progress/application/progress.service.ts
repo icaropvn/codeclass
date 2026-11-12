@@ -1,10 +1,6 @@
-import {
-  BadRequestException,
-  Inject,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../../platform/database/prisma.service';
+import { validateTimeZone } from '../../../platform/time-zone';
 import { POINTS_PER_ACTIVITY, XP_PER_ACTIVITY, XP_PER_LEVEL } from './rewards';
 
 @Injectable()
@@ -77,16 +73,7 @@ export class ProgressService {
   }
 
   async streak(userId: string, timeZone: string) {
-    try {
-      new Intl.DateTimeFormat('en-US', { timeZone });
-    } catch {
-      throw new BadRequestException('Fuso horário inválido.');
-    }
-    const zones = await this.prisma.$queryRaw<Array<{ valid: boolean }>>`
-      SELECT EXISTS (SELECT 1 FROM pg_timezone_names WHERE name = ${timeZone}) AS valid
-    `;
-    if (!zones[0]?.valid)
-      throw new BadRequestException('Fuso horário inválido.');
+    await validateTimeZone(this.prisma, timeZone);
     const rows = await this.prisma.$queryRaw<Array<{ days: number }>>`
       WITH local_days AS (
         SELECT DISTINCT ("createdAt" AT TIME ZONE 'UTC' AT TIME ZONE ${timeZone})::date AS day

@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsOptional, IsString, MaxLength } from 'class-validator';
 import { SubmissionStatus } from '../../../generated/prisma/enums';
 
 export class ProgressSummaryDto {
@@ -24,14 +24,6 @@ export class TrackCompletionDto {
   @ApiProperty({ type: 'integer' }) completed!: number;
   @ApiProperty({ type: Number, nullable: true }) completionPercent!:
     number | null;
-}
-
-export class StreakQueryDto {
-  @ApiProperty({ maxLength: 64 })
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(64)
-  timeZone!: string;
 }
 
 export class StreakDto {

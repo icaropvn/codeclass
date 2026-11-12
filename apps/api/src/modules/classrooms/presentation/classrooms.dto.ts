@@ -134,6 +134,34 @@ export class ClassroomActivityResultsDto {
   insufficientSample!: boolean;
 }
 
+export class ClassroomWeeklyCompletionDto {
+  @ApiProperty({
+    type: String,
+    format: 'date',
+    description: 'Segunda-feira no fuso solicitado.',
+  })
+  weekStart!: string;
+  @ApiProperty({ type: 'integer' }) completionCount!: number;
+}
+
+export class ClassroomWeeklyProgressDto {
+  @ApiProperty({
+    type: 'integer',
+    description: 'Alunos atualmente vinculados.',
+  })
+  studentCount!: number;
+  @ApiProperty({
+    type: 'integer',
+    description: 'Conclusões anteriores à atribuição.',
+  })
+  baselineCount!: number;
+  @ApiProperty({
+    type: [ClassroomWeeklyCompletionDto],
+    description: 'Semanas com conclusões posteriores à atribuição.',
+  })
+  weeks!: ClassroomWeeklyCompletionDto[];
+}
+
 export class ClassroomStudentTrackAccuracyDto {
   @ApiProperty({ type: String, format: 'uuid', nullable: true }) trackId!:
     string | null;

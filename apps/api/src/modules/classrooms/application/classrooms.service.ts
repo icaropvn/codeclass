@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../platform/database/prisma.service';
+import { validateTimeZone } from '../../../platform/time-zone';
 import { PlansService } from '../../plans/application/plans.service';
 import { newToken, tokenHash } from '../../auth/application/credentials';
 import { MailService } from '../../auth/infrastructure/mail.service';
@@ -583,6 +584,68 @@ export class ClassroomsService {
             insufficientSample: studentCount < 5 || attemptCount < 10,
           };
         });
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+  }
+
+  async weeklyProgress(
+    mentorId: string,
+    classroomId: string,
+    timeZone: string,
+  ) {
+    if (!(await this.plans.status(mentorId)).active)
+      throw new ForbiddenException('Plano Acadêmico ativo necessário.');
+    return this.prisma.$transaction(
+      async (tx) => {
+        const classroom = await tx.classroom.findFirst({
+          where: { id: classroomId, mentorId },
+          select: { archivedAt: true, _count: { select: { members: true } } },
+        });
+        if (!classroom) throw new NotFoundException('Turma não encontrada.');
+        await validateTimeZone(tx, timeZone);
+        const completions = classroom.archivedAt
+          ? Prisma.sql`
+              SELECT ca."createdAt" AS "assignedAt", ac."completedAt"
+              FROM "ClassroomArchivedCompletion" ac
+              JOIN "ClassroomAssignment" ca ON ca.id = ac."assignmentId"
+              JOIN "ClassroomMember" m ON m."classroomId" = ca."classroomId" AND m."userId" = ac."userId"
+              WHERE ca."classroomId" = ${classroomId}::uuid
+            `
+          : Prisma.sql`
+              SELECT ca."createdAt" AS "assignedAt", c."completedAt"
+              FROM "ClassroomAssignment" ca
+              JOIN "ClassroomMember" m ON m."classroomId" = ca."classroomId"
+              JOIN "ActivityCompletion" c ON c."activityId" = ca."activityId" AND c."userId" = m."userId"
+              WHERE ca."classroomId" = ${classroomId}::uuid
+            `;
+        const rows = await tx.$queryRaw<
+          Array<{ weekStart: string | null; completionCount: number }>
+        >`
+          SELECT "weekStart", count(*)::int AS "completionCount"
+          FROM (
+            SELECT CASE WHEN "completedAt" < "assignedAt" THEN NULL
+              ELSE to_char(date_trunc('week', "completedAt" AT TIME ZONE 'UTC' AT TIME ZONE ${timeZone}), 'YYYY-MM-DD')
+              END AS "weekStart"
+            FROM (${completions}) completions
+          ) grouped
+          GROUP BY "weekStart" ORDER BY "weekStart" ASC NULLS FIRST
+        `;
+        return {
+          studentCount: classroom._count.members,
+          baselineCount:
+            rows.find((row) => row.weekStart === null)?.completionCount ?? 0,
+          weeks: rows.flatMap((row) =>
+            row.weekStart === null
+              ? []
+              : [
+                  {
+                    weekStart: row.weekStart,
+                    completionCount: row.completionCount,
+                  },
+                ],
+          ),
+        };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );

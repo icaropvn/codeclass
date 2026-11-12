@@ -1820,6 +1820,162 @@ test('mentor consulta contagens de resultados por atividade com recorte da turma
   }
 });
 
+test('evolução semanal respeita fuso, linha de base, vínculo e arquivamento', async () => {
+  const trackId = randomUUID();
+  const activities = Array.from({ length: 3 }, () => randomUUID());
+  await setPlan(cookies[0], true);
+  await setPlan(cookies[2], true);
+  const classroom = await prisma.classroom.create({
+    data: { mentorId: users[0], name: 'Evolução semanal' },
+  });
+  try {
+    await prisma.learningTrack.create({
+      data: {
+        id: trackId,
+        slug: trackId,
+        title: 'Trilha semanal',
+        description: 'Teste',
+        position: 283832,
+        published: true,
+      },
+    });
+    await prisma.activity.createMany({
+      data: activities.map((id, index) => ({
+        id,
+        trackId,
+        slug: id,
+        title: `Atividade ${index}`,
+        content: 'Teste',
+        kind: 'THEORY' as const,
+        position: index + 1,
+        published: true,
+      })),
+    });
+    await prisma.classroomMember.createMany({
+      data: [
+        {
+          classroomId: classroom.id,
+          userId: users[1],
+          joinedAt: new Date('2026-01-16T12:00:00Z'),
+        },
+        {
+          classroomId: classroom.id,
+          userId: users[2],
+          joinedAt: new Date('2026-01-08T12:00:00Z'),
+        },
+      ],
+    });
+    await prisma.classroomAssignment.createMany({
+      data: [
+        {
+          classroomId: classroom.id,
+          activityId: activities[0],
+          createdAt: new Date('2026-01-10T12:00:00Z'),
+        },
+        {
+          classroomId: classroom.id,
+          activityId: activities[1],
+          createdAt: new Date('2026-01-12T12:00:00Z'),
+        },
+      ],
+    });
+    const results = (cookie: string, timeZone?: string) =>
+      fetch(
+        `${base}/api/classrooms/${classroom.id}/weekly-progress${timeZone ? `?timeZone=${encodeURIComponent(timeZone)}` : ''}`,
+        { headers: { cookie } },
+      );
+    assert.equal((await results('', 'UTC')).status, 401);
+    assert.equal((await results(cookies[2], 'UTC')).status, 404);
+    assert.equal((await results(cookies[0])).status, 400);
+    assert.equal((await results(cookies[0], 'Invalido')).status, 400);
+    const empty = await results(cookies[0], 'UTC');
+    assert.equal(empty.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await empty.json(), {
+      studentCount: 2,
+      baselineCount: 0,
+      weeks: [],
+    });
+    const completion = (userId: string, activityId: string, date: string) => ({
+      userId,
+      activityId,
+      completedAt: new Date(date),
+      activityTitle: 'Atividade',
+      trackTitle: 'Trilha',
+      xp: 10,
+      points: 10,
+    });
+    await prisma.activityCompletion.createMany({
+      data: [
+        completion(users[2], activities[0], '2026-01-09T12:00:00Z'),
+        completion(users[1], activities[0], '2026-01-12T01:00:00Z'),
+        completion(users[1], activities[1], '2026-01-20T12:00:00Z'),
+        completion(users[1], activities[2], '2026-01-21T12:00:00Z'),
+      ],
+    });
+    const local = {
+      studentCount: 2,
+      baselineCount: 1,
+      weeks: [
+        { weekStart: '2026-01-05', completionCount: 1 },
+        { weekStart: '2026-01-19', completionCount: 1 },
+      ],
+    };
+    assert.deepEqual(
+      await (await results(cookies[0], 'America/Sao_Paulo')).json(),
+      local,
+    );
+    assert.deepEqual(await (await results(cookies[0], 'UTC')).json(), {
+      ...local,
+      weeks: [
+        { weekStart: '2026-01-12', completionCount: 1 },
+        { weekStart: '2026-01-19', completionCount: 1 },
+      ],
+    });
+    await setPlan(cookies[0], false);
+    assert.equal((await results(cookies[0], 'UTC')).status, 403);
+    await setPlan(cookies[0], true);
+    await app.get(ClassroomsService).setArchived(users[0], classroom.id, true);
+    await prisma.activityCompletion.create({
+      data: completion(users[2], activities[1], '2026-01-13T12:00:00Z'),
+    });
+    assert.deepEqual(
+      await (await results(cookies[0], 'America/Sao_Paulo')).json(),
+      local,
+    );
+    await app.get(ClassroomsService).setArchived(users[0], classroom.id, false);
+    assert.deepEqual(
+      await (await results(cookies[0], 'America/Sao_Paulo')).json(),
+      {
+        ...local,
+        weeks: [
+          { weekStart: '2026-01-05', completionCount: 1 },
+          { weekStart: '2026-01-12', completionCount: 1 },
+          { weekStart: '2026-01-19', completionCount: 1 },
+        ],
+      },
+    );
+    await app
+      .get(ClassroomsService)
+      .removeMember(users[0], classroom.id, users[1]);
+    assert.deepEqual(
+      await (await results(cookies[0], 'America/Sao_Paulo')).json(),
+      {
+        studentCount: 1,
+        baselineCount: 1,
+        weeks: [{ weekStart: '2026-01-12', completionCount: 1 }],
+      },
+    );
+  } finally {
+    await setPlan(cookies[0], true);
+    await prisma.classroom.deleteMany({ where: { id: classroom.id } });
+    await prisma.activityCompletion.deleteMany({
+      where: { activityId: { in: activities } },
+    });
+    await prisma.activity.deleteMany({ where: { trackId } });
+    await prisma.learningTrack.deleteMany({ where: { id: trackId } });
+  }
+});
+
 test('taxa de erro sinaliza os limites de alunos e tentativas elegíveis', async () => {
   const trackId = randomUUID();
   const activityId = randomUUID();
