@@ -69,6 +69,7 @@ export class LearningService {
         activity.id,
         activity.content,
         gradingRevision,
+        activity.starterCode,
       ),
     };
   }

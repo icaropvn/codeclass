@@ -17,6 +17,15 @@ export function activityContentVersion(
   id: string,
   content: string,
   gradingRevision: number | null,
+  starterCode: string | null,
+): string {
+  return digest([id, content, gradingRevision, starterCode]);
+}
+
+export function previousActivityContentVersion(
+  id: string,
+  content: string,
+  gradingRevision: number | null,
 ): string {
   return digest([id, content, gradingRevision]);
 }

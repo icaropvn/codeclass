@@ -487,6 +487,99 @@ test('somente o aluno dono pode acessar suas tentativas e cada aluno tem suas pr
   assert.equal(stored._count.testCases, 0);
 });
 
+test('preserva o código inicial e recusa nova tentativa com versão desatualizada', async () => {
+  const requestKey = randomUUID();
+  const sourceCode = 'solução do aluno';
+  const activityUrl = `${base}/api/tracks/${trackId}/activities/${activityId}`;
+  try {
+    await prisma.activity.update({
+      where: { id: activityId },
+      data: { starterCode: 'código inicial A' },
+    });
+    const first = (await (await fetch(activityUrl)).json()) as {
+      contentVersion: string;
+      starterCode: string;
+    };
+    assert.equal(first.starterCode, 'código inicial A');
+    const body = {
+      requestKey,
+      sourceCode,
+      contentVersion: first.contentVersion,
+    };
+    const response = await post(cookies[3], body);
+    assert.equal(response.status, 201);
+    const saved = (await response.json()) as { id: string };
+    assert.equal(
+      (await prisma.submission.findUniqueOrThrow({ where: { id: saved.id } }))
+        .starterCodeSnapshot,
+      'código inicial A',
+    );
+    assert.ok(
+      !(await (await get(cookies[3], `/${saved.id}`)).text()).includes(
+        'starterCodeSnapshot',
+      ),
+    );
+
+    await prisma.activity.update({
+      where: { id: activityId },
+      data: { starterCode: 'código inicial B' },
+    });
+    const current = (await (await fetch(activityUrl)).json()) as {
+      contentVersion: string;
+    };
+    assert.notEqual(current.contentVersion, first.contentVersion);
+    assert.equal(
+      (await post(cookies[3], { ...body, requestKey: randomUUID() })).status,
+      409,
+    );
+    assert.equal(
+      ((await (await post(cookies[3], body)).json()) as { id: string }).id,
+      saved.id,
+    );
+
+    const previousVersion = createHash('sha256')
+      .update(JSON.stringify([activityId, 'Fixture', 1]), 'utf8')
+      .digest('hex');
+    assert.equal(
+      (await post(cookies[3], { ...body, contentVersion: previousVersion }))
+        .status,
+      201,
+    );
+    assert.equal(
+      (
+        await post(cookies[3], {
+          ...body,
+          requestKey: randomUUID(),
+          contentVersion: previousVersion,
+        })
+      ).status,
+      409,
+    );
+    const next = await post(cookies[3], {
+      ...body,
+      requestKey: randomUUID(),
+      contentVersion: current.contentVersion,
+    });
+    assert.equal(next.status, 201);
+    const nextId = ((await next.json()) as { id: string }).id;
+    assert.equal(
+      (await prisma.submission.findUniqueOrThrow({ where: { id: nextId } }))
+        .starterCodeSnapshot,
+      'código inicial B',
+    );
+    assert.equal(
+      (await prisma.submission.findUniqueOrThrow({ where: { id: saved.id } }))
+        .starterCodeSnapshot,
+      'código inicial A',
+    );
+  } finally {
+    await prisma.activity.update({
+      where: { id: activityId },
+      data: { starterCode: null },
+    });
+  }
+});
+
 test('permite repetição idempotente de tentativa anterior sem enunciado preservado', async () => {
   const requestKey = randomUUID();
   const sourceCode = 'tentativa antiga';

@@ -208,6 +208,7 @@ model Submission {
   sourceCode String
   activityTitle String @db.VarChar(200)
   activityContentSnapshot String?
+  starterCodeSnapshot String?
   trackTitle String @db.VarChar(100)
   status     SubmissionStatus @default(RECORDED)
   gradingRevision Int?

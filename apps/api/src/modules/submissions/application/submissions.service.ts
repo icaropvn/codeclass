@@ -10,6 +10,7 @@ import { PrismaService } from '../../../platform/database/prisma.service';
 import {
   activityContentVersion,
   legacyActivityContentVersion,
+  previousActivityContentVersion,
 } from '../../../platform/activity-content-version';
 
 const responseFields = {
@@ -41,6 +42,7 @@ export class SubmissionsService {
         id: true,
         title: true,
         content: true,
+        starterCode: true,
         gradingRevision: true,
         track: { select: { title: true } },
       },
@@ -62,6 +64,7 @@ export class SubmissionsService {
         ...responseFields,
         activityId: true,
         activityContentSnapshot: true,
+        starterCodeSnapshot: true,
         gradingRevision: true,
       },
     });
@@ -71,6 +74,12 @@ export class SubmissionsService {
       existing.sourceCode !== sourceCode ||
       (existing.activityContentSnapshot !== null &&
         activityContentVersion(
+          activityId,
+          existing.activityContentSnapshot,
+          existing.gradingRevision,
+          existing.starterCodeSnapshot,
+        ) !== contentVersion &&
+        previousActivityContentVersion(
           activityId,
           existing.activityContentSnapshot,
           existing.gradingRevision,
@@ -118,6 +127,7 @@ export class SubmissionsService {
               activity.id,
               activity.content,
               activity.gradingRevision,
+              activity.starterCode,
             ) !== contentVersion
           )
             throw new ConflictException('A atividade foi alterada.');
@@ -141,6 +151,7 @@ export class SubmissionsService {
               sourceCode,
               activityTitle: activity.title,
               activityContentSnapshot: activity.content,
+              starterCodeSnapshot: activity.starterCode,
               trackTitle: activity.track.title,
               gradingRevision: activity.gradingRevision,
               testCases: { create: cases },
