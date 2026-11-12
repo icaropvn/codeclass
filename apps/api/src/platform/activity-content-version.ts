@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 
 function digest(fields: unknown[]): string {
   return createHash('sha256')
@@ -14,6 +14,32 @@ export function legacyActivityContentVersion(
 }
 
 export function activityContentVersion(
+  secret: string,
+  id: string,
+  content: string,
+  gradingRevision: number | null,
+  starterCode: string | null,
+  cases: Array<{ position: number; stdin: string; expectedOutput: string }>,
+): string {
+  return createHmac('sha256', secret)
+    .update(
+      JSON.stringify([
+        id,
+        content,
+        gradingRevision,
+        starterCode,
+        cases.map(({ position, stdin, expectedOutput }) => [
+          position,
+          stdin,
+          expectedOutput,
+        ]),
+      ]),
+      'utf8',
+    )
+    .digest('hex');
+}
+
+export function previousStarterActivityContentVersion(
   id: string,
   content: string,
   gradingRevision: number | null,

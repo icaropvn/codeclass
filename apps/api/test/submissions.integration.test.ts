@@ -317,11 +317,19 @@ test('preserva os casos originais privadamente e recusa revisão incompleta', as
   assert.ok(!response.includes('resultado privado'));
   assert.ok(!response.includes('gradingRevision'));
   assert.ok(!response.includes('activityContentSnapshot'));
+  assert.ok(!response.includes('contentVersionSnapshot'));
   const activity = await (
     await fetch(`${base}/api/tracks/${trackId}/activities/${activityId}`)
   ).text();
+  const { versionSecret } = await prisma.activity.findUniqueOrThrow({
+    where: { id: activityId },
+    select: { versionSecret: true },
+  });
+  assert.ok(!activity.includes('entrada privada'));
   assert.ok(!activity.includes('resultado privado'));
   assert.ok(!activity.includes('gradingRevision'));
+  assert.ok(!activity.includes('versionSecret'));
+  assert.ok(!activity.includes(versionSecret));
 
   await prisma.activity.update({
     where: { id: activityId },
@@ -387,6 +395,28 @@ test('preserva os casos originais privadamente e recusa revisão incompleta', as
     },
     data: { expectedOutput: 'alterado depois\n' },
   });
+  const changedCases = (await (
+    await fetch(`${base}/api/tracks/${trackId}/activities/${activityId}`)
+  ).json()) as { contentVersion: string };
+  assert.notEqual(changedCases.contentVersion, fixtureContentVersion);
+  assert.equal(
+    (
+      await post(cookies[4], {
+        requestKey: randomUUID(),
+        sourceCode: 'versão antiga',
+      })
+    ).status,
+    409,
+  );
+  assert.equal(
+    (
+      await post(cookies[0], {
+        requestKey: key,
+        sourceCode: 'int main(void) { return 0; }',
+      })
+    ).status,
+    201,
+  );
   assert.equal(
     (
       await prisma.submissionTestCase.findFirstOrThrow({
@@ -409,7 +439,6 @@ test('preserva os casos originais privadamente e recusa revisão incompleta', as
     requestKey: key,
     sourceCode: 'int main(void) { return 0; }',
   };
-  assert.equal((await post(cookies[0], original)).status, 201);
   const legacyVersion = createHash('sha256')
     .update(JSON.stringify([activityId, 'Fixture']), 'utf8')
     .digest('hex');
@@ -540,6 +569,17 @@ test('preserva o código inicial e recusa nova tentativa com versão desatualiza
     const previousVersion = createHash('sha256')
       .update(JSON.stringify([activityId, 'Fixture', 1]), 'utf8')
       .digest('hex');
+    const previousWithStarter = createHash('sha256')
+      .update(
+        JSON.stringify([activityId, 'Fixture', 1, 'código inicial A']),
+        'utf8',
+      )
+      .digest('hex');
+    assert.equal(
+      (await post(cookies[3], { ...body, contentVersion: previousWithStarter }))
+        .status,
+      201,
+    );
     assert.equal(
       (await post(cookies[3], { ...body, contentVersion: previousVersion }))
         .status,

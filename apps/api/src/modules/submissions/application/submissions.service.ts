@@ -11,6 +11,7 @@ import {
   activityContentVersion,
   legacyActivityContentVersion,
   previousActivityContentVersion,
+  previousStarterActivityContentVersion,
 } from '../../../platform/activity-content-version';
 
 const responseFields = {
@@ -44,6 +45,7 @@ export class SubmissionsService {
         content: true,
         starterCode: true,
         gradingRevision: true,
+        versionSecret: true,
         track: { select: { title: true } },
       },
     });
@@ -65,6 +67,7 @@ export class SubmissionsService {
         activityId: true,
         activityContentSnapshot: true,
         starterCodeSnapshot: true,
+        contentVersionSnapshot: true,
         gradingRevision: true,
       },
     });
@@ -73,7 +76,8 @@ export class SubmissionsService {
       existing.activityId !== activityId ||
       existing.sourceCode !== sourceCode ||
       (existing.activityContentSnapshot !== null &&
-        activityContentVersion(
+        existing.contentVersionSnapshot !== contentVersion &&
+        previousStarterActivityContentVersion(
           activityId,
           existing.activityContentSnapshot,
           existing.gradingRevision,
@@ -122,15 +126,6 @@ export class SubmissionsService {
       return await this.prisma.$transaction(
         async (tx) => {
           const activity = await this.requireActivity(trackId, activityId, tx);
-          if (
-            activityContentVersion(
-              activity.id,
-              activity.content,
-              activity.gradingRevision,
-              activity.starterCode,
-            ) !== contentVersion
-          )
-            throw new ConflictException('A atividade foi alterada.');
           const cases =
             activity.gradingRevision === null
               ? []
@@ -139,6 +134,17 @@ export class SubmissionsService {
                   orderBy: { position: 'asc' },
                   select: { position: true, stdin: true, expectedOutput: true },
                 });
+          if (
+            activityContentVersion(
+              activity.versionSecret,
+              activity.id,
+              activity.content,
+              activity.gradingRevision,
+              activity.starterCode,
+              cases,
+            ) !== contentVersion
+          )
+            throw new ConflictException('A atividade foi alterada.');
           if (activity.gradingRevision !== null && cases.length === 0)
             throw new ServiceUnavailableException(
               'Casos de avaliação indisponíveis.',
@@ -152,6 +158,7 @@ export class SubmissionsService {
               activityTitle: activity.title,
               activityContentSnapshot: activity.content,
               starterCodeSnapshot: activity.starterCode,
+              contentVersionSnapshot: contentVersion,
               trackTitle: activity.track.title,
               gradingRevision: activity.gradingRevision,
               testCases: { create: cases },

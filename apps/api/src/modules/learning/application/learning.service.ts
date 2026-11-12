@@ -48,30 +48,46 @@ export class LearningService {
   }
 
   async getActivity(trackId: string, id: string) {
-    const activity = await this.prisma.activity.findFirst({
-      where: { id, trackId, published: true, track: { published: true } },
-      select: {
-        id: true,
-        trackId: true,
-        title: true,
-        kind: true,
-        position: true,
-        content: true,
-        starterCode: true,
-        gradingRevision: true,
+    return this.prisma.$transaction(
+      async (tx) => {
+        const activity = await tx.activity.findFirst({
+          where: { id, trackId, published: true, track: { published: true } },
+          select: {
+            id: true,
+            trackId: true,
+            title: true,
+            kind: true,
+            position: true,
+            content: true,
+            starterCode: true,
+            gradingRevision: true,
+            versionSecret: true,
+          },
+        });
+        if (!activity) throw new NotFoundException('Atividade nao encontrada.');
+        const cases =
+          activity.gradingRevision === null
+            ? []
+            : await tx.activityTestCase.findMany({
+                where: { activityId: id, revision: activity.gradingRevision },
+                orderBy: { position: 'asc' },
+                select: { position: true, stdin: true, expectedOutput: true },
+              });
+        const { gradingRevision, versionSecret, ...detail } = activity;
+        return {
+          ...detail,
+          contentVersion: activityContentVersion(
+            versionSecret,
+            activity.id,
+            activity.content,
+            gradingRevision,
+            activity.starterCode,
+            cases,
+          ),
+        };
       },
-    });
-    if (!activity) throw new NotFoundException('Atividade nao encontrada.');
-    const { gradingRevision, ...detail } = activity;
-    return {
-      ...detail,
-      contentVersion: activityContentVersion(
-        activity.id,
-        activity.content,
-        gradingRevision,
-        activity.starterCode,
-      ),
-    };
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
   }
 
   private async requireCodingActivity(trackId: string, activityId: string) {
