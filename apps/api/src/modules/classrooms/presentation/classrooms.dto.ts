@@ -149,6 +149,16 @@ export class ClassroomAssignedXpDto {
   assignedActivityXp!: number | null;
 }
 
+export class ClassroomStudentAssignedXpDto {
+  @ApiProperty({
+    type: 'integer',
+    nullable: true,
+    description:
+      'XP do aluno nas atividades atribuídas, inclusive conclusões anteriores; nulo sem retrato arquivado confiável.',
+  })
+  assignedActivityXp!: number | null;
+}
+
 export class ClassroomWeeklyCompletionDto {
   @ApiProperty({
     type: String,

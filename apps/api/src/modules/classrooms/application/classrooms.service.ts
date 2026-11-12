@@ -590,12 +590,37 @@ export class ClassroomsService {
   }
 
   async assignedActivityXp(mentorId: string, classroomId: string) {
+    return this.assignedActivityXpFor(mentorId, classroomId);
+  }
+
+  async studentAssignedActivityXp(
+    mentorId: string,
+    classroomId: string,
+    studentId: string,
+  ) {
+    const { assignedActivityXp } = await this.assignedActivityXpFor(
+      mentorId,
+      classroomId,
+      studentId,
+    );
+    return { assignedActivityXp };
+  }
+
+  private async assignedActivityXpFor(
+    mentorId: string,
+    classroomId: string,
+    studentId?: string,
+  ) {
     if (!(await this.plans.status(mentorId)).active)
       throw new ForbiddenException('Plano Acadêmico ativo necessário.');
     return this.prisma.$transaction(
       async (tx) => {
         const classroom = await tx.classroom.findFirst({
-          where: { id: classroomId, mentorId },
+          where: {
+            id: classroomId,
+            mentorId,
+            ...(studentId ? { members: { some: { userId: studentId } } } : {}),
+          },
           select: {
             archivedAt: true,
             archivedXpCaptured: true,
@@ -606,6 +631,9 @@ export class ClassroomsService {
         const studentCount = classroom._count.members;
         if (classroom.archivedAt && !classroom.archivedXpCaptured)
           return { studentCount, assignedActivityXp: null };
+        const studentFilter = studentId
+          ? Prisma.sql`AND m."userId" = ${studentId}::uuid`
+          : Prisma.empty;
         const rows = classroom.archivedAt
           ? await tx.$queryRaw<Array<{ total: bigint; missingCount: number }>>`
               SELECT COALESCE(sum(ac.xp), 0)::bigint AS total,
@@ -614,6 +642,7 @@ export class ClassroomsService {
               JOIN "ClassroomAssignment" ca ON ca.id = ac."assignmentId"
               JOIN "ClassroomMember" m ON m."classroomId" = ca."classroomId" AND m."userId" = ac."userId"
               WHERE ca."classroomId" = ${classroomId}::uuid
+                ${studentFilter}
             `
           : await tx.$queryRaw<Array<{ total: bigint; missingCount: number }>>`
               SELECT COALESCE(sum(c.xp), 0)::bigint AS total, 0::int AS "missingCount"
@@ -621,6 +650,7 @@ export class ClassroomsService {
               JOIN "ClassroomMember" m ON m."classroomId" = ca."classroomId"
               JOIN "ActivityCompletion" c ON c."activityId" = ca."activityId" AND c."userId" = m."userId"
               WHERE ca."classroomId" = ${classroomId}::uuid
+                ${studentFilter}
             `;
         const { total, missingCount } = rows[0];
         if (missingCount) return { studentCount, assignedActivityXp: null };

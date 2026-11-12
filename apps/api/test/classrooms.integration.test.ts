@@ -1873,8 +1873,19 @@ test('XP da turma considera apenas atividades atribuídas e congela novos arquiv
       fetch(`${base}/api/classrooms/${classroom.id}/assigned-activity-xp`, {
         headers: { cookie },
       });
+    const individual = (cookie: string, studentId: string) =>
+      fetch(
+        `${base}/api/classrooms/${classroom.id}/members/${studentId}/assigned-activity-xp`,
+        { headers: { cookie } },
+      );
     assert.equal((await results('')).status, 401);
     assert.equal((await results(cookies[2])).status, 404);
+    assert.equal((await individual('', users[1])).status, 401);
+    assert.equal((await individual(cookies[2], users[1])).status, 404);
+    assert.equal((await individual(cookies[0], randomUUID())).status, 404);
+    const individualEmpty = await individual(cookies[0], users[1]);
+    assert.equal(individualEmpty.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await individualEmpty.json(), { assignedActivityXp: 0 });
     const empty = await results(cookies[0]);
     assert.equal(empty.headers.get('cache-control'), 'no-store');
     assert.deepEqual(await empty.json(), {
@@ -1892,6 +1903,9 @@ test('XP da turma considera apenas atividades atribuídas e congela novos arquiv
     });
     assert.deepEqual(await (await results(cookies[0])).json(), {
       studentCount: 2,
+      assignedActivityXp: null,
+    });
+    assert.deepEqual(await (await individual(cookies[0], users[1])).json(), {
       assignedActivityXp: null,
     });
     await app.get(ClassroomsService).setArchived(users[0], classroom.id, false);
@@ -1922,12 +1936,20 @@ test('XP da turma considera apenas atividades atribuídas e congela novos arquiv
       studentCount: 2,
       assignedActivityXp: 57,
     });
+    assert.deepEqual(await (await individual(cookies[0], users[1])).json(), {
+      assignedActivityXp: 40,
+    });
+    assert.deepEqual(await (await individual(cookies[0], users[2])).json(), {
+      assignedActivityXp: 17,
+    });
     await setPlan(cookies[0], false);
     assert.equal((await results(cookies[0])).status, 403);
+    assert.equal((await individual(cookies[0], users[1])).status, 403);
     await setPlan(cookies[0], true);
     await app
       .get(ClassroomsService)
       .removeMember(users[0], classroom.id, users[2]);
+    assert.equal((await individual(cookies[0], users[2])).status, 404);
     assert.deepEqual(await (await results(cookies[0])).json(), {
       studentCount: 1,
       assignedActivityXp: 40,
@@ -1949,12 +1971,21 @@ test('XP da turma considera apenas atividades atribuídas e congela novos arquiv
       studentCount: 2,
       assignedActivityXp: 57,
     });
+    assert.deepEqual(await (await individual(cookies[0], users[1])).json(), {
+      assignedActivityXp: 40,
+    });
+    assert.deepEqual(await (await individual(cookies[0], users[2])).json(), {
+      assignedActivityXp: 17,
+    });
     await prisma.classroom.update({
       where: { id: classroom.id },
       data: { archivedXpCaptured: false },
     });
     assert.deepEqual(await (await results(cookies[0])).json(), {
       studentCount: 2,
+      assignedActivityXp: null,
+    });
+    assert.deepEqual(await (await individual(cookies[0], users[1])).json(), {
       assignedActivityXp: null,
     });
     await prisma.classroom.update({
@@ -1974,10 +2005,19 @@ test('XP da turma considera apenas atividades atribuídas e congela novos arquiv
       studentCount: 2,
       assignedActivityXp: null,
     });
+    assert.deepEqual(await (await individual(cookies[0], users[1])).json(), {
+      assignedActivityXp: null,
+    });
+    assert.deepEqual(await (await individual(cookies[0], users[2])).json(), {
+      assignedActivityXp: 17,
+    });
     await app.get(ClassroomsService).setArchived(users[0], classroom.id, false);
     assert.deepEqual(await (await results(cookies[0])).json(), {
       studentCount: 2,
       assignedActivityXp: 1137,
+    });
+    assert.deepEqual(await (await individual(cookies[0], users[1])).json(), {
+      assignedActivityXp: 1030,
     });
   } finally {
     await setPlan(cookies[0], true);
