@@ -5,6 +5,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { PrismaService } from '../../../platform/database/prisma.service';
+import type { Prisma } from '../../../generated/prisma/client';
 
 @Injectable()
 export class PlansService {
@@ -26,9 +27,9 @@ export class PlansService {
     );
   }
 
-  async status(userId: string) {
+  async status(userId: string, db: Prisma.TransactionClient = this.prisma) {
     if (!this.available()) return { available: false, active: false };
-    const user = await this.prisma.user.findUnique({
+    const user = await db.user.findUnique({
       where: { id: userId },
       select: { academicTestActive: true },
     });

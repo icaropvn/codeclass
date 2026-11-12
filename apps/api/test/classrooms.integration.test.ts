@@ -481,6 +481,100 @@ test('atribuições respeitam acesso, prazo e conclusão anterior ou tardia', as
   }
 });
 
+for (const view of ['aluno', 'mentor'] as const) {
+  test(`consulta de atribuições do ${view} não mistura dados após remoção concorrente`, async () => {
+    const trackId = randomUUID();
+    const activityId = randomUUID();
+    const classroom = await prisma.classroom.create({
+      data: { name: 'Turma concorrente', mentorId: users[0] },
+    });
+    let resume!: () => void;
+    let observed!: () => void;
+    const paused = new Promise<void>((resolve) => (resume = resolve));
+    const checked = new Promise<void>((resolve) => (observed = resolve));
+    let pending: ReturnType<ClassroomsService['assignments']> | undefined;
+    try {
+      assert.equal((await setPlan(cookies[0], true)).status, 200);
+      await prisma.learningTrack.create({
+        data: {
+          id: trackId,
+          slug: trackId,
+          title: 'Trilha concorrente',
+          description: 'Teste',
+          position: view === 'aluno' ? 281926 : 281927,
+          published: true,
+        },
+      });
+      await prisma.activity.create({
+        data: {
+          id: activityId,
+          trackId,
+          slug: activityId,
+          title: 'Atividade concorrente',
+          content: 'Teste',
+          kind: 'THEORY',
+          position: 1,
+          published: true,
+        },
+      });
+      await prisma.classroomMember.create({
+        data: { classroomId: classroom.id, userId: users[1] },
+      });
+      await prisma.classroomAssignment.create({
+        data: { classroomId: classroom.id, activityId },
+      });
+      const intercepted = prisma.$extends({
+        query: {
+          classroom: {
+            async findFirst({ args, query }) {
+              const result = await query(args);
+              observed();
+              await paused;
+              return result;
+            },
+          },
+        },
+      });
+      const reader = new ClassroomsService(
+        intercepted as unknown as PrismaService,
+        app.get(PlansService),
+        app.get(MailService),
+      );
+      const read = (service: ClassroomsService) =>
+        view === 'aluno'
+          ? service.assignments(users[1], classroom.id)
+          : service.performance(users[0], classroom.id, users[1]);
+      pending = read(reader);
+      await checked;
+      await app
+        .get(ClassroomsService)
+        .removeMember(users[0], classroom.id, users[1]);
+      await prisma.activityCompletion.create({
+        data: {
+          userId: users[1],
+          activityId,
+          activityTitle: 'Atividade concorrente',
+          trackTitle: 'Trilha concorrente',
+          xp: 10,
+          points: 10,
+        },
+      });
+      resume();
+      const rows = await pending;
+      assert.equal(rows.length, 1);
+      assert.equal(rows[0].completedAt, null);
+      await assert.rejects(read(app.get(ClassroomsService)), { status: 404 });
+    } finally {
+      resume();
+      await pending?.catch(() => undefined);
+      await prisma.classroom.deleteMany({ where: { id: classroom.id } });
+      await prisma.activityCompletion.deleteMany({ where: { activityId } });
+      await prisma.activity.deleteMany({ where: { id: activityId } });
+      await prisma.learningTrack.deleteMany({ where: { id: trackId } });
+    }
+  });
+}
+
 test('consulta de tentativas mantém retrato consistente durante o arquivamento', async () => {
   const trackId = randomUUID();
   const activityId = randomUUID();

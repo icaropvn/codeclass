@@ -242,40 +242,50 @@ export class ClassroomsService {
   }
 
   async assignments(userId: string, classroomId: string) {
-    const classroom = await this.prisma.classroom.findFirst({
-      where: {
-        id: classroomId,
-        OR: [{ mentorId: userId }, { members: { some: { userId } } }],
+    return this.prisma.$transaction(
+      async (tx) => {
+        const classroom = await tx.classroom.findFirst({
+          where: {
+            id: classroomId,
+            OR: [{ mentorId: userId }, { members: { some: { userId } } }],
+          },
+          select: {
+            mentorId: true,
+            members: { where: { userId }, select: { id: true } },
+          },
+        });
+        if (!classroom) throw new NotFoundException('Turma não encontrada.');
+        if (
+          classroom.mentorId === userId &&
+          classroom.members.length === 0 &&
+          !(await this.plans.status(userId, tx)).active
+        )
+          throw new ForbiddenException('Plano Acadêmico ativo necessário.');
+        return this.assignmentRows(tx, userId, classroomId);
       },
-      select: {
-        mentorId: true,
-        members: { where: { userId }, select: { id: true } },
-      },
-    });
-    if (!classroom) throw new NotFoundException('Turma não encontrada.');
-    if (
-      classroom.mentorId === userId &&
-      classroom.members.length === 0 &&
-      !(await this.plans.status(userId)).active
-    )
-      throw new ForbiddenException('Plano Acadêmico ativo necessário.');
-    return this.assignmentRows(userId, classroomId);
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
   }
 
   async performance(mentorId: string, classroomId: string, studentId: string) {
     if (!(await this.plans.status(mentorId)).active)
       throw new ForbiddenException('Plano Acadêmico ativo necessário.');
-    const classroom = await this.prisma.classroom.findFirst({
-      where: {
-        id: classroomId,
-        mentorId,
-        members: { some: { userId: studentId } },
+    return this.prisma.$transaction(
+      async (tx) => {
+        const classroom = await tx.classroom.findFirst({
+          where: {
+            id: classroomId,
+            mentorId,
+            members: { some: { userId: studentId } },
+          },
+          select: { id: true },
+        });
+        if (!classroom)
+          throw new NotFoundException('Aluno ou turma não encontrado.');
+        return this.assignmentRows(tx, studentId, classroomId);
       },
-      select: { id: true },
-    });
-    if (!classroom)
-      throw new NotFoundException('Aluno ou turma não encontrado.');
-    return this.assignmentRows(studentId, classroomId);
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
   }
 
   async studentTrackAccuracy(
@@ -683,8 +693,12 @@ export class ClassroomsService {
     );
   }
 
-  private async assignmentRows(userId: string, classroomId: string) {
-    const assignments = await this.prisma.classroomAssignment.findMany({
+  private async assignmentRows(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    classroomId: string,
+  ) {
+    const assignments = await tx.classroomAssignment.findMany({
       where: { classroomId },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       select: {
