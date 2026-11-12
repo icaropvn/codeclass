@@ -18,6 +18,7 @@ import {
   ApiCreatedResponse,
   ApiForbiddenResponse,
   ApiOkResponse,
+  ApiOperation,
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
@@ -34,6 +35,7 @@ import {
   ClassroomAssignmentDto,
   ClassroomCollectiveDto,
   ClassroomAccuracyDto,
+  ClassroomActivityResultsDto,
   ClassroomStudentTrackAccuracyDto,
   ClassroomAttemptPageDto,
   AttemptQueryDto,
@@ -259,6 +261,24 @@ export class ClassroomsController {
     classroomId: string,
   ): Promise<ClassroomAccuracyDto> {
     return this.classrooms.accuracy(req.auth.user.id, classroomId);
+  }
+
+  @Get(':classroomId/activity-results')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({
+    summary: 'Contagens de resultados por atividade atribuída',
+    description:
+      'Somente para o mentor autorizado. Conta resultados elegíveis posteriores à entrada e atribuição; turmas arquivadas usam os resultados congelados. Não calcula taxa nem classificação de dificuldade.',
+  })
+  @ApiOkResponse({ type: [ClassroomActivityResultsDto] })
+  @ApiUnauthorizedResponse()
+  @ApiForbiddenResponse()
+  activityResults(
+    @Req() req: AuthenticatedRequest,
+    @Param('classroomId', new ParseUUIDPipe({ version: '4' }))
+    classroomId: string,
+  ): Promise<ClassroomActivityResultsDto[]> {
+    return this.classrooms.activityResults(req.auth.user.id, classroomId);
   }
 
   @Get(':classroomId/members/:studentId/assignments/:assignmentId/attempts')

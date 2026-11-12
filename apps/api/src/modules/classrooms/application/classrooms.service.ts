@@ -479,6 +479,96 @@ export class ClassroomsService {
     );
   }
 
+  async activityResults(mentorId: string, classroomId: string) {
+    if (!(await this.plans.status(mentorId)).active)
+      throw new ForbiddenException('Plano Acadêmico ativo necessário.');
+    return this.prisma.$transaction(
+      async (tx) => {
+        const classroom = await tx.classroom.findFirst({
+          where: { id: classroomId, mentorId },
+          select: {
+            archivedAt: true,
+            assignments: {
+              orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+              select: {
+                id: true,
+                archivedActivityTitle: true,
+                archivedTrackTitle: true,
+                activity: {
+                  select: { title: true, track: { select: { title: true } } },
+                },
+              },
+            },
+          },
+        });
+        if (!classroom) throw new NotFoundException('Turma não encontrada.');
+
+        const attempts = classroom.archivedAt
+          ? Prisma.sql`
+              SELECT aa."assignmentId", aa."userId", aa.status
+              FROM "ClassroomArchivedAttempt" aa
+              JOIN "ClassroomAssignment" ca ON ca.id = aa."assignmentId"
+              JOIN "ClassroomMember" m ON m."classroomId" = ca."classroomId" AND m."userId" = aa."userId"
+              WHERE ca."classroomId" = ${classroomId}::uuid
+            `
+          : Prisma.sql`
+              SELECT ca.id AS "assignmentId", m."userId", s.status
+              FROM "ClassroomAssignment" ca
+              JOIN "ClassroomMember" m ON m."classroomId" = ca."classroomId"
+              JOIN "Submission" s ON s."activityId" = ca."activityId" AND s."userId" = m."userId"
+              WHERE ca."classroomId" = ${classroomId}::uuid
+                AND s."createdAt" > GREATEST(ca."createdAt", m."joinedAt")
+            `;
+        type Row = {
+          assignmentId: string;
+          studentCount: number;
+          attemptCount: number;
+          acceptedCount: number;
+          wrongAnswerCount: number;
+          compilationErrorCount: number;
+          runtimeErrorCount: number;
+          timeLimitCount: number;
+        };
+        const rows = await tx.$queryRaw<Row[]>`
+          SELECT "assignmentId", count(DISTINCT "userId")::int AS "studentCount",
+            count(*)::int AS "attemptCount",
+            count(*) FILTER (WHERE status = 'ACCEPTED')::int AS "acceptedCount",
+            count(*) FILTER (WHERE status = 'WRONG_ANSWER')::int AS "wrongAnswerCount",
+            count(*) FILTER (WHERE status = 'COMPILATION_ERROR')::int AS "compilationErrorCount",
+            count(*) FILTER (WHERE status = 'RUNTIME_ERROR')::int AS "runtimeErrorCount",
+            count(*) FILTER (WHERE status = 'TIME_LIMIT')::int AS "timeLimitCount"
+          FROM (${attempts}) results
+          WHERE status IN ('ACCEPTED', 'WRONG_ANSWER', 'COMPILATION_ERROR', 'RUNTIME_ERROR', 'TIME_LIMIT')
+          GROUP BY "assignmentId"
+        `;
+        const byAssignment = new Map(
+          rows.map((row) => [row.assignmentId, row]),
+        );
+        return classroom.assignments.map((assignment) => {
+          const row = byAssignment.get(assignment.id);
+          return {
+            assignmentId: assignment.id,
+            activityTitle: classroom.archivedAt
+              ? (assignment.archivedActivityTitle ?? assignment.activity.title)
+              : assignment.activity.title,
+            trackTitle: classroom.archivedAt
+              ? (assignment.archivedTrackTitle ??
+                assignment.activity.track.title)
+              : assignment.activity.track.title,
+            studentCount: row?.studentCount ?? 0,
+            attemptCount: row?.attemptCount ?? 0,
+            acceptedCount: row?.acceptedCount ?? 0,
+            wrongAnswerCount: row?.wrongAnswerCount ?? 0,
+            compilationErrorCount: row?.compilationErrorCount ?? 0,
+            runtimeErrorCount: row?.runtimeErrorCount ?? 0,
+            timeLimitCount: row?.timeLimitCount ?? 0,
+          };
+        });
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+  }
+
   async attempts(
     mentorId: string,
     classroomId: string,

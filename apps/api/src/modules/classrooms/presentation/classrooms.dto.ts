@@ -109,6 +109,19 @@ export class ClassroomAccuracyDto {
     number | null;
 }
 
+export class ClassroomActivityResultsDto {
+  @ApiProperty({ format: 'uuid' }) assignmentId!: string;
+  @ApiProperty() activityTitle!: string;
+  @ApiProperty() trackTitle!: string;
+  @ApiProperty({ type: 'integer' }) studentCount!: number;
+  @ApiProperty({ type: 'integer' }) attemptCount!: number;
+  @ApiProperty({ type: 'integer' }) acceptedCount!: number;
+  @ApiProperty({ type: 'integer' }) wrongAnswerCount!: number;
+  @ApiProperty({ type: 'integer' }) compilationErrorCount!: number;
+  @ApiProperty({ type: 'integer' }) runtimeErrorCount!: number;
+  @ApiProperty({ type: 'integer' }) timeLimitCount!: number;
+}
+
 export class ClassroomStudentTrackAccuracyDto {
   @ApiProperty({ type: String, format: 'uuid', nullable: true }) trackId!:
     string | null;
