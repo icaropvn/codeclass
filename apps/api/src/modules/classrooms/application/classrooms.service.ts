@@ -578,101 +578,109 @@ export class ClassroomsService {
   ) {
     if (!(await this.plans.status(mentorId)).active)
       throw new ForbiddenException('Plano Acadêmico ativo necessário.');
-    const assignment = await this.prisma.classroomAssignment.findFirst({
-      where: {
-        id: assignmentId,
-        classroomId,
-        classroom: { mentorId, members: { some: { userId: studentId } } },
-      },
-      select: {
-        activityId: true,
-        createdAt: true,
-        classroom: {
+    return this.prisma.$transaction(
+      async (tx) => {
+        const assignment = await tx.classroomAssignment.findFirst({
+          where: {
+            id: assignmentId,
+            classroomId,
+            classroom: { mentorId, members: { some: { userId: studentId } } },
+          },
           select: {
-            archivedAt: true,
-            members: {
-              where: { userId: studentId },
-              select: { joinedAt: true },
+            activityId: true,
+            createdAt: true,
+            classroom: {
+              select: {
+                archivedAt: true,
+                members: {
+                  where: { userId: studentId },
+                  select: { joinedAt: true },
+                },
+              },
             },
           },
-        },
-      },
-    });
-    if (!assignment)
-      throw new NotFoundException('Atribuição ou aluno não encontrado.');
-    const membership = assignment.classroom.members[0];
-    if (!membership)
-      throw new NotFoundException('Atribuição ou aluno não encontrado.');
-    if (assignment.classroom.archivedAt) {
-      const base = { assignmentId, userId: studentId };
-      let after: Prisma.ClassroomArchivedAttemptWhereInput = {};
-      if (cursor) {
-        const boundary = await this.prisma.classroomArchivedAttempt.findFirst({
-          where: { ...base, submissionId: cursor },
-          select: { submissionId: true, createdAt: true },
         });
-        if (!boundary)
-          throw new BadRequestException('Cursor de tentativas inválido.');
-        after = {
-          OR: [
-            { createdAt: { lt: boundary.createdAt } },
-            {
-              createdAt: boundary.createdAt,
-              submissionId: { lt: boundary.submissionId },
-            },
-          ],
+        if (!assignment)
+          throw new NotFoundException('Atribuição ou aluno não encontrado.');
+        const membership = assignment.classroom.members[0];
+        if (!membership)
+          throw new NotFoundException('Atribuição ou aluno não encontrado.');
+        if (assignment.classroom.archivedAt) {
+          const base = { assignmentId, userId: studentId };
+          let after: Prisma.ClassroomArchivedAttemptWhereInput = {};
+          if (cursor) {
+            const boundary = await tx.classroomArchivedAttempt.findFirst({
+              where: { ...base, submissionId: cursor },
+              select: { submissionId: true, createdAt: true },
+            });
+            if (!boundary)
+              throw new BadRequestException('Cursor de tentativas inválido.');
+            after = {
+              OR: [
+                { createdAt: { lt: boundary.createdAt } },
+                {
+                  createdAt: boundary.createdAt,
+                  submissionId: { lt: boundary.submissionId },
+                },
+              ],
+            };
+          }
+          const rows = await tx.classroomArchivedAttempt.findMany({
+            where: { ...base, ...after },
+            orderBy: [{ createdAt: 'desc' }, { submissionId: 'desc' }],
+            take: 21,
+            select: { submissionId: true, status: true, createdAt: true },
+          });
+          const items = rows.slice(0, 20).map((item) => ({
+            id: item.submissionId,
+            status: item.status,
+            createdAt: item.createdAt,
+          }));
+          return {
+            items,
+            nextCursor: rows.length > 20 ? items[items.length - 1].id : null,
+          };
+        }
+        const since = new Date(
+          Math.max(
+            assignment.createdAt.getTime(),
+            membership.joinedAt.getTime(),
+          ),
+        );
+        const base = {
+          userId: studentId,
+          activityId: assignment.activityId,
+          createdAt: { gt: since },
         };
-      }
-      const rows = await this.prisma.classroomArchivedAttempt.findMany({
-        where: { ...base, ...after },
-        orderBy: [{ createdAt: 'desc' }, { submissionId: 'desc' }],
-        take: 21,
-        select: { submissionId: true, status: true, createdAt: true },
-      });
-      const items = rows.slice(0, 20).map((item) => ({
-        id: item.submissionId,
-        status: item.status,
-        createdAt: item.createdAt,
-      }));
-      return {
-        items,
-        nextCursor: rows.length > 20 ? items[items.length - 1].id : null,
-      };
-    }
-    const since = new Date(
-      Math.max(assignment.createdAt.getTime(), membership.joinedAt.getTime()),
+        let after: Prisma.SubmissionWhereInput = {};
+        if (cursor) {
+          const boundary = await tx.submission.findFirst({
+            where: { ...base, id: cursor },
+            select: { id: true, createdAt: true },
+          });
+          if (!boundary)
+            throw new BadRequestException('Cursor de tentativas inválido.');
+          after = {
+            OR: [
+              { createdAt: { lt: boundary.createdAt } },
+              { createdAt: boundary.createdAt, id: { lt: boundary.id } },
+            ],
+          };
+        }
+        const rows = await tx.submission.findMany({
+          where: { ...base, ...after },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          take: 21,
+          select: { id: true, status: true, createdAt: true },
+        });
+        const items = rows.slice(0, 20);
+        return {
+          items,
+          nextCursor: rows.length > 20 ? items[items.length - 1].id : null,
+        };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
-    const base = {
-      userId: studentId,
-      activityId: assignment.activityId,
-      createdAt: { gt: since },
-    };
-    let after: Prisma.SubmissionWhereInput = {};
-    if (cursor) {
-      const boundary = await this.prisma.submission.findFirst({
-        where: { ...base, id: cursor },
-        select: { id: true, createdAt: true },
-      });
-      if (!boundary)
-        throw new BadRequestException('Cursor de tentativas inválido.');
-      after = {
-        OR: [
-          { createdAt: { lt: boundary.createdAt } },
-          { createdAt: boundary.createdAt, id: { lt: boundary.id } },
-        ],
-      };
-    }
-    const rows = await this.prisma.submission.findMany({
-      where: { ...base, ...after },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      take: 21,
-      select: { id: true, status: true, createdAt: true },
-    });
-    const items = rows.slice(0, 20);
-    return {
-      items,
-      nextCursor: rows.length > 20 ? items[items.length - 1].id : null,
-    };
   }
 
   private async assignmentRows(userId: string, classroomId: string) {
