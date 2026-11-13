@@ -1,0 +1,101 @@
+# CodeClass
+
+Plataforma web para aprendizagem de programação em C. O projeto reúne trilhas,
+atividades, progresso e turmas em um monorepositório com React, NestJS e PostgreSQL.
+A interface atual é voltada à validação das funcionalidades.
+
+## Pré-requisitos
+
+- Node.js 22.23.0 e npm 10.9.8. A versão do Node também está em `.nvmrc`.
+- Docker com Docker Compose, instalado e em execução.
+- Uma cópia deste repositório e acesso à internet para instalar as dependências e
+  baixar as imagens dos serviços na primeira execução.
+
+## Iniciar para testes manuais
+
+Na pasta do projeto, execute:
+
+```sh
+npm ci
+npm run setup
+npm run dev
+```
+
+O `setup` cria `.env` a partir de `.env.example` se ele ainda não existir, inicia
+PostgreSQL e Mailpit, gera os tipos necessários, aplica as migrations e prepara o
+catálogo inicial. Ele não substitui o `.env` existente. Mantenha o último comando
+em execução enquanto usa a aplicação.
+
+- Aplicação: <http://127.0.0.1:5173>
+- Documentação da API: <http://127.0.0.1:3000/api/docs>
+- Caixa de e-mails de teste: <http://127.0.0.1:8025>
+
+Para experimentar, crie uma conta na aplicação, abra o e-mail de confirmação no
+Mailpit e siga o link. Depois entre, carregue uma trilha e abra uma atividade. Para
+experimentar turmas, ative o plano de teste na própria aplicação; ele não faz
+cobranças. Convites e mensagens de recuperação também chegam ao Mailpit.
+
+### Correção de exercícios em C
+
+O setup acima permite navegar no catálogo, salvar rascunhos e usar os demais
+fluxos disponíveis, mas **não instala nem inicia um executor Judge0**. Sem um
+executor configurado e o processador de correções em execução, os envios de código
+não recebem resultado. Os testes de navegador descritos abaixo usam um executor
+simulado e não exigem Judge0.
+
+Para testar correção real é necessário preparar separadamente uma instância local
+autenticada do Judge0 com os limites exigidos pelo cliente. Configure `JUDGE0_URL`
+e `JUDGE0_AUTH_TOKEN` no ambiente local ou no `.env` e inicie, em outro terminal:
+
+```sh
+npm run worker:local
+```
+
+O processador é exclusivo de validação local. Uma instância funcional não comprova
+isolamento suficiente para executar código de outras pessoas; a avaliação de
+segurança do executor ainda está pendente.
+
+## Testes automatizados
+
+Depois do setup, inicie o banco separado de teste:
+
+```sh
+npm run db:test:up
+```
+
+Execute as verificações e os testes de integração:
+
+```sh
+npm run check
+npm run test:integration
+```
+
+Para os testes de navegador, instale o Chromium do Playwright uma vez e execute:
+
+```sh
+npx playwright install chromium
+npm run test:e2e
+```
+
+Os testes de integração e navegador usam `TEST_DATABASE_URL`, configurada no
+`.env`, e exigem um banco distinto com nome terminado em `_test`. O banco de teste
+do Docker é temporário; os dados nele são descartados quando o contêiner para.
+Os testes de navegador iniciam seus próprios servidores nas portas 3100 e 5174.
+
+## Encerrar
+
+Pressione `Ctrl+C` no terminal de `npm run dev` e, se estiver em uso, no terminal
+do processador. Para parar os serviços locais sem remover o volume do banco de
+desenvolvimento:
+
+```sh
+docker compose -f infra/compose.yaml --profile test stop
+```
+
+## Organização
+
+- `apps/web`: aplicação React e cliente da API.
+- `apps/api`: API NestJS, modelo Prisma, migrations e processador de correções.
+- `infra`: configuração dos serviços locais.
+- `tests/e2e`: testes de navegador com Playwright.
+- `scripts`: preparação e execução das verificações locais.
