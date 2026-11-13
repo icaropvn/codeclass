@@ -43,7 +43,7 @@ export class ActivityDetailDto extends ActivitySummaryDto {
   content!: string;
   @ApiProperty({
     pattern: '^[a-f0-9]{64}$',
-    description: 'Versão do enunciado, código inicial e correção.',
+    description: 'Versão do título, enunciado, código inicial e correção.',
   })
   contentVersion!: string;
   @ApiProperty({ type: String, nullable: true })

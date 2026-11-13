@@ -147,7 +147,7 @@ export default function DraftEditor({
             : data.contentVersion == null
               ? 'Não foi possível identificar a versão da atividade usada neste rascunho. Confira o enunciado antes de continuar.'
               : data.contentVersion !== activity.contentVersion
-                ? 'A atividade mudou desde que este rascunho foi salvo. Confira o enunciado antes de continuar.'
+                ? 'A atividade pode ter mudado desde que este rascunho foi salvo. Confira o enunciado antes de continuar.'
                 : '',
         );
         setLoaded(true);

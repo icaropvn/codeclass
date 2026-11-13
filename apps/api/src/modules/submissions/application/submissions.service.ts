@@ -138,6 +138,7 @@ export class SubmissionsService {
             activityContentVersion(
               activity.versionSecret,
               activity.id,
+              activity.title,
               activity.content,
               activity.gradingRevision,
               activity.starterCode,

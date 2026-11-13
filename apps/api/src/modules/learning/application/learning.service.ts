@@ -79,6 +79,7 @@ export class LearningService {
           contentVersion: activityContentVersion(
             versionSecret,
             activity.id,
+            activity.title,
             activity.content,
             gradingRevision,
             activity.starterCode,

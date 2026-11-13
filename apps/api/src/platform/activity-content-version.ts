@@ -16,6 +16,7 @@ export function legacyActivityContentVersion(
 export function activityContentVersion(
   secret: string,
   id: string,
+  title: string,
   content: string,
   gradingRevision: number | null,
   starterCode: string | null,
@@ -25,6 +26,7 @@ export function activityContentVersion(
     .update(
       JSON.stringify([
         id,
+        title,
         content,
         gradingRevision,
         starterCode,

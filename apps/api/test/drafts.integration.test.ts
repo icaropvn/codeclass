@@ -292,7 +292,7 @@ test('preserva a versão aberta com o rascunho, inclusive após mudança da ativ
   assert.equal(saved.status, 200);
   await prisma.activity.update({
     where: { id: activityId },
-    data: { content: 'Enunciado alterado' },
+    data: { title: 'Título alterado' },
   });
   const current = (await (await fetch(url)).json()) as {
     contentVersion: string;

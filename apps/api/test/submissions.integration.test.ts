@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { createApp } from '../src/create-app';
 import { PrismaService } from '../src/platform/database/prisma.service';
@@ -9,6 +9,7 @@ let prisma: PrismaService;
 let base: string;
 const origin = 'http://127.0.0.1:5173';
 const users = [
+  randomUUID(),
   randomUUID(),
   randomUUID(),
   randomUUID(),
@@ -486,6 +487,103 @@ test('preserva os casos originais privadamente e recusa revisão incompleta', as
     where: { id: activityId },
     data: { gradingRevision: 1 },
   });
+});
+
+test('mudança apenas de título altera a versão e preserva repetição de tentativa antiga', async () => {
+  const priorKey = randomUUID();
+  const activity = await prisma.activity.findUniqueOrThrow({
+    where: { id: activityId },
+    select: {
+      title: true,
+      content: true,
+      starterCode: true,
+      gradingRevision: true,
+      versionSecret: true,
+    },
+  });
+  const cases = await prisma.activityTestCase.findMany({
+    where: { activityId, revision: activity.gradingRevision! },
+    orderBy: { position: 'asc' },
+  });
+  const oldVersion = createHmac('sha256', activity.versionSecret)
+    .update(
+      JSON.stringify([
+        activityId,
+        activity.content,
+        activity.gradingRevision,
+        activity.starterCode,
+        cases.map((item) => [item.position, item.stdin, item.expectedOutput]),
+      ]),
+      'utf8',
+    )
+    .digest('hex');
+  const prior = await prisma.submission.create({
+    data: {
+      userId: users[5],
+      activityId,
+      requestKey: priorKey,
+      sourceCode: 'tentativa anterior',
+      activityTitle: activity.title,
+      trackTitle: 'Trilha',
+      activityContentSnapshot: activity.content,
+      starterCodeSnapshot: activity.starterCode,
+      contentVersionSnapshot: oldVersion,
+      gradingRevision: activity.gradingRevision,
+    },
+  });
+  const activityUrl = `${base}/api/tracks/${trackId}/activities/${activityId}`;
+  const original = (await (await fetch(activityUrl)).json()) as {
+    contentVersion: string;
+  };
+  try {
+    await prisma.activity.update({
+      where: { id: activityId },
+      data: { title: 'Título atualizado' },
+    });
+    const updated = (await (await fetch(activityUrl)).json()) as {
+      contentVersion: string;
+    };
+    assert.notEqual(updated.contentVersion, original.contentVersion);
+    assert.equal(
+      (
+        await post(cookies[5], {
+          requestKey: randomUUID(),
+          sourceCode: 'desatualizado',
+          contentVersion: original.contentVersion,
+        })
+      ).status,
+      409,
+    );
+    const repeated = await post(cookies[5], {
+      requestKey: priorKey,
+      sourceCode: 'tentativa anterior',
+      contentVersion: oldVersion,
+    });
+    assert.equal(repeated.status, 201);
+    assert.equal(((await repeated.json()) as { id: string }).id, prior.id);
+    const current = await post(cookies[5], {
+      requestKey: randomUUID(),
+      sourceCode: 'versão atual',
+      contentVersion: updated.contentVersion,
+    });
+    assert.equal(current.status, 201);
+    const id = ((await current.json()) as { id: string }).id;
+    assert.equal(
+      (await prisma.submission.findUniqueOrThrow({ where: { id } }))
+        .activityTitle,
+      'Título atualizado',
+    );
+    assert.equal(
+      (await prisma.submission.findUniqueOrThrow({ where: { id: prior.id } }))
+        .activityTitle,
+      activity.title,
+    );
+  } finally {
+    await prisma.activity.update({
+      where: { id: activityId },
+      data: { title: activity.title },
+    });
+  }
 });
 
 test('somente o aluno dono pode acessar suas tentativas e cada aluno tem suas próprias chaves', async () => {
