@@ -43,6 +43,7 @@ export default function DraftEditor({
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [conflict, setConflict] = useState(false);
+  const [draftVersionWarning, setDraftVersionWarning] = useState('');
   const [submission, setSubmission] = useState<Submission | null>(null);
   const [submissionError, setSubmissionError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -140,6 +141,15 @@ export default function DraftEditor({
         setCode(initial);
         setSavedCode(initial);
         setVersion(data.version);
+        setDraftVersionWarning(
+          data.sourceCode === null
+            ? ''
+            : data.contentVersion == null
+              ? 'Não foi possível identificar a versão da atividade usada neste rascunho. Confira o enunciado antes de continuar.'
+              : data.contentVersion !== activity.contentVersion
+                ? 'A atividade mudou desde que este rascunho foi salvo. Confira o enunciado antes de continuar.'
+                : '',
+        );
         setLoaded(true);
         setError('');
         setConflict(false);
@@ -162,6 +172,7 @@ export default function DraftEditor({
     activity.id,
     activity.trackId,
     activity.starterCode,
+    activity.contentVersion,
     attempt,
     onBusyChange,
     onDirtyChange,
@@ -179,7 +190,11 @@ export default function DraftEditor({
           params: {
             path: { trackId: activity.trackId, activityId: activity.id },
           },
-          body: { sourceCode: code, expectedVersion: version },
+          body: {
+            sourceCode: code,
+            expectedVersion: version,
+            contentVersion: activity.contentVersion,
+          },
         },
       );
       if (response.status === 409) {
@@ -208,6 +223,7 @@ export default function DraftEditor({
   }, [
     activity.id,
     activity.trackId,
+    activity.contentVersion,
     code,
     version,
     onBusyChange,
@@ -299,6 +315,7 @@ export default function DraftEditor({
   return (
     <section aria-label="Rascunho de código">
       <h3>Seu código em C</h3>
+      {draftVersionWarning && <p role="status">{draftVersionWarning}</p>}
       <Editor
         height="300px"
         language="c"

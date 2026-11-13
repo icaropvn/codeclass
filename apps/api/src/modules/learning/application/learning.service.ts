@@ -108,9 +108,9 @@ export class LearningService {
     await this.requireCodingActivity(trackId, activityId);
     const draft = await this.prisma.activityDraft.findUnique({
       where: { userId_activityId: { userId, activityId } },
-      select: { sourceCode: true, version: true },
+      select: { sourceCode: true, version: true, contentVersion: true },
     });
-    return draft ?? { sourceCode: null, version: null };
+    return draft ?? { sourceCode: null, version: null, contentVersion: null };
   }
 
   async saveDraft(
@@ -119,13 +119,14 @@ export class LearningService {
     activityId: string,
     sourceCode: string,
     expectedVersion: number | null,
+    contentVersion: string | null,
   ) {
     await this.requireCodingActivity(trackId, activityId);
     if (expectedVersion === null) {
       try {
         return await this.prisma.activityDraft.create({
-          data: { userId, activityId, sourceCode },
-          select: { sourceCode: true, version: true },
+          data: { userId, activityId, sourceCode, contentVersion },
+          select: { sourceCode: true, version: true, contentVersion: true },
         });
       } catch (error) {
         if (
@@ -138,8 +139,8 @@ export class LearningService {
     }
     const drafts = await this.prisma.activityDraft.updateManyAndReturn({
       where: { userId, activityId, version: expectedVersion },
-      data: { sourceCode, version: { increment: 1 } },
-      select: { sourceCode: true, version: true },
+      data: { sourceCode, contentVersion, version: { increment: 1 } },
+      select: { sourceCode: true, version: true, contentVersion: true },
     });
     if (drafts.length !== 1)
       throw new ConflictException('Rascunho alterado em outra sessão.');

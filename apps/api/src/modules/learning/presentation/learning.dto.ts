@@ -1,5 +1,13 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsInt, IsString, MaxLength, Min, ValidateIf } from 'class-validator';
+import {
+  IsInt,
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength,
+  Min,
+  ValidateIf,
+} from 'class-validator';
 
 export class ActivitySummaryDto {
   @ApiProperty({ format: 'uuid' })
@@ -48,6 +56,15 @@ export class DraftDto {
 
   @ApiProperty({ type: 'integer', nullable: true, minimum: 1 })
   version!: number | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    pattern: '^[a-f0-9]{64}$',
+    description:
+      'Versão da atividade informada ao salvar; nula quando desconhecida.',
+  })
+  contentVersion!: string | null;
 }
 
 export class SaveDraftDto {
@@ -61,4 +78,15 @@ export class SaveDraftDto {
   @IsInt()
   @Min(1)
   expectedVersion!: number | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    required: false,
+    pattern: '^[a-f0-9]{64}$',
+    description: 'Versão da atividade aberta durante a edição.',
+  })
+  @IsOptional()
+  @Matches(/^[a-f0-9]{64}$/)
+  contentVersion?: string | null;
 }

@@ -83,6 +83,11 @@ test('avisa sobre enunciado alterado e preserva o código ao reabrir a atividade
     await expect(editor).toContainText('CODIGO_PRESERVADO', {
       timeout: 20_000,
     });
+    await expect(
+      page.getByText('A atividade mudou desde que este rascunho foi salvo.', {
+        exact: false,
+      }),
+    ).toBeVisible();
     await client.query(
       'INSERT INTO "ActivityTestCase" (id, "activityId", revision, position, stdin, "expectedOutput") VALUES ($1, $2, 2, 1, $3, $4)',
       [randomUUID(), activityId, '', 'NOVO\n'],
@@ -112,6 +117,19 @@ test('avisa sobre enunciado alterado e preserva o código ao reabrir a atividade
       [activityId],
     );
     expect(stored.rows[0].activityContentSnapshot).toBe('Enunciado atualizado');
+    await client.query(
+      'UPDATE "ActivityDraft" SET "contentVersion" = NULL WHERE "activityId" = $1',
+      [activityId],
+    );
+    await page.getByRole('button', { name: 'Atividade de versão' }).click();
+    await expect(editor).toContainText('CODIGO_PRESERVADO', {
+      timeout: 20_000,
+    });
+    await expect(
+      page.getByText('Não foi possível identificar a versão da atividade', {
+        exact: false,
+      }),
+    ).toBeVisible();
   } finally {
     await client.query('DELETE FROM "User" WHERE email = $1', [email]);
     await client.query('DELETE FROM "Activity" WHERE id = $1', [activityId]);
