@@ -491,12 +491,49 @@ export class ClassroomsService {
   }
 
   async activityResults(mentorId: string, classroomId: string) {
+    return this.activityResultsFor(mentorId, classroomId);
+  }
+
+  async studentActivityResults(
+    mentorId: string,
+    classroomId: string,
+    studentId: string,
+  ) {
+    const rows = await this.activityResultsFor(
+      mentorId,
+      classroomId,
+      studentId,
+    );
+    return rows.map((row) => ({
+      assignmentId: row.assignmentId,
+      activityTitle: row.activityTitle,
+      trackTitle: row.trackTitle,
+      attemptCount: row.attemptCount,
+      acceptedCount: row.acceptedCount,
+      wrongAnswerCount: row.wrongAnswerCount,
+      compilationErrorCount: row.compilationErrorCount,
+      runtimeErrorCount: row.runtimeErrorCount,
+      timeLimitCount: row.timeLimitCount,
+      errorRatePercent: row.errorRatePercent,
+      insufficientSample: row.insufficientSample,
+    }));
+  }
+
+  private async activityResultsFor(
+    mentorId: string,
+    classroomId: string,
+    studentId?: string,
+  ) {
     if (!(await this.plans.status(mentorId)).active)
       throw new ForbiddenException('Plano Acadêmico ativo necessário.');
     return this.prisma.$transaction(
       async (tx) => {
         const classroom = await tx.classroom.findFirst({
-          where: { id: classroomId, mentorId },
+          where: {
+            id: classroomId,
+            mentorId,
+            ...(studentId ? { members: { some: { userId: studentId } } } : {}),
+          },
           select: {
             archivedAt: true,
             assignments: {
@@ -514,6 +551,9 @@ export class ClassroomsService {
         });
         if (!classroom) throw new NotFoundException('Turma não encontrada.');
 
+        const studentFilter = studentId
+          ? Prisma.sql`AND m."userId" = ${studentId}::uuid`
+          : Prisma.empty;
         const attempts = classroom.archivedAt
           ? Prisma.sql`
               SELECT aa."assignmentId", aa."userId", aa.status
@@ -521,6 +561,7 @@ export class ClassroomsService {
               JOIN "ClassroomAssignment" ca ON ca.id = aa."assignmentId"
               JOIN "ClassroomMember" m ON m."classroomId" = ca."classroomId" AND m."userId" = aa."userId"
               WHERE ca."classroomId" = ${classroomId}::uuid
+                ${studentFilter}
             `
           : Prisma.sql`
               SELECT ca.id AS "assignmentId", m."userId", s.status
@@ -529,6 +570,7 @@ export class ClassroomsService {
               JOIN "Submission" s ON s."activityId" = ca."activityId" AND s."userId" = m."userId"
               WHERE ca."classroomId" = ${classroomId}::uuid
                 AND s."createdAt" > GREATEST(ca."createdAt", m."joinedAt")
+                ${studentFilter}
             `;
         type Row = {
           assignmentId: string;
@@ -581,7 +623,8 @@ export class ClassroomsService {
                   ((attemptCount - acceptedCount) / attemptCount) * 1000,
                 ) / 10
               : null,
-            insufficientSample: studentCount < 5 || attemptCount < 10,
+            insufficientSample:
+              attemptCount < 10 || (!studentId && studentCount < 5),
           };
         });
       },

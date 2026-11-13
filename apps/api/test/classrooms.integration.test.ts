@@ -1646,8 +1646,34 @@ test('mentor consulta contagens de resultados por atividade com recorte da turma
       fetch(`${base}/api/classrooms/${classroom.id}/activity-results`, {
         headers: { cookie },
       });
+    const individual = (cookie: string, studentId: string) =>
+      fetch(
+        `${base}/api/classrooms/${classroom.id}/members/${studentId}/activity-results`,
+        {
+          headers: { cookie },
+        },
+      );
     assert.equal((await results('')).status, 401);
     assert.equal((await results(cookies[2])).status, 404);
+    assert.equal((await individual('', users[1])).status, 401);
+    assert.equal((await individual(cookies[2], users[1])).status, 404);
+    assert.equal((await individual(cookies[0], randomUUID())).status, 404);
+    const individualEmpty = await individual(cookies[0], users[1]);
+    assert.equal(individualEmpty.headers.get('cache-control'), 'no-store');
+    const individualEmptyRows = (await individualEmpty.json()) as Array<{
+      attemptCount: number;
+      errorRatePercent: number | null;
+      insufficientSample: boolean;
+    }>;
+    assert.equal(individualEmptyRows.length, 2);
+    assert.ok(
+      individualEmptyRows.every(
+        (row) =>
+          row.attemptCount === 0 &&
+          row.errorRatePercent === null &&
+          row.insufficientSample,
+      ),
+    );
     const empty = await results(cookies[0]);
     assert.equal(empty.headers.get('cache-control'), 'no-store');
     const emptyRows = (await empty.json()) as Array<{
@@ -1740,8 +1766,49 @@ test('mentor consulta contagens de resultados por atividade com recorte da turma
       rows.find((row) => row.assignmentId === assignments[0]),
       expected,
     );
+    const individualExpected = {
+      assignmentId: assignments[0],
+      activityTitle: 'Atividade 0',
+      trackTitle: 'Trilha original',
+      attemptCount: 5,
+      acceptedCount: 1,
+      wrongAnswerCount: 1,
+      compilationErrorCount: 1,
+      runtimeErrorCount: 1,
+      timeLimitCount: 1,
+      errorRatePercent: 80,
+      insufficientSample: true,
+    };
+    const individualResponse = await individual(cookies[0], users[1]);
+    const individualBody = await individualResponse.text();
+    assert.ok(!individualBody.includes('CÓDIGO PRIVADO'));
+    const individualRows = JSON.parse(individualBody) as Array<{
+      assignmentId: string;
+    }>;
+    assert.deepEqual(
+      individualRows.find((row) => row.assignmentId === assignments[0]),
+      individualExpected,
+    );
+    const secondStudent = (await (
+      await individual(cookies[0], users[2])
+    ).json()) as Array<{
+      assignmentId: string;
+      attemptCount: number;
+      errorRatePercent: number;
+    }>;
+    assert.equal(
+      secondStudent.find((row) => row.assignmentId === assignments[0])
+        ?.attemptCount,
+      1,
+    );
+    assert.equal(
+      secondStudent.find((row) => row.assignmentId === assignments[0])
+        ?.errorRatePercent,
+      0,
+    );
     await setPlan(cookies[0], false);
     assert.equal((await results(cookies[0])).status, 403);
+    assert.equal((await individual(cookies[0], users[1])).status, 403);
     await setPlan(cookies[0], true);
 
     const archive = (archived: boolean) =>
@@ -1770,6 +1837,13 @@ test('mentor consulta contagens de resultados por atividade com recorte da turma
       frozen.find((row) => row.assignmentId === assignments[0]),
       expected,
     );
+    const individualFrozen = (await (
+      await individual(cookies[0], users[1])
+    ).json()) as Array<{ assignmentId: string }>;
+    assert.deepEqual(
+      individualFrozen.find((row) => row.assignmentId === assignments[0]),
+      individualExpected,
+    );
     assert.equal((await archive(false)).status, 200);
     const current = (await (await results(cookies[0])).json()) as Array<{
       assignmentId: string;
@@ -1782,6 +1856,19 @@ test('mentor consulta contagens de resultados por atividade com recorte da turma
         attemptCount: 7,
         acceptedCount: 3,
         errorRatePercent: 57.1,
+      },
+    );
+    const individualCurrent = (await (
+      await individual(cookies[0], users[1])
+    ).json()) as Array<{ assignmentId: string }>;
+    assert.deepEqual(
+      individualCurrent.find((row) => row.assignmentId === assignments[0]),
+      {
+        ...individualExpected,
+        activityTitle: 'Atividade alterada',
+        attemptCount: 6,
+        acceptedCount: 2,
+        errorRatePercent: 66.7,
       },
     );
     assert.equal(
@@ -1799,6 +1886,7 @@ test('mentor consulta contagens de resultados por atividade com recorte da turma
     const afterRemoval = (await (await results(cookies[0])).json()) as Array<{
       assignmentId: string;
     }>;
+    assert.equal((await individual(cookies[0], users[2])).status, 404);
     assert.deepEqual(
       afterRemoval.find((row) => row.assignmentId === assignments[0]),
       {
@@ -2300,6 +2388,33 @@ test('taxa de erro sinaliza os limites de alunos e tentativas elegíveis', async
     assert.equal(fewStudents.studentCount, 4);
     assert.equal(fewStudents.attemptCount, 11);
     assert.equal(fewStudents.insufficientSample, true);
+    const individual = async () => {
+      const response = await fetch(
+        `${base}/api/classrooms/${classroom.id}/members/${students[0]}/activity-results`,
+        { headers: { cookie: cookies[0] } },
+      );
+      assert.equal(response.status, 200);
+      return (
+        (await response.json()) as Array<{
+          attemptCount: number;
+          errorRatePercent: number | null;
+          insufficientSample: boolean;
+        }>
+      )[0];
+    };
+    await prisma.submission.create({
+      data: submission(students[0], 'ACCEPTED'),
+    });
+    const nineAttempts = await individual();
+    assert.equal(nineAttempts.attemptCount, 9);
+    assert.equal(nineAttempts.insufficientSample, true);
+    await prisma.submission.create({
+      data: submission(students[0], 'ACCEPTED'),
+    });
+    const tenAttempts = await individual();
+    assert.equal(tenAttempts.attemptCount, 10);
+    assert.equal(tenAttempts.errorRatePercent, 20);
+    assert.equal(tenAttempts.insufficientSample, false);
     await prisma.submission.updateMany({
       where: { activityId },
       data: { status: 'ACCEPTED' },

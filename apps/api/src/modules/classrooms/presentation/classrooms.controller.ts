@@ -37,6 +37,7 @@ import {
   ClassroomCollectiveDto,
   ClassroomAccuracyDto,
   ClassroomActivityResultsDto,
+  ClassroomStudentActivityResultsDto,
   ClassroomAssignedXpDto,
   ClassroomStudentAssignedXpDto,
   ClassroomWeeklyProgressDto,
@@ -266,6 +267,29 @@ export class ClassroomsController {
     classroomId: string,
   ): Promise<ClassroomAccuracyDto> {
     return this.classrooms.accuracy(req.auth.user.id, classroomId);
+  }
+
+  @Get(':classroomId/members/:studentId/activity-results')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({
+    summary: 'Resultados individuais por atividade atribuída',
+    description:
+      'Somente para o mentor autorizado e aluno vinculado. A taxa considera tentativas elegíveis posteriores ao ingresso e à atribuição; turmas arquivadas usam resultados congelados.',
+  })
+  @ApiOkResponse({ type: [ClassroomStudentActivityResultsDto] })
+  @ApiUnauthorizedResponse()
+  @ApiForbiddenResponse()
+  studentActivityResults(
+    @Req() req: AuthenticatedRequest,
+    @Param('classroomId', new ParseUUIDPipe({ version: '4' }))
+    classroomId: string,
+    @Param('studentId', new ParseUUIDPipe({ version: '4' })) studentId: string,
+  ): Promise<ClassroomStudentActivityResultsDto[]> {
+    return this.classrooms.studentActivityResults(
+      req.auth.user.id,
+      classroomId,
+      studentId,
+    );
   }
 
   @Get(':classroomId/activity-results')

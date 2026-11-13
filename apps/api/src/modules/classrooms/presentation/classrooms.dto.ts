@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import {
   IsISO8601,
   IsBoolean,
@@ -130,6 +130,17 @@ export class ClassroomActivityResultsDto {
   @ApiProperty({
     description:
       'Amostra insuficiente quando há menos de cinco alunos ou dez tentativas elegíveis.',
+  })
+  insufficientSample!: boolean;
+}
+
+export class ClassroomStudentActivityResultsDto extends OmitType(
+  ClassroomActivityResultsDto,
+  ['studentCount', 'insufficientSample'] as const,
+) {
+  @ApiProperty({
+    description:
+      'Amostra insuficiente com menos de dez tentativas elegíveis do aluno.',
   })
   insufficientSample!: boolean;
 }
