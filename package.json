@@ -17,7 +17,7 @@
   },
   "scripts": {
     "setup": "node scripts/setup.mjs",
-    "dev": "npm run build -w @codeclass/api && concurrently --kill-others -n api,api-build,web \"npm run dev -w @codeclass/api\" \"npm run build:watch -w @codeclass/api\" \"npm run dev -w @codeclass/web\"",
+    "dev": "npm run build -w @codeclass/api && node scripts/dev.mjs",
     "generate": "npm run db:generate -w @codeclass/api && npm run contract:generate",
     "contract:generate": "npm run build -w @codeclass/api && npm run contract:export -w @codeclass/api && openapi-typescript apps/api/openapi.json -o apps/web/src/shared/api/schema.d.ts",
     "db:up": "docker compose -f infra/compose.yaml up -d --wait postgres mailpit",

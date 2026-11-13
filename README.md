@@ -24,7 +24,8 @@ npm run dev
 O `setup` cria `.env` a partir de `.env.example` se ele ainda não existir, inicia
 PostgreSQL e Mailpit, gera os tipos necessários, aplica as migrations e prepara o
 catálogo inicial. Ele não substitui o `.env` existente. Mantenha o último comando
-em execução enquanto usa a aplicação.
+em execução enquanto usa a aplicação. Após a inicialização, o endereço da aplicação
+aparece novamente em destaque no terminal, abaixo dos logs.
 
 - Aplicação: <http://127.0.0.1:5173>
 - Documentação da API: <http://127.0.0.1:3000/api/docs>
