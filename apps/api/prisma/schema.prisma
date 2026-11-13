@@ -195,6 +195,7 @@ model ActivityDraft {
   activity   Activity @relation(fields: [activityId], references: [id], onDelete: Restrict)
   sourceCode String
   version    Int      @default(1)
+  contentVersion String?
   updatedAt  DateTime @updatedAt
 
   @@unique([userId, activityId])

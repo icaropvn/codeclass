@@ -191,7 +191,11 @@ test('exige sessão, origem confiável e atividade de código publicada', async 
 test('isola o conteúdo entre usuários e impede criação simultânea', async () => {
   const empty = await get(cookies[0]);
   assert.equal(empty.headers.get('cache-control'), 'no-store');
-  assert.deepEqual(await empty.json(), { sourceCode: null, version: null });
+  assert.deepEqual(await empty.json(), {
+    sourceCode: null,
+    version: null,
+    contentVersion: null,
+  });
   const responses = await Promise.all([
     put(cookies[0], { sourceCode: 'int a = 1;', expectedVersion: null }),
     put(cookies[0], { sourceCode: 'int a = 2;', expectedVersion: null }),
@@ -205,6 +209,7 @@ test('isola o conteúdo entre usuários e impede criação simultânea', async (
   assert.deepEqual(await (await get(cookies[1])).json(), {
     sourceCode: null,
     version: null,
+    contentVersion: null,
   });
   assert.equal(
     (await put(cookies[1], { sourceCode: 'int b = 3;', expectedVersion: null }))
@@ -214,10 +219,12 @@ test('isola o conteúdo entre usuários e impede criação simultânea', async (
   assert.deepEqual(await (await get(cookies[0])).json(), {
     sourceCode: savedCode,
     version: 1,
+    contentVersion: null,
   });
   assert.deepEqual(await (await get(cookies[1])).json(), {
     sourceCode: 'int b = 3;',
     version: 1,
+    contentVersion: null,
   });
 });
 
@@ -229,6 +236,7 @@ test('rejeita gravação desatualizada e conflitos concorrentes sem perder dados
   assert.deepEqual(await first.json(), {
     sourceCode: 'int a = 4;',
     version: 2,
+    contentVersion: null,
   });
   assert.equal(
     (await put(cookies[0], { sourceCode: 'desatualizado', expectedVersion: 1 }))
@@ -250,6 +258,7 @@ test('rejeita gravação desatualizada e conflitos concorrentes sem perder dados
   assert.deepEqual(await (await get(cookies[1])).json(), {
     sourceCode: 'int b = 3;',
     version: 1,
+    contentVersion: null,
   });
 });
 
@@ -259,6 +268,7 @@ test('valida versão, tamanho e tentativa de atribuir rascunho a outra conta', a
     { sourceCode: 'x', expectedVersion: -1 },
     { sourceCode: 'x', expectedVersion: 1, userId: userIds[1] },
     { sourceCode: 'x'.repeat(65537), expectedVersion: 1 },
+    { sourceCode: 'x', expectedVersion: 1, contentVersion: 'inválida' },
   ])
     assert.equal((await put(cookies[0], body)).status, 400);
   const activity = await fetch(
@@ -266,4 +276,42 @@ test('valida versão, tamanho e tentativa de atribuir rascunho a outra conta', a
   );
   const body = (await activity.json()) as Record<string, unknown>;
   assert.ok(!('sourceCode' in body));
+});
+
+test('preserva a versão aberta com o rascunho, inclusive após mudança da atividade', async () => {
+  const url = `${base}/api/tracks/${trackId}/activities/${activityId}`;
+  const original = (await (await fetch(url)).json()) as {
+    contentVersion: string;
+  };
+  const draft = (await (await get(cookies[0])).json()) as { version: number };
+  const saved = await put(cookies[0], {
+    sourceCode: 'código preservado',
+    expectedVersion: draft.version,
+    contentVersion: original.contentVersion,
+  });
+  assert.equal(saved.status, 200);
+  await prisma.activity.update({
+    where: { id: activityId },
+    data: { content: 'Enunciado alterado' },
+  });
+  const current = (await (await fetch(url)).json()) as {
+    contentVersion: string;
+  };
+  assert.notEqual(current.contentVersion, original.contentVersion);
+  assert.deepEqual(await (await get(cookies[0])).json(), {
+    sourceCode: 'código preservado',
+    version: draft.version + 1,
+    contentVersion: original.contentVersion,
+  });
+  const stale = await put(cookies[0], {
+    sourceCode: 'não deve sobrescrever',
+    expectedVersion: draft.version,
+    contentVersion: current.contentVersion,
+  });
+  assert.equal(stale.status, 409);
+  assert.equal(
+    ((await (await get(cookies[0])).json()) as { contentVersion: string })
+      .contentVersion,
+    original.contentVersion,
+  );
 });

@@ -102,6 +102,7 @@ export class LearningController {
       activityId,
       body.sourceCode,
       body.expectedVersion,
+      body.contentVersion ?? null,
     );
   }
 }
