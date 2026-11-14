@@ -13,6 +13,12 @@ enum ActivityKind {
   CODING
 }
 
+enum ActivityVersionChange {
+  BASELINE
+  EDITORIAL
+  RELEVANT
+}
+
 enum SubmissionStatus {
   RECORDED
   QUEUED
@@ -63,6 +69,7 @@ model Activity {
   drafts      ActivityDraft[]
   submissions Submission[]
   testCases   ActivityTestCase[]
+  versions    ActivityVersion[]
   completions ActivityCompletion[]
   assignments ClassroomAssignment[]
 
@@ -78,6 +85,7 @@ model User {
   passwordHash           String
   authVersion            Int           @default(0)
   academicTestActive     Boolean       @default(false)
+  contentAdmin           Boolean       @default(false)
   emailVerifiedAt        DateTime?
   emailVerificationHash  String?       @unique
   emailVerificationExpiresAt DateTime?
@@ -241,6 +249,22 @@ model ActivityTestCase {
   expectedOutput String
 
   @@unique([activityId, revision, position])
+}
+
+model ActivityVersion {
+  id              String                @id @default(uuid()) @db.Uuid
+  activityId      String                @db.Uuid
+  activity        Activity              @relation(fields: [activityId], references: [id], onDelete: Restrict)
+  number          Int
+  change          ActivityVersionChange
+  title           String                @db.VarChar(200)
+  content         String
+  starterCode     String?
+  gradingRevision Int?
+  testCases       Json
+  createdAt       DateTime              @default(now())
+
+  @@unique([activityId, number])
 }
 
 model SubmissionTestCase {

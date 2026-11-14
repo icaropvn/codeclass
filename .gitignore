@@ -10,7 +10,7 @@ DATA_MODEL.md
 UI_CONTRACTS.md
 .local/
 .agents/
-.codex/
+.*dex/
 .claude/
 .cursor/
 .windsurf/

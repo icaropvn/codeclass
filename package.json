@@ -32,6 +32,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.tools.json && npm run typecheck --workspaces",
     "test": "npm run test -w @codeclass/api && node --import tsx --test scripts/judge0-smoke.test.mjs scripts/test-backup.test.mjs",
     "worker:local": "npm run build -w @codeclass/api && node --env-file-if-exists=.env --env-file-if-exists=.local/codeclass/judge0/client.env apps/api/dist/grading-worker.js",
+    "content:admin": "npm run build -w @codeclass/api && node --env-file-if-exists=.env apps/api/dist/content-admin.js",
     "test:judge0:integration": "node --env-file-if-exists=.env --env-file-if-exists=.local/codeclass/judge0/client.env scripts/test-judge0-integration.mjs",
     "judge0:validate": "node --import tsx --env-file-if-exists=.env --env-file-if-exists=.local/codeclass/judge0/client.env scripts/judge0-smoke.mjs",
     "test:integration": "node --env-file-if-exists=.env scripts/test-integration.mjs",

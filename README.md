@@ -56,6 +56,22 @@ O processador é exclusivo de validação local. Uma instância funcional não c
 isolamento suficiente para executar código de outras pessoas; a avaliação de
 segurança do executor ainda está pendente.
 
+## Administração de conteúdo
+
+Somente contas autorizadas podem criar e editar atividades oficiais. Um operador
+com acesso ao servidor pode conceder a autorização a uma conta já cadastrada e
+com e-mail confirmado, ou revogá-la:
+
+```sh
+npm run content:admin -- grant pessoa@example.com
+npm run content:admin -- revoke pessoa@example.com
+```
+
+O comando usa o banco configurado em `DATABASE_URL`; confirme a configuração do
+ambiente antes de executá-lo. A API administrativa preserva versões e mantém os
+casos de correção no servidor. Novas atividades começam como rascunho; a publicação
+continua sujeita à revisão pedagógica.
+
 ## Testes automatizados
 
 Depois do setup, inicie o banco separado de teste:
