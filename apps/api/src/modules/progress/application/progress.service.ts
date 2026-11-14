@@ -2,10 +2,15 @@ import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../../platform/database/prisma.service';
 import { validateTimeZone } from '../../../platform/time-zone';
 import { POINTS_PER_ACTIVITY, XP_PER_ACTIVITY, XP_PER_LEVEL } from './rewards';
+import { Prisma } from '../../../generated/prisma/client';
+import { ContentAccessService } from '../../plans/application/content-access.service';
 
 @Injectable()
 export class ProgressService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(ContentAccessService) private readonly access: ContentAccessService,
+  ) {}
 
   async summary(userId: string) {
     const aggregate = await this.prisma.activityCompletion.aggregate({
@@ -92,11 +97,14 @@ export class ProgressService {
   }
 
   private async requireActivity(
+    userId: string,
     trackId: string,
     activityId: string,
     theoryOnly = false,
+    db: Prisma.TransactionClient = this.prisma,
   ) {
-    const activity = await this.prisma.activity.findFirst({
+    await this.access.require(userId, trackId, activityId, db);
+    const activity = await db.activity.findFirst({
       where: {
         id: activityId,
         trackId,
@@ -111,29 +119,45 @@ export class ProgressService {
   }
 
   async activity(userId: string, trackId: string, activityId: string) {
-    await this.requireActivity(trackId, activityId);
-    const completion = await this.prisma.activityCompletion.findUnique({
-      where: { userId_activityId: { userId, activityId } },
-      select: { id: true },
-    });
-    return { completed: completion !== null };
+    return this.access.transaction(
+      async (tx) => {
+        await this.requireActivity(userId, trackId, activityId, false, tx);
+        const completion = await tx.activityCompletion.findUnique({
+          where: { userId_activityId: { userId, activityId } },
+          select: { id: true },
+        });
+        return { completed: completion !== null };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
   }
 
   async completeTheory(userId: string, trackId: string, activityId: string) {
-    const activity = await this.requireActivity(trackId, activityId, true);
-    await this.prisma.activityCompletion.createMany({
-      data: [
-        {
+    return this.access.transaction(
+      async (tx) => {
+        const activity = await this.requireActivity(
           userId,
+          trackId,
           activityId,
-          xp: XP_PER_ACTIVITY,
-          points: POINTS_PER_ACTIVITY,
-          activityTitle: activity.title,
-          trackTitle: activity.track.title,
-        },
-      ],
-      skipDuplicates: true,
-    });
-    return { completed: true };
+          true,
+          tx,
+        );
+        await tx.activityCompletion.createMany({
+          data: [
+            {
+              userId,
+              activityId,
+              xp: XP_PER_ACTIVITY,
+              points: POINTS_PER_ACTIVITY,
+              activityTitle: activity.title,
+              trackTitle: activity.track.title,
+            },
+          ],
+          skipDuplicates: true,
+        });
+        return { completed: true };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    );
   }
 }

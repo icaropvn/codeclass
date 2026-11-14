@@ -33,6 +33,7 @@ import {
   ActivityPublicationDto,
   ContentEditResultDto,
   ContentVersionDto,
+  ContentTrackDto,
   CreateActivityDto,
   CreatedContentActivityDto,
   EditActivityDto,
@@ -47,6 +48,19 @@ export class ContentEditorController {
   constructor(
     @Inject(ContentEditorService) private readonly editor: ContentEditorService,
   ) {}
+
+  @Get()
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Listar trilhas e atividades para administração' })
+  @ApiOkResponse({ type: [ContentTrackDto] })
+  @ApiUnauthorizedResponse()
+  @ApiForbiddenResponse()
+  list(@Req() req: AuthenticatedRequest): Promise<ContentTrackDto[]> {
+    return this.editor.list({
+      userId: req.auth.user.id,
+      sessionId: req.auth.sessionId,
+    });
+  }
 
   @Post()
   @Header('Cache-Control', 'no-store')

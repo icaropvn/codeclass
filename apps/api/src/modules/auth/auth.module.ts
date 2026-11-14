@@ -4,7 +4,10 @@ import { AuthService } from './application/auth.service';
 import { MailService } from './infrastructure/mail.service';
 import { AuthController } from './presentation/auth.controller';
 import { AuthRateGuard, OriginGuard } from './presentation/auth.guards';
-import { SessionGuard } from './presentation/session.guard';
+import {
+  OptionalSessionGuard,
+  SessionGuard,
+} from './presentation/session.guard';
 
 @Module({
   imports: [DatabaseModule],
@@ -14,8 +17,15 @@ import { SessionGuard } from './presentation/session.guard';
     AuthRateGuard,
     OriginGuard,
     SessionGuard,
+    OptionalSessionGuard,
   ],
   controllers: [AuthController],
-  exports: [AuthService, MailService, OriginGuard, SessionGuard],
+  exports: [
+    AuthService,
+    MailService,
+    OriginGuard,
+    SessionGuard,
+    OptionalSessionGuard,
+  ],
 })
 export class AuthModule {}

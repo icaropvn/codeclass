@@ -61,6 +61,7 @@ before(async () => {
       name: 'Aluno teste',
       email: `${id}@example.test`,
       passwordHash: 'fixture',
+      studentTestActive: true,
       emailVerifiedAt: new Date(),
     })),
   });
@@ -273,6 +274,7 @@ test('valida versão, tamanho e tentativa de atribuir rascunho a outra conta', a
     assert.equal((await put(cookies[0], body)).status, 400);
   const activity = await fetch(
     `${base}/api/tracks/${trackId}/activities/${activityId}`,
+    { headers: { cookie: cookies[0] } },
   );
   const body = (await activity.json()) as Record<string, unknown>;
   assert.ok(!('sourceCode' in body));
@@ -280,7 +282,9 @@ test('valida versão, tamanho e tentativa de atribuir rascunho a outra conta', a
 
 test('preserva a versão aberta com o rascunho, inclusive após mudança da atividade', async () => {
   const url = `${base}/api/tracks/${trackId}/activities/${activityId}`;
-  const original = (await (await fetch(url)).json()) as {
+  const original = (await (
+    await fetch(url, { headers: { cookie: cookies[0] } })
+  ).json()) as {
     contentVersion: string;
   };
   const draft = (await (await get(cookies[0])).json()) as { version: number };
@@ -294,7 +298,9 @@ test('preserva a versão aberta com o rascunho, inclusive após mudança da ativ
     where: { id: activityId },
     data: { title: 'Título alterado' },
   });
-  const current = (await (await fetch(url)).json()) as {
+  const current = (await (
+    await fetch(url, { headers: { cookie: cookies[0] } })
+  ).json()) as {
     contentVersion: string;
   };
   assert.notEqual(current.contentVersion, original.contentVersion);

@@ -72,6 +72,28 @@ ambiente antes de executá-lo. A API administrativa preserva versões e mantém 
 casos de correção no servidor. Novas atividades começam como rascunho; a publicação
 continua sujeita à revisão pedagógica.
 
+Para configurar ou substituir os casos privados de uma atividade de código no
+ambiente local, mantenha a API em execução e prepare um arquivo JSON privado com
+uma lista de objetos contendo apenas `stdin` e `expectedOutput`. Por exemplo, com
+dados fictícios:
+
+```json
+[{ "stdin": "2\n", "expectedOutput": "4\n" }]
+```
+
+Guarde esse arquivo fora dos diretórios versionados, por exemplo em `.local/`.
+Usando o identificador apresentado na edição da atividade, execute:
+
+```sh
+npm run content:cases -- pessoa@example.com ID_DA_ATIVIDADE .local/casos.json
+```
+
+O comando solicita a senha no terminal, autentica uma conta administradora e cria
+uma nova versão relevante com os casos informados. Ele é restrito ao ambiente local
+de desenvolvimento e não exibe os casos nem a senha. O arquivo substitui todos os
+casos ativos; mantenha nele todos os casos aprovados para a nova versão. Em caso de
+conflito, consulte a atividade novamente antes de repetir a operação.
+
 ## Testes automatizados
 
 Depois do setup, inicie o banco separado de teste:

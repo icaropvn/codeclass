@@ -44,6 +44,7 @@ before(async () => {
       name: 'Aluno teste',
       email: `${id}@example.test`,
       passwordHash: 'fixture',
+      studentTestActive: true,
       emailVerifiedAt: new Date(),
     })),
   });

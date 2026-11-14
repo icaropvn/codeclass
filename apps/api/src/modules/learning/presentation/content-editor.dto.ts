@@ -113,6 +113,22 @@ export class ContentActivityDto {
   @ApiProperty({ pattern: '^[a-f0-9]{64}$' }) contentVersion!: string;
 }
 
+export class ContentActivitySummaryDto {
+  @ApiProperty({ format: 'uuid' }) id!: string;
+  @ApiProperty() title!: string;
+  @ApiProperty({ type: 'integer' }) position!: number;
+  @ApiProperty({ enum: ['THEORY', 'CODING'] }) kind!: 'THEORY' | 'CODING';
+  @ApiProperty() published!: boolean;
+}
+
+export class ContentTrackDto {
+  @ApiProperty({ format: 'uuid' }) id!: string;
+  @ApiProperty() title!: string;
+  @ApiProperty() published!: boolean;
+  @ApiProperty({ type: [ContentActivitySummaryDto] })
+  activities!: ContentActivitySummaryDto[];
+}
+
 export class SetActivityPublicationDto {
   @ApiProperty()
   @IsBoolean()

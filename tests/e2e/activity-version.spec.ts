@@ -42,12 +42,15 @@ test('avisa sobre enunciado alterado e preserva o código ao reabrir a atividade
     await page.getByRole('button', { name: 'Cadastrar' }).click();
     await expect(page.getByRole('status')).toContainText('Conta criada');
     await client.query(
-      'UPDATE "User" SET "emailVerifiedAt" = now() WHERE email = $1',
+      'UPDATE "User" SET "emailVerifiedAt" = now(), "studentTestActive" = true WHERE email = $1',
       [email],
     );
     await page.getByLabel('E-mail').fill(email);
     await page.getByLabel('Senha', { exact: true }).fill(password);
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Conta' })).toContainText(
+      'Aluno de teste',
+    );
     await page.getByRole('button', { name: 'Carregar trilhas' }).click();
     await page.getByRole('button', { name: 'Trilha de versão' }).click();
     await page.getByRole('button', { name: 'Atividade de versão' }).click();

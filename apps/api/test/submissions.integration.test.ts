@@ -73,6 +73,7 @@ before(async () => {
       name: 'Aluno teste',
       email: `${id}@example.test`,
       passwordHash: 'fixture',
+      studentTestActive: true,
       emailVerifiedAt: new Date(),
     })),
   });
@@ -181,6 +182,7 @@ before(async () => {
   });
   const activityResponse = await fetch(
     `${base}/api/tracks/${trackId}/activities/${activityId}`,
+    { headers: { cookie: cookies[0] } },
   );
   assert.equal(activityResponse.status, 200);
   fixtureContentVersion = (
@@ -188,6 +190,7 @@ before(async () => {
   ).contentVersion;
   const otherResponse = await fetch(
     `${base}/api/tracks/${trackId}/activities/${otherId}`,
+    { headers: { cookie: cookies[0] } },
   );
   assert.equal(otherResponse.status, 200);
   otherContentVersion = (
@@ -320,7 +323,9 @@ test('preserva os casos originais privadamente e recusa revisão incompleta', as
   assert.ok(!response.includes('activityContentSnapshot'));
   assert.ok(!response.includes('contentVersionSnapshot'));
   const activity = await (
-    await fetch(`${base}/api/tracks/${trackId}/activities/${activityId}`)
+    await fetch(`${base}/api/tracks/${trackId}/activities/${activityId}`, {
+      headers: { cookie: cookies[0] },
+    })
   ).text();
   const { versionSecret } = await prisma.activity.findUniqueOrThrow({
     where: { id: activityId },
@@ -338,6 +343,7 @@ test('preserva os casos originais privadamente e recusa revisão incompleta', as
   });
   const changed = await fetch(
     `${base}/api/tracks/${trackId}/activities/${activityId}`,
+    { headers: { cookie: cookies[0] } },
   );
   const changedVersion = ((await changed.json()) as { contentVersion: string })
     .contentVersion;
@@ -397,7 +403,9 @@ test('preserva os casos originais privadamente e recusa revisão incompleta', as
     data: { expectedOutput: 'alterado depois\n' },
   });
   const changedCases = (await (
-    await fetch(`${base}/api/tracks/${trackId}/activities/${activityId}`)
+    await fetch(`${base}/api/tracks/${trackId}/activities/${activityId}`, {
+      headers: { cookie: cookies[0] },
+    })
   ).json()) as { contentVersion: string };
   assert.notEqual(changedCases.contentVersion, fixtureContentVersion);
   assert.equal(
@@ -450,6 +458,7 @@ test('preserva os casos originais privadamente e recusa revisão incompleta', as
   );
   const current = await fetch(
     `${base}/api/tracks/${trackId}/activities/${activityId}`,
+    { headers: { cookie: cookies[0] } },
   );
   const currentVersion = ((await current.json()) as { contentVersion: string })
     .contentVersion;
@@ -532,7 +541,9 @@ test('mudança apenas de título altera a versão e preserva repetição de tent
     },
   });
   const activityUrl = `${base}/api/tracks/${trackId}/activities/${activityId}`;
-  const original = (await (await fetch(activityUrl)).json()) as {
+  const original = (await (
+    await fetch(activityUrl, { headers: { cookie: cookies[0] } })
+  ).json()) as {
     contentVersion: string;
   };
   try {
@@ -540,7 +551,9 @@ test('mudança apenas de título altera a versão e preserva repetição de tent
       where: { id: activityId },
       data: { title: 'Título atualizado' },
     });
-    const updated = (await (await fetch(activityUrl)).json()) as {
+    const updated = (await (
+      await fetch(activityUrl, { headers: { cookie: cookies[0] } })
+    ).json()) as {
       contentVersion: string;
     };
     assert.notEqual(updated.contentVersion, original.contentVersion);
@@ -623,7 +636,9 @@ test('preserva o código inicial e recusa nova tentativa com versão desatualiza
       where: { id: activityId },
       data: { starterCode: 'código inicial A' },
     });
-    const first = (await (await fetch(activityUrl)).json()) as {
+    const first = (await (
+      await fetch(activityUrl, { headers: { cookie: cookies[0] } })
+    ).json()) as {
       contentVersion: string;
       starterCode: string;
     };
@@ -651,7 +666,9 @@ test('preserva o código inicial e recusa nova tentativa com versão desatualiza
       where: { id: activityId },
       data: { starterCode: 'código inicial B' },
     });
-    const current = (await (await fetch(activityUrl)).json()) as {
+    const current = (await (
+      await fetch(activityUrl, { headers: { cookie: cookies[0] } })
+    ).json()) as {
       contentVersion: string;
     };
     assert.notEqual(current.contentVersion, first.contentVersion);

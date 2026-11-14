@@ -24,6 +24,30 @@ type Actor = { userId: string; sessionId: string };
 export class ContentEditorService {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
+  async list(actor: Actor) {
+    return this.prisma.$transaction(async (tx) => {
+      await this.authorize(tx, actor);
+      return tx.learningTrack.findMany({
+        orderBy: { position: 'asc' },
+        select: {
+          id: true,
+          title: true,
+          published: true,
+          activities: {
+            orderBy: { position: 'asc' },
+            select: {
+              id: true,
+              title: true,
+              position: true,
+              kind: true,
+              published: true,
+            },
+          },
+        },
+      });
+    });
+  }
+
   private async authorize(tx: Prisma.TransactionClient, actor: Actor) {
     const users = await tx.$queryRaw<
       Array<{

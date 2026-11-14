@@ -2,12 +2,16 @@ import { Module } from '@nestjs/common';
 import { DatabaseModule } from '../../platform/database/database.module';
 import { AuthModule } from '../auth/auth.module';
 import { PlansService } from './application/plans.service';
-import { PlansController } from './presentation/plans.controller';
+import {
+  LearningPlansController,
+  PlansController,
+} from './presentation/plans.controller';
+import { ContentAccessService } from './application/content-access.service';
 
 @Module({
   imports: [DatabaseModule, AuthModule],
-  providers: [PlansService],
-  controllers: [PlansController],
-  exports: [PlansService],
+  providers: [PlansService, ContentAccessService],
+  controllers: [PlansController, LearningPlansController],
+  exports: [PlansService, ContentAccessService],
 })
 export class PlansModule {}

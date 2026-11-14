@@ -23,13 +23,18 @@ export class ClassroomsService {
   ) {}
 
   async list(userId: string) {
-    if (!(await this.plans.status(userId)).active)
-      throw new ForbiddenException('Plano Acadêmico ativo necessário.');
-    return this.prisma.classroom.findMany({
-      where: { mentorId: userId },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      select: { id: true, name: true, createdAt: true, archivedAt: true },
-    });
+    return this.prisma.$transaction(
+      async (tx) => {
+        if (!(await this.plans.status(userId, tx)).active)
+          throw new ForbiddenException('Plano Acadêmico ativo necessário.');
+        return tx.classroom.findMany({
+          where: { mentorId: userId },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          select: { id: true, name: true, createdAt: true, archivedAt: true },
+        });
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
   }
 
   async rename(userId: string, classroomId: string, name: string) {
@@ -191,25 +196,30 @@ export class ClassroomsService {
   }
 
   async members(userId: string, classroomId: string) {
-    if (!(await this.plans.status(userId)).active)
-      throw new ForbiddenException('Plano Acadêmico ativo necessário.');
-    const classroom = await this.prisma.classroom.findFirst({
-      where: { id: classroomId, mentorId: userId },
-      select: {
-        members: {
-          orderBy: [{ joinedAt: 'asc' }, { id: 'asc' }],
+    return this.prisma.$transaction(
+      async (tx) => {
+        if (!(await this.plans.status(userId, tx)).active)
+          throw new ForbiddenException('Plano Acadêmico ativo necessário.');
+        const classroom = await tx.classroom.findFirst({
+          where: { id: classroomId, mentorId: userId },
           select: {
-            user: { select: { id: true, name: true, email: true } },
-            joinedAt: true,
+            members: {
+              orderBy: [{ joinedAt: 'asc' }, { id: 'asc' }],
+              select: {
+                user: { select: { id: true, name: true, email: true } },
+                joinedAt: true,
+              },
+            },
           },
-        },
+        });
+        if (!classroom) throw new NotFoundException('Turma não encontrada.');
+        return classroom.members.map(({ user, joinedAt }) => ({
+          ...user,
+          joinedAt,
+        }));
       },
-    });
-    if (!classroom) throw new NotFoundException('Turma não encontrada.');
-    return classroom.members.map(({ user, joinedAt }) => ({
-      ...user,
-      joinedAt,
-    }));
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
   }
 
   async removeMember(mentorId: string, classroomId: string, studentId: string) {

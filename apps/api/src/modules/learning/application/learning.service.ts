@@ -7,49 +7,70 @@ import {
 import { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../platform/database/prisma.service';
 import { activityContentVersion } from '../../../platform/activity-content-version';
+import { ContentAccessService } from '../../plans/application/content-access.service';
 
 @Injectable()
 export class LearningService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(ContentAccessService) private readonly access: ContentAccessService,
+  ) {}
 
-  async listTracks() {
-    const tracks = await this.prisma.learningTrack.findMany({
-      where: { published: true },
-      orderBy: { position: 'asc' },
-      select: {
-        id: true,
-        title: true,
-        description: true,
-        _count: { select: { activities: { where: { published: true } } } },
-      },
-    });
-    return tracks.map(({ _count, ...track }) => ({
-      ...track,
-      activityCount: _count.activities,
-    }));
-  }
-
-  async getTrack(id: string) {
-    const track = await this.prisma.learningTrack.findFirst({
-      where: { id, published: true },
-      select: {
-        id: true,
-        title: true,
-        description: true,
-        activities: {
+  async listTracks(userId: string | null = null) {
+    return this.access.transaction(
+      async (tx) => {
+        const scope = await this.access.where(userId, tx);
+        const tracks = await tx.learningTrack.findMany({
           where: { published: true },
           orderBy: { position: 'asc' },
-          select: { id: true, title: true, kind: true, position: true },
-        },
+          select: {
+            id: true,
+            title: true,
+            description: true,
+            _count: {
+              select: {
+                activities: { where: { published: true, AND: [scope] } },
+              },
+            },
+          },
+        });
+        return tracks.map(({ _count, ...track }) => ({
+          ...track,
+          activityCount: _count.activities,
+        }));
       },
-    });
-    if (!track) throw new NotFoundException('Trilha nao encontrada.');
-    return { ...track, activityCount: track.activities.length };
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
   }
 
-  async getActivity(trackId: string, id: string) {
-    return this.prisma.$transaction(
+  async getTrack(id: string, userId: string | null = null) {
+    return this.access.transaction(
       async (tx) => {
+        const scope = await this.access.where(userId, tx);
+        const track = await tx.learningTrack.findFirst({
+          where: { id, published: true },
+          select: {
+            id: true,
+            title: true,
+            description: true,
+            activities: {
+              where: { published: true, AND: [scope] },
+              orderBy: { position: 'asc' },
+              select: { id: true, title: true, kind: true, position: true },
+            },
+          },
+        });
+        if (!track) throw new NotFoundException('Trilha nao encontrada.');
+        return { ...track, activityCount: track.activities.length };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+  }
+
+  async getActivity(trackId: string, id: string, userId: string | null = null) {
+    return this.access.transaction(
+      async (tx) => {
+        await this.access.require(userId, trackId, id, tx);
         const activity = await tx.activity.findFirst({
           where: { id, trackId, published: true, track: { published: true } },
           select: {
@@ -91,8 +112,14 @@ export class LearningService {
     );
   }
 
-  private async requireCodingActivity(trackId: string, activityId: string) {
-    const activity = await this.prisma.activity.findFirst({
+  private async requireCodingActivity(
+    userId: string,
+    trackId: string,
+    activityId: string,
+    db: Prisma.TransactionClient,
+  ) {
+    await this.access.require(userId, trackId, activityId, db);
+    const activity = await db.activity.findFirst({
       where: {
         id: activityId,
         trackId,
@@ -106,12 +133,19 @@ export class LearningService {
   }
 
   async getDraft(userId: string, trackId: string, activityId: string) {
-    await this.requireCodingActivity(trackId, activityId);
-    const draft = await this.prisma.activityDraft.findUnique({
-      where: { userId_activityId: { userId, activityId } },
-      select: { sourceCode: true, version: true, contentVersion: true },
-    });
-    return draft ?? { sourceCode: null, version: null, contentVersion: null };
+    return this.access.transaction(
+      async (tx) => {
+        await this.requireCodingActivity(userId, trackId, activityId, tx);
+        const draft = await tx.activityDraft.findUnique({
+          where: { userId_activityId: { userId, activityId } },
+          select: { sourceCode: true, version: true, contentVersion: true },
+        });
+        return (
+          draft ?? { sourceCode: null, version: null, contentVersion: null }
+        );
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
   }
 
   async saveDraft(
@@ -122,29 +156,34 @@ export class LearningService {
     expectedVersion: number | null,
     contentVersion: string | null,
   ) {
-    await this.requireCodingActivity(trackId, activityId);
-    if (expectedVersion === null) {
-      try {
-        return await this.prisma.activityDraft.create({
-          data: { userId, activityId, sourceCode, contentVersion },
+    return this.access.transaction(
+      async (tx) => {
+        await this.requireCodingActivity(userId, trackId, activityId, tx);
+        if (expectedVersion === null) {
+          try {
+            return await tx.activityDraft.create({
+              data: { userId, activityId, sourceCode, contentVersion },
+              select: { sourceCode: true, version: true, contentVersion: true },
+            });
+          } catch (error) {
+            if (
+              error instanceof Prisma.PrismaClientKnownRequestError &&
+              error.code === 'P2002'
+            )
+              throw new ConflictException('Rascunho alterado em outra sessão.');
+            throw error;
+          }
+        }
+        const drafts = await tx.activityDraft.updateManyAndReturn({
+          where: { userId, activityId, version: expectedVersion },
+          data: { sourceCode, contentVersion, version: { increment: 1 } },
           select: { sourceCode: true, version: true, contentVersion: true },
         });
-      } catch (error) {
-        if (
-          error instanceof Prisma.PrismaClientKnownRequestError &&
-          error.code === 'P2002'
-        )
+        if (drafts.length !== 1)
           throw new ConflictException('Rascunho alterado em outra sessão.');
-        throw error;
-      }
-    }
-    const drafts = await this.prisma.activityDraft.updateManyAndReturn({
-      where: { userId, activityId, version: expectedVersion },
-      data: { sourceCode, contentVersion, version: { increment: 1 } },
-      select: { sourceCode: true, version: true, contentVersion: true },
-    });
-    if (drafts.length !== 1)
-      throw new ConflictException('Rascunho alterado em outra sessão.');
-    return drafts[0];
+        return drafts[0];
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    );
   }
 }

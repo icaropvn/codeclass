@@ -215,6 +215,7 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
       [email],
     );
     expect(Number(result.rows[0].count)).toBe(2);
+    page.once('dialog', (dialog) => dialog.accept());
     await plan.getByRole('button', { name: 'Ativar plano de teste' }).click();
     await expect(classrooms).toContainText('Turma renomeada');
     await classrooms

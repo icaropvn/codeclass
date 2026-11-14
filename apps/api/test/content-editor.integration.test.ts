@@ -51,6 +51,7 @@ before(async () => {
       name: 'Pessoa teste',
       email: `${id}@example.test`,
       passwordHash: 'fixture',
+      studentTestActive: true,
       emailVerifiedAt: new Date(),
       contentAdmin: index === 0,
       academicTestActive: index === 1,
@@ -199,6 +200,14 @@ test('administrador cria atividade versionada em rascunho sem expor os casos', a
     });
     assert.equal(activity.published, false);
     assert.equal(activity.gradingRevision, 1);
+    const listing = await fetch(`${base}/api/content/activities`, {
+      headers: { cookie: cookies[0] },
+    });
+    const listingText = await listing.text();
+    assert.equal(listing.status, 200);
+    assert.ok(listingText.includes(created.id));
+    assert.ok(!listingText.includes('SEGREDO_ENTRADA'));
+    assert.ok(!listingText.includes('SEGREDO_SAIDA'));
     const baseline = await prisma.activityVersion.findUniqueOrThrow({
       where: { id: created.versionId },
     });
@@ -249,6 +258,7 @@ test('administrador cria atividade versionada em rascunho sem expor os casos', a
     );
     const publicActivity = await fetch(
       `${base}/api/tracks/${trackId}/activities/${created.id}`,
+      { headers: { cookie: cookies[0] } },
     );
     assert.equal(publicActivity.status, 200);
     const publicText = await publicActivity.text();
@@ -412,7 +422,86 @@ test('consulta editorial respeita revogação concorrente de sessão e de admini
   });
 });
 
+test('preserva linha de base atual sem alterar publicação ou inventar edições passadas', async () => {
+  const legacyId = randomUUID();
+  try {
+    await prisma.activity.create({
+      data: {
+        id: legacyId,
+        trackId,
+        slug: `legado-${legacyId}`,
+        title: 'Atividade legada',
+        content: 'Conteúdo atual',
+        kind: 'CODING',
+        position: 78,
+        published: true,
+        gradingRevision: 1,
+        testCases: {
+          create: [
+            {
+              revision: 1,
+              position: 1,
+              stdin: 'ENTRADA_LEGADA',
+              expectedOutput: 'SAIDA_LEGADA',
+            },
+          ],
+        },
+      },
+    });
+    const endpoint = `${base}/api/content/activities/${legacyId}`;
+    const read = await fetch(endpoint, { headers: { cookie: cookies[0] } });
+    assert.equal(read.status, 200);
+    const current = (await read.json()) as { contentVersion: string };
+    const preserve = () =>
+      fetch(`${endpoint}/publication`, {
+        method: 'PUT',
+        headers: {
+          cookie: cookies[0],
+          origin,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          published: true,
+          expectedPublished: true,
+          expectedVersion: current.contentVersion,
+        }),
+      });
+    assert.equal((await preserve()).status, 200);
+    assert.equal((await preserve()).status, 200);
+    const versions = await prisma.activityVersion.findMany({
+      where: { activityId: legacyId },
+    });
+    assert.equal(versions.length, 1);
+    assert.equal(versions[0].change, 'BASELINE');
+    assert.equal(versions[0].content, 'Conteúdo atual');
+    assert.deepEqual(versions[0].testCases, [
+      { position: 1, stdin: 'ENTRADA_LEGADA', expectedOutput: 'SAIDA_LEGADA' },
+    ]);
+    assert.equal(
+      (await prisma.activity.findUniqueOrThrow({ where: { id: legacyId } }))
+        .published,
+      true,
+    );
+  } finally {
+    await prisma.activityVersion.deleteMany({
+      where: { activityId: legacyId },
+    });
+    await prisma.activity.deleteMany({ where: { id: legacyId } });
+  }
+});
+
 test('edição versionada exige administrador, preserva versões e dados privados sob concorrência', async () => {
+  const list = (cookie: string) =>
+    fetch(`${base}/api/content/activities`, { headers: { cookie, origin } });
+  assert.equal((await list('')).status, 401);
+  assert.equal((await list(cookies[1])).status, 403);
+  const listing = await list(cookies[0]);
+  assert.equal(listing.status, 200);
+  assert.equal(listing.headers.get('cache-control'), 'no-store');
+  const listingText = await listing.text();
+  assert.ok(!listingText.includes('ENTRADA_PRIVADA'));
+  assert.ok(!listingText.includes('SAIDA_PRIVADA'));
+  assert.ok(listingText.includes(activityId));
   assert.equal((await request('')).status, 401);
   assert.equal((await request(cookies[1])).status, 403);
   const initial = await request(cookies[0]);

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { createApp } from '../src/create-app';
 import { PrismaService } from '../src/platform/database/prisma.service';
@@ -12,6 +12,9 @@ const draftTrackId = randomUUID();
 const activityId = randomUUID();
 const draftActivityId = randomUUID();
 const hiddenActivityId = randomUUID();
+const userId = randomUUID();
+const token = randomBytes(32).toString('base64url');
+const headers = { cookie: `codeclass_session=${token}` };
 
 before(async () => {
   const database = new URL(process.env.DATABASE_URL ?? '');
@@ -23,6 +26,24 @@ before(async () => {
   await app.listen(0, '127.0.0.1');
   baseUrl = await app.getUrl();
   prisma = app.get(PrismaService);
+  await prisma.user.create({
+    data: {
+      id: userId,
+      name: 'Aluno de teste',
+      email: `${userId}@example.test`,
+      passwordHash: 'fixture',
+      emailVerifiedAt: new Date(),
+      studentTestActive: true,
+    },
+  });
+  await prisma.authSession.create({
+    data: {
+      userId,
+      tokenHash: createHash('sha256').update(token).digest('hex'),
+      authVersion: 0,
+      expiresAt: new Date(Date.now() + 60_000),
+    },
+  });
   await prisma.learningTrack.createMany({
     data: [
       {
@@ -81,6 +102,7 @@ before(async () => {
 
 after(async () => {
   if (prisma) {
+    await prisma.user.deleteMany({ where: { id: userId } });
     await prisma.activity.deleteMany({
       where: { trackId: { in: [trackId, draftTrackId] } },
     });
@@ -100,7 +122,7 @@ test('saude verifica o processo e a conexao real ao PostgreSQL', async () => {
 });
 
 test('catalogo omite rascunhos e conta somente atividades publicadas', async () => {
-  const response = await fetch(baseUrl + '/api/tracks');
+  const response = await fetch(baseUrl + '/api/tracks', { headers });
   assert.equal(response.status, 200);
   const tracks = (await response.json()) as {
     id: string;
@@ -108,7 +130,7 @@ test('catalogo omite rascunhos e conta somente atividades publicadas', async () 
   }[];
   assert.ok(!tracks.some((track) => track.id === draftTrackId));
   assert.equal(tracks.find((track) => track.id === trackId)?.activityCount, 1);
-  const detail = await fetch(baseUrl + '/api/tracks/' + trackId);
+  const detail = await fetch(baseUrl + '/api/tracks/' + trackId, { headers });
   assert.equal(detail.status, 200);
   const body = (await detail.json()) as { activities: { id: string }[] };
   assert.deepEqual(
@@ -120,6 +142,7 @@ test('catalogo omite rascunhos e conta somente atividades publicadas', async () 
 test('atividade exige trilha correta e publicacao em ambos os niveis', async () => {
   const response = await fetch(
     `${baseUrl}/api/tracks/${trackId}/activities/${activityId}`,
+    { headers },
   );
   assert.equal(response.status, 200);
   assert.equal(

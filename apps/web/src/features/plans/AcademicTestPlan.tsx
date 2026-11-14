@@ -4,21 +4,40 @@ import type { components } from '../../shared/api/schema';
 import { ClassroomsPanel } from '../classrooms/ClassroomsPanel';
 
 type Plan = components['schemas']['PlanStatusDto'];
+type LearningPlan = components['schemas']['LearningPlanDto'];
 
-export function AcademicTestPlan() {
+export function AcademicTestPlan({
+  beforePlanChange,
+  onPlanChanged,
+}: {
+  beforePlanChange: () => Promise<boolean>;
+  onPlanChanged: () => void;
+}) {
   const [plan, setPlan] = useState<Plan | null>(null);
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(0);
+  const [learning, setLearning] = useState<LearningPlan | null>(null);
+  const [selected, setSelected] = useState<LearningPlan['plan']>('ENTUSIASTA');
 
   useEffect(() => {
     let active = true;
-    void api
-      .GET('/api/plans/academic-test')
-      .then(({ data, response }) => {
-        if (!response.ok || !data) throw new Error('Plano indisponível');
+    void Promise.all([
+      api.GET('/api/plans/academic-test'),
+      api.GET('/api/plans/learning-test'),
+    ])
+      .then(([academic, personal]) => {
+        if (
+          !academic.response.ok ||
+          !academic.data ||
+          !personal.response.ok ||
+          !personal.data
+        )
+          throw new Error('Plano indisponível');
         if (active) {
-          setPlan(data);
+          setPlan(academic.data);
+          setLearning(personal.data);
+          setSelected(personal.data.plan);
           setError(false);
         }
       })
@@ -31,6 +50,7 @@ export function AcademicTestPlan() {
   }, [retry]);
 
   async function change(active: boolean) {
+    if (!(await beforePlanChange())) return;
     setBusy(true);
     setError(false);
     try {
@@ -39,6 +59,27 @@ export function AcademicTestPlan() {
       });
       if (!response.ok || !data) throw new Error('Plano indisponível');
       setPlan(data);
+      setRetry((value) => value + 1);
+      onPlanChanged();
+    } catch {
+      setError(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function selectPlan() {
+    if (!(await beforePlanChange())) return;
+    setBusy(true);
+    setError(false);
+    try {
+      const { data, response } = await api.PUT('/api/plans/learning-test', {
+        body: { plan: selected },
+      });
+      if (!response.ok || !data) throw new Error('Plano indisponível');
+      setLearning(data);
+      setPlan({ available: data.available, active: data.plan === 'ACADEMICO' });
+      onPlanChanged();
     } catch {
       setError(true);
     } finally {
@@ -53,6 +94,27 @@ export function AcademicTestPlan() {
       {plan?.available && (
         <>
           <p>{plan.active ? 'Ativo' : 'Inativo'} · Sem cobrança</p>
+          {learning && <p>Plano de aprendizagem atual: {learning.plan}.</p>}
+          <label>
+            Plano de aprendizagem de teste{' '}
+            <select
+              value={selected}
+              disabled={busy}
+              onChange={(event) =>
+                setSelected(event.target.value as LearningPlan['plan'])
+              }
+            >
+              <option value="ENTUSIASTA">Entusiasta</option>
+              <option value="ESTUDANTE">Estudante</option>
+              <option value="ACADEMICO">Acadêmico</option>
+            </select>
+          </label>{' '}
+          <button
+            disabled={busy || !learning || selected === learning.plan}
+            onClick={() => void selectPlan()}
+          >
+            Selecionar plano de teste
+          </button>
           <button disabled={busy} onClick={() => void change(!plan.active)}>
             {plan.active ? 'Desativar plano de teste' : 'Ativar plano de teste'}
           </button>

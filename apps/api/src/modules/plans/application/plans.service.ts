@@ -47,4 +47,39 @@ export class PlansService {
     if (!result.count) throw new UnauthorizedException();
     return { available: true, active };
   }
+
+  async learningPlan(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { academicTestActive: true, studentTestActive: true },
+    });
+    if (!user) throw new UnauthorizedException();
+    const available = this.available();
+    return {
+      available,
+      plan:
+        available && user.academicTestActive
+          ? ('ACADEMICO' as const)
+          : available && user.studentTestActive
+            ? ('ESTUDANTE' as const)
+            : ('ENTUSIASTA' as const),
+    };
+  }
+
+  async setLearningPlan(
+    userId: string,
+    plan: 'ENTUSIASTA' | 'ESTUDANTE' | 'ACADEMICO',
+  ) {
+    if (!this.available())
+      throw new ForbiddenException('Plano de teste indisponível.');
+    const result = await this.prisma.user.updateMany({
+      where: { id: userId },
+      data: {
+        academicTestActive: plan === 'ACADEMICO',
+        studentTestActive: plan === 'ESTUDANTE',
+      },
+    });
+    if (!result.count) throw new UnauthorizedException();
+    return { available: true, plan };
+  }
 }

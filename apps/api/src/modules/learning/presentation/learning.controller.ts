@@ -11,8 +11,14 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { OriginGuard } from '../../auth/presentation/auth.guards';
-import { SessionGuard } from '../../auth/presentation/session.guard';
-import type { AuthenticatedRequest } from '../../auth/presentation/session.guard';
+import {
+  OptionalSessionGuard,
+  SessionGuard,
+} from '../../auth/presentation/session.guard';
+import type {
+  AuthenticatedRequest,
+  OptionalAuthenticatedRequest,
+} from '../../auth/presentation/session.guard';
 import {
   ApiBadRequestResponse,
   ApiNotFoundResponse,
@@ -38,31 +44,43 @@ export class LearningController {
   ) {}
 
   @Get()
+  @UseGuards(OptionalSessionGuard)
+  @Header('Cache-Control', 'no-store')
   @ApiOkResponse({ type: [TrackSummaryDto] })
-  list(): Promise<TrackSummaryDto[]> {
-    return this.learning.listTracks();
+  list(@Req() req: OptionalAuthenticatedRequest): Promise<TrackSummaryDto[]> {
+    return this.learning.listTracks(req.auth?.user.id ?? null);
   }
 
   @Get(':trackId')
+  @UseGuards(OptionalSessionGuard)
+  @Header('Cache-Control', 'no-store')
   @ApiOkResponse({ type: TrackDetailDto })
   @ApiBadRequestResponse()
   @ApiNotFoundResponse()
   track(
+    @Req() req: OptionalAuthenticatedRequest,
     @Param('trackId', new ParseUUIDPipe({ version: '4' })) trackId: string,
   ): Promise<TrackDetailDto> {
-    return this.learning.getTrack(trackId);
+    return this.learning.getTrack(trackId, req.auth?.user.id ?? null);
   }
 
   @Get(':trackId/activities/:activityId')
+  @UseGuards(OptionalSessionGuard)
+  @Header('Cache-Control', 'no-store')
   @ApiOkResponse({ type: ActivityDetailDto })
   @ApiBadRequestResponse()
   @ApiNotFoundResponse()
   activity(
+    @Req() req: OptionalAuthenticatedRequest,
     @Param('trackId', new ParseUUIDPipe({ version: '4' })) trackId: string,
     @Param('activityId', new ParseUUIDPipe({ version: '4' }))
     activityId: string,
   ): Promise<ActivityDetailDto> {
-    return this.learning.getActivity(trackId, activityId);
+    return this.learning.getActivity(
+      trackId,
+      activityId,
+      req.auth?.user.id ?? null,
+    );
   }
 
   @Get(':trackId/activities/:activityId/draft')

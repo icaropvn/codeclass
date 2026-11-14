@@ -85,6 +85,7 @@ model User {
   passwordHash           String
   authVersion            Int           @default(0)
   academicTestActive     Boolean       @default(false)
+  studentTestActive      Boolean       @default(false)
   contentAdmin           Boolean       @default(false)
   emailVerifiedAt        DateTime?
   emailVerificationHash  String?       @unique

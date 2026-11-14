@@ -2,10 +2,28 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma/client';
 import { readEnvironment } from '../src/platform/config/environment';
 import { reviewedCActivities } from './reviewed-c-activities';
+import { furtherReviewedCActivities } from './further-reviewed-c-activities';
 
 const prisma = new PrismaClient({
   adapter: new PrismaPg({ connectionString: readEnvironment().databaseUrl }),
 });
+
+function initialVersion(
+  activity: { title: string; content: string; starterCode: string | null },
+  cases: { stdin: string; expectedOutput: string }[],
+) {
+  return {
+    create: {
+      number: 1,
+      change: 'BASELINE' as const,
+      title: activity.title,
+      content: activity.content,
+      starterCode: activity.starterCode,
+      gradingRevision: cases.length ? 1 : null,
+      testCases: cases.map((item, index) => ({ ...item, position: index + 1 })),
+    },
+  };
+}
 
 async function seed() {
   const track = await prisma.learningTrack.upsert({
@@ -42,9 +60,30 @@ async function seed() {
     },
   ];
   for (const activity of activities) {
+    const cases =
+      activity.slug === 'ola-mundo'
+        ? [{ stdin: '', expectedOutput: 'Olá, mundo!\n' }]
+        : [];
     await prisma.activity.upsert({
       where: { trackId_slug: { trackId: track.id, slug: activity.slug } },
-      create: { ...activity, trackId: track.id, published: true },
+      create: {
+        ...activity,
+        trackId: track.id,
+        published: true,
+        versions: initialVersion(activity, cases),
+        ...(cases.length
+          ? {
+              gradingRevision: 1,
+              testCases: {
+                create: cases.map((item, index) => ({
+                  ...item,
+                  revision: 1,
+                  position: index + 1,
+                })),
+              },
+            }
+          : {}),
+      },
       update: {},
     });
   }
@@ -158,6 +197,7 @@ async function seed() {
         ...activity,
         trackId: track.id,
         published: true,
+        versions: initialVersion(activity, cases),
         ...(activity.kind === 'CODING'
           ? {
               gradingRevision: 1,
@@ -175,13 +215,19 @@ async function seed() {
     });
   }
 
-  for (const { cases, ...activity } of reviewedCActivities(starterCode)) {
+  for (const { cases, ...activity } of [
+    ...reviewedCActivities(starterCode).map((item) => ({
+      ...item,
+      published: true,
+    })),
+    ...furtherReviewedCActivities(starterCode),
+  ]) {
     await prisma.activity.upsert({
       where: { trackId_slug: { trackId: track.id, slug: activity.slug } },
       create: {
         ...activity,
         trackId: track.id,
-        published: true,
+        versions: initialVersion(activity, cases),
         ...(activity.kind === 'CODING'
           ? {
               gradingRevision: 1,
@@ -213,6 +259,9 @@ async function seed() {
       activity.kind !== 'CODING' ||
       activity.gradingRevision !== null
     )
+      return;
+
+    if (await tx.activityVersion.count({ where: { activityId: activity.id } }))
       return;
 
     const testCase = await tx.activityTestCase.upsert({

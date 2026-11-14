@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { PrismaService } from '../src/platform/database/prisma.service';
 import { createApp } from '../src/create-app';
+import { ContentEditorService } from '../src/modules/learning/application/content-editor.service';
+import { reviewedCActivities } from '../prisma/reviewed-c-activities';
 
 const reviewedSlugs = [
   'funcoes-em-c',
@@ -20,6 +23,30 @@ function seed() {
   execFileSync(process.execPath, ['--import', 'tsx', 'prisma/seed.ts'], {
     stdio: 'pipe',
   });
+}
+
+async function createStudent(prisma: PrismaService) {
+  const id = randomUUID();
+  const token = randomBytes(32).toString('base64url');
+  await prisma.user.create({
+    data: {
+      id,
+      name: 'Aluno de teste',
+      email: `${id}@example.test`,
+      passwordHash: 'fixture',
+      emailVerifiedAt: new Date(),
+      studentTestActive: true,
+    },
+  });
+  await prisma.authSession.create({
+    data: {
+      userId: id,
+      tokenHash: createHash('sha256').update(token).digest('hex'),
+      authVersion: 0,
+      expiresAt: new Date(Date.now() + 60_000),
+    },
+  });
+  return { id, cookie: `codeclass_session=${token}` };
 }
 
 test('configura o caso piloto de modo idempotente sem substituir edição existente', async () => {
@@ -117,7 +144,9 @@ test('amplia a trilha com casos variados sem expor dados privados nem sobrescrev
     | { id: string; content: string; caseId: string; expectedOutput: string }
     | undefined;
   let app: Awaited<ReturnType<typeof createApp>> | undefined;
+  let student: Awaited<ReturnType<typeof createStudent>> | undefined;
   try {
+    student = await createStudent(prisma);
     seed();
     const track = await prisma.learningTrack.findUniqueOrThrow({
       where: { slug: 'introducao-a-c' },
@@ -150,8 +179,9 @@ test('amplia a trilha com casos variados sem expor dados privados nem sobrescrev
     const base = await app.getUrl();
     for (const slug of Object.keys(calculations)) {
       const activity = track.activities.find((item) => item.slug === slug)!;
-      const response = await fetch(
+      const response: Response = await fetch(
         `${base}/api/tracks/${track.id}/activities/${activity.id}`,
+        { headers: { cookie: student.cookie } },
       );
       assert.equal(response.status, 200);
       const body = await response.text();
@@ -185,6 +215,7 @@ test('amplia a trilha com casos variados sem expor dados privados nem sobrescrev
     assert.equal(unchanged.testCases[0].expectedOutput, 'editado\n');
     assert.equal(unchanged.testCases.length, activity.testCases.length);
   } finally {
+    if (student) await prisma.user.deleteMany({ where: { id: student.id } });
     if (app) await app.close();
     if (original) {
       await prisma.activity.update({
@@ -205,7 +236,9 @@ test('prepara conteúdos aprovados e preserva atividades existentes ao repetir o
   const prisma = new PrismaService();
   await prisma.$connect();
   let app: Awaited<ReturnType<typeof createApp>> | undefined;
+  let student: Awaited<ReturnType<typeof createStudent>> | undefined;
   try {
+    student = await createStudent(prisma);
     const existing = await prisma.activity.findMany({
       where: { track: { slug: 'introducao-a-c' }, slug: { in: reviewedSlugs } },
       select: { slug: true, published: true, content: true },
@@ -256,8 +289,9 @@ test('prepara conteúdos aprovados e preserva atividades existentes ao repetir o
     await app.listen(0, '127.0.0.1');
     const base = await app.getUrl();
     for (const activity of activities) {
-      const response = await fetch(
+      const response: Response = await fetch(
         `${base}/api/tracks/${activity.trackId}/activities/${activity.id}`,
+        { headers: { cookie: student.cookie } },
       );
       assert.equal(response.status, activity.published ? 200 : 404);
       const body = await response.text();
@@ -265,7 +299,205 @@ test('prepara conteúdos aprovados e preserva atividades existentes ao repetir o
       assert.ok(!body.includes('testCases'));
     }
   } finally {
+    if (student) await prisma.user.deleteMany({ where: { id: student.id } });
     if (app) await app.close();
+    await prisma.$disconnect();
+  }
+});
+
+test('publica a sequência aprovada de strings com casos corretos e preserva edições no seed', async () => {
+  assert.ok(new URL(process.env.DATABASE_URL ?? '').pathname.endsWith('_test'));
+  const prisma = new PrismaService();
+  await prisma.$connect();
+  let app: Awaited<ReturnType<typeof createApp>> | undefined;
+  let student: Awaited<ReturnType<typeof createStudent>> | undefined;
+  let original: { id: string; content: string } | undefined;
+  try {
+    student = await createStudent(prisma);
+    seed();
+    const activities = await prisma.activity.findMany({
+      where: {
+        track: { slug: 'introducao-a-c' },
+        slug: {
+          in: [
+            'strings-em-c',
+            'tamanho-da-palavra',
+            'contar-vogais',
+            'palavra-invertida',
+          ],
+        },
+      },
+      include: { testCases: { orderBy: { position: 'asc' } } },
+      orderBy: { position: 'asc' },
+    });
+    assert.deepEqual(
+      activities.map(({ slug, position }) => [slug, position]),
+      [
+        ['strings-em-c', 20],
+        ['tamanho-da-palavra', 21],
+        ['contar-vogais', 22],
+        ['palavra-invertida', 23],
+      ],
+    );
+    assert.ok(activities.every(({ published }) => published));
+    assert.match(activities[0].content, /scanf\("%100s", palavra\)/);
+    assert.ok(activities[0].content.includes("palavra[tamanho] != '\\0'"));
+    const calculate: Record<string, (word: string) => string> = {
+      'tamanho-da-palavra': (word) => String(word.length),
+      'contar-vogais': (word) =>
+        String([...word].filter((letter) => 'aeiou'.includes(letter)).length),
+      'palavra-invertida': (word) => [...word].reverse().join(''),
+    };
+    for (const activity of activities.slice(1)) {
+      assert.equal(activity.kind, 'CODING');
+      assert.equal(activity.gradingRevision, 1);
+      assert.equal(activity.testCases.length, 4);
+      assert.ok(
+        activity.content.includes('não confirma a estrutura do código'),
+      );
+      for (const item of activity.testCases) {
+        assert.equal(item.revision, 1);
+        assert.match(item.stdin, /^[a-z]{1,100}\n$/);
+        assert.equal(
+          item.expectedOutput,
+          `${calculate[activity.slug](item.stdin.trim())}\n`,
+        );
+      }
+      assert.ok(
+        activity.testCases.some(({ stdin }) => stdin.trim().length === 100),
+      );
+    }
+    app = await createApp();
+    await app.listen(0, '127.0.0.1');
+    const base = await app.getUrl();
+    for (const activity of activities) {
+      const response: Response = await fetch(
+        `${base}/api/tracks/${activity.trackId}/activities/${activity.id}`,
+        { headers: { cookie: student.cookie } },
+      );
+      assert.equal(response.status, 200);
+      const body = await response.text();
+      assert.ok(!body.includes('testCases'));
+      assert.ok(!body.includes('expectedOutput'));
+    }
+    original = { id: activities[0].id, content: activities[0].content };
+    await prisma.activity.update({
+      where: { id: original.id },
+      data: { content: 'Edição preservada' },
+    });
+    seed();
+    assert.equal(
+      (await prisma.activity.findUniqueOrThrow({ where: { id: original.id } }))
+        .content,
+      'Edição preservada',
+    );
+    assert.equal(
+      await prisma.activityTestCase.count({
+        where: { activityId: activities[1].id, revision: 1 },
+      }),
+      4,
+    );
+  } finally {
+    if (student) await prisma.user.deleteMany({ where: { id: student.id } });
+    if (original)
+      await prisma.activity.update({
+        where: { id: original.id },
+        data: { content: original.content },
+      });
+    if (app) await app.close();
+    await prisma.$disconnect();
+  }
+});
+
+test('publica conteúdo de strings pelo fluxo editorial preservando a versão e a correção', async () => {
+  assert.ok(new URL(process.env.DATABASE_URL ?? '').pathname.endsWith('_test'));
+  const prisma = new PrismaService();
+  await prisma.$connect();
+  const userId = randomUUID();
+  const trackId = randomUUID();
+  const sessionId = randomUUID();
+  try {
+    await prisma.user.create({
+      data: {
+        id: userId,
+        name: 'Editora de teste',
+        email: `${userId}@example.test`,
+        passwordHash: 'fixture',
+        contentAdmin: true,
+        emailVerifiedAt: new Date(),
+      },
+    });
+    await prisma.authSession.create({
+      data: {
+        id: sessionId,
+        userId,
+        tokenHash: randomUUID(),
+        authVersion: 0,
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    });
+    const max = await prisma.learningTrack.aggregate({
+      _max: { position: true },
+    });
+    await prisma.learningTrack.create({
+      data: {
+        id: trackId,
+        slug: trackId,
+        title: 'Trilha de teste',
+        description: 'Conteúdo fictício',
+        position: (max._max.position ?? 0) + 1,
+        published: true,
+      },
+    });
+    const service = new ContentEditorService(prisma);
+    const actor = { userId, sessionId };
+    const activities = reviewedCActivities('código inicial').filter(
+      ({ position }) => position >= 20,
+    );
+    assert.equal(activities.length, 4);
+    for (const { cases, ...activity } of activities) {
+      const created = await service.create(actor, {
+        ...activity,
+        trackId,
+        ...(activity.kind === 'CODING' ? { testCases: cases } : {}),
+      });
+      const before = await service.read(actor, created.id);
+      assert.equal(before.published, false);
+      assert.ok(!JSON.stringify(before).includes('expectedOutput'));
+      await service.setPublication(actor, created.id, {
+        published: true,
+        expectedPublished: false,
+        expectedVersion: created.contentVersion,
+      });
+      const stored = await prisma.activity.findUniqueOrThrow({
+        where: { id: created.id },
+        include: {
+          versions: true,
+          testCases: { orderBy: { position: 'asc' } },
+        },
+      });
+      assert.equal(stored.published, true);
+      assert.equal(stored.versions.length, 1);
+      assert.equal(stored.versions[0].change, 'BASELINE');
+      assert.deepEqual(
+        stored.testCases.map(({ stdin, expectedOutput }) => ({
+          stdin,
+          expectedOutput,
+        })),
+        cases,
+      );
+      assert.deepEqual(
+        stored.versions[0].testCases,
+        cases.map((item, index) => ({ ...item, position: index + 1 })),
+      );
+    }
+  } finally {
+    await prisma.activityVersion.deleteMany({
+      where: { activity: { trackId } },
+    });
+    await prisma.activity.deleteMany({ where: { trackId } });
+    await prisma.learningTrack.deleteMany({ where: { id: trackId } });
+    await prisma.user.deleteMany({ where: { id: userId } });
     await prisma.$disconnect();
   }
 });

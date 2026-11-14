@@ -13,6 +13,7 @@ import { ProgressPanel } from '../progress/ProgressPanel';
 import { TheoryCompletion } from '../progress/TheoryCompletion';
 import { AcademicTestPlan } from '../plans/AcademicTestPlan';
 import { StudentClassrooms } from '../classrooms/StudentClassrooms';
+import { ContentEditor } from './ContentEditor';
 
 type TrackSummary = components['schemas']['TrackSummaryDto'];
 type TrackDetail = components['schemas']['TrackDetailDto'];
@@ -29,16 +30,25 @@ export function LearningScreen() {
   const [error, setError] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [draftDirty, setDraftDirty] = useState(false);
+  const [editorDirty, setEditorDirty] = useState(false);
+  const [editorBusy, setEditorBusy] = useState(false);
   const [draftBusy, setDraftBusy] = useState(false);
   const [progressRevision, setProgressRevision] = useState(0);
   const saveDraft = useRef<(() => Promise<boolean>) | null>(null);
+  const currentUserId = useRef<string | null>(null);
 
   const onProgressChanged = useCallback(() => {
     setProgressRevision((value) => value + 1);
   }, []);
 
   const onUserChange = useCallback((next: User | null) => {
-    setDraftDirty(false);
+    if (currentUserId.current !== (next?.id ?? null)) {
+      setDraftDirty(false);
+      setTracks(null);
+      setTrack(null);
+      setActivity(null);
+      currentUserId.current = next?.id ?? null;
+    }
     setUser(next);
   }, []);
 
@@ -50,14 +60,24 @@ export function LearningScreen() {
     return (await saveDraft.current?.()) ?? false;
   }
 
+  async function canLeaveSession() {
+    if (editorBusy) return false;
+    if (
+      editorDirty &&
+      !window.confirm('Descartar alterações editoriais não salvas ao sair?')
+    )
+      return false;
+    return canLeave();
+  }
+
   useEffect(() => {
-    if (!draftDirty) return;
+    if (!draftDirty && !editorDirty) return;
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault();
     };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [draftDirty]);
+  }, [draftDirty, editorDirty]);
 
   async function load(action: () => Promise<void>) {
     setBusy(true);
@@ -135,15 +155,34 @@ export function LearningScreen() {
       <AuthScreen
         user={user}
         onUserChange={onUserChange}
-        canLeave={canLeave}
-        disableActions={busy || draftBusy}
+        canLeave={canLeaveSession}
+        disableActions={busy || draftBusy || editorBusy}
       />
       <StudentClassrooms
         key={user?.id ?? 'anonymous'}
         signedIn={user !== null}
         onOpenActivity={openHistoryActivity}
       />
-      {user && <AcademicTestPlan key={`plan:${user.id}`} />}
+      {user && (
+        <AcademicTestPlan
+          key={`plan:${user.id}`}
+          beforePlanChange={canLeave}
+          onPlanChanged={() => {
+            setTracks(null);
+            setTrack(null);
+            setActivity(null);
+            setDraftDirty(false);
+            onProgressChanged();
+          }}
+        />
+      )}
+      {user && (
+        <ContentEditor
+          key={`content:${user.id}`}
+          onDirtyChange={setEditorDirty}
+          onBusyChange={setEditorBusy}
+        />
+      )}
       {user && (
         <ProgressPanel
           key={`progress:${user.id}`}

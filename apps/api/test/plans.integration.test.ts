@@ -4,7 +4,8 @@ import { after, before, test } from 'node:test';
 import { createApp } from '../src/create-app';
 import { PrismaService } from '../src/platform/database/prisma.service';
 import { PlansService } from '../src/modules/plans/application/plans.service';
-import { UnauthorizedException } from '@nestjs/common';
+import { ClassroomsService } from '../src/modules/classrooms/application/classrooms.service';
+import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 
 let app: Awaited<ReturnType<typeof createApp>>;
 let prisma: PrismaService;
@@ -133,4 +134,102 @@ test('conta removida durante a requisição não gera erro interno no plano', as
     plans.setStatus(missingUser, true),
     UnauthorizedException,
   );
+});
+
+test('consultas de turmas e alunos usam o mesmo retrato do plano sob concorrência', async () => {
+  const plans = app.get(PlansService);
+  const classrooms = app.get(ClassroomsService);
+  const classroomId = randomUUID();
+  const concurrentClassroomId = randomUUID();
+  const status = plans.status.bind(plans);
+  try {
+    await prisma.user.update({
+      where: { id: users[0] },
+      data: { academicTestActive: true },
+    });
+    await prisma.classroom.create({
+      data: { id: classroomId, name: 'Turma inicial', mentorId: users[0] },
+    });
+    async function checkSnapshot<T>(
+      read: () => Promise<T>,
+      change: () => Promise<void>,
+    ) {
+      let proceed!: () => void;
+      let observed!: () => void;
+      const paused = new Promise<void>((resolve) => {
+        observed = resolve;
+      });
+      const resume = new Promise<void>((resolve) => {
+        proceed = resolve;
+      });
+      plans.status = async (...args) => {
+        const result = await status(...args);
+        observed();
+        await resume;
+        return result;
+      };
+      const request = read();
+      try {
+        await Promise.race([
+          paused,
+          new Promise<never>((_, reject) => {
+            const timer = setTimeout(
+              () => reject(new Error('Consulta de plano não iniciou.')),
+              3000,
+            );
+            timer.unref();
+          }),
+        ]);
+        await prisma.user.update({
+          where: { id: users[0] },
+          data: { academicTestActive: false },
+        });
+        await change();
+      } finally {
+        plans.status = status;
+        proceed();
+      }
+      return request;
+    }
+    const beforeClassroom = await checkSnapshot(
+      () => classrooms.list(users[0]),
+      async () => {
+        await prisma.classroom.create({
+          data: {
+            id: concurrentClassroomId,
+            name: 'Turma posterior',
+            mentorId: users[0],
+          },
+        });
+      },
+    );
+    assert.deepEqual(
+      beforeClassroom.map(({ id }) => id),
+      [classroomId],
+    );
+    await assert.rejects(classrooms.list(users[0]), ForbiddenException);
+
+    await prisma.user.update({
+      where: { id: users[0] },
+      data: { academicTestActive: true },
+    });
+    const beforeMembership = await checkSnapshot(
+      () => classrooms.members(users[0], classroomId),
+      async () => {
+        await prisma.classroomMember.create({
+          data: { classroomId, userId: users[1] },
+        });
+      },
+    );
+    assert.deepEqual(beforeMembership, []);
+    await assert.rejects(
+      classrooms.members(users[0], classroomId),
+      ForbiddenException,
+    );
+  } finally {
+    plans.status = status;
+    await prisma.classroom.deleteMany({
+      where: { id: { in: [classroomId, concurrentClassroomId] } },
+    });
+  }
 });

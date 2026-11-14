@@ -167,6 +167,80 @@ int main(void) {
         },
       ],
     },
+    {
+      slug: 'strings-em-c',
+      title: 'Strings em C',
+      kind: 'THEORY' as const,
+      position: 20,
+      content:
+        'Uma string em C é uma sequência de caracteres em um vetor char, terminada pelo caractere especial \\0. O terminador também ocupa espaço: char palavra[101] pode guardar até 100 caracteres mais o terminador. Para ler uma palavra sem espaços, scanf("%100s", palavra) limita a leitura a 100 caracteres e acrescenta o terminador. Em um laço, é possível percorrer a string até encontrar \\0.\n\nExemplo completo:\n' +
+        String.raw`#include <stdio.h>
+
+int main(void) {
+    char palavra[101];
+    int tamanho = 0;
+    scanf("%100s", palavra);
+    while (palavra[tamanho] != '\0') {
+        tamanho++;
+    }
+    printf("%d\n", tamanho);
+    return 0;
+}` +
+        '\n\nPara a entrada casa, o programa imprime 4 seguido de uma quebra de linha. Nesta sequência, as entradas são palavras formadas somente por letras minúsculas sem acentos; a leitura de linhas com espaços pode ser tratada em outro conteúdo.',
+      starterCode: null,
+      cases: [],
+    },
+    {
+      slug: 'tamanho-da-palavra',
+      title: 'Tamanho da palavra',
+      kind: 'CODING' as const,
+      position: 21,
+      content:
+        'Leia uma palavra de 1 a 100 letras minúsculas sem acentos. Imprima quantas letras ela possui, seguidas de uma quebra de linha. Não imprima mensagens adicionais. Exemplo: entrada casa, saída 4.' +
+        outputOnlyNotice,
+      starterCode,
+      cases: [
+        { stdin: 'casa\n', expectedOutput: '4\n' },
+        { stdin: 'a\n', expectedOutput: '1\n' },
+        { stdin: 'programacao\n', expectedOutput: '11\n' },
+        { stdin: `${'a'.repeat(100)}\n`, expectedOutput: '100\n' },
+      ],
+    },
+    {
+      slug: 'contar-vogais',
+      title: 'Contar vogais',
+      kind: 'CODING' as const,
+      position: 22,
+      content:
+        'Leia uma palavra de 1 a 100 letras minúsculas sem acentos. Conte quantas letras são vogais (a, e, i, o ou u) e imprima o total seguido de uma quebra de linha. Não imprima mensagens adicionais. Exemplo: entrada banana, saída 3.' +
+        outputOnlyNotice,
+      starterCode,
+      cases: [
+        { stdin: 'banana\n', expectedOutput: '3\n' },
+        { stdin: 'rhythm\n', expectedOutput: '0\n' },
+        { stdin: 'aeiou\n', expectedOutput: '5\n' },
+        { stdin: `${'a'.repeat(100)}\n`, expectedOutput: '100\n' },
+      ],
+    },
+    {
+      slug: 'palavra-invertida',
+      title: 'Palavra invertida',
+      kind: 'CODING' as const,
+      position: 23,
+      content:
+        'Leia uma palavra de 1 a 100 letras minúsculas sem acentos. Imprima suas letras na ordem inversa, seguidas de uma quebra de linha. Não imprima mensagens adicionais. Exemplo: entrada casa, saída asac.' +
+        outputOnlyNotice,
+      starterCode,
+      cases: [
+        { stdin: 'casa\n', expectedOutput: 'asac\n' },
+        { stdin: 'a\n', expectedOutput: 'a\n' },
+        { stdin: 'arara\n', expectedOutput: 'arara\n' },
+        {
+          stdin: `${'a'.repeat(99)}b\n`,
+          expectedOutput: `b${'a'.repeat(99)}\n`,
+        },
+      ],
+    },
   ];
   return approvedActivities;
 }

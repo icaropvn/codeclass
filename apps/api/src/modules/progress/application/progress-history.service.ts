@@ -4,6 +4,7 @@ import {
   type SubmissionStatus,
 } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../platform/database/prisma.service';
+import { ContentAccessService } from '../../plans/application/content-access.service';
 
 type EventKind = 'SUBMISSION' | 'COMPLETION';
 type Cursor = { time: Date; kind: EventKind; id: string };
@@ -64,112 +65,133 @@ function encodeCursor(event: HistoryEvent) {
 
 @Injectable()
 export class ProgressHistoryService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(ContentAccessService) private readonly access: ContentAccessService,
+  ) {}
 
   async list(userId: string, cursorValue?: string) {
     const cursor = parseCursor(cursorValue);
-    const submissionsWhere: Prisma.SubmissionWhereInput = { userId };
-    const completionsWhere: Prisma.ActivityCompletionWhereInput = { userId };
-    if (cursor) {
-      const subEqual = equalTimeFilter('SUBMISSION', cursor);
-      const completionEqual = equalTimeFilter('COMPLETION', cursor);
-      submissionsWhere.OR = [
-        { createdAt: { lt: cursor.time } },
-        ...(subEqual ? [{ createdAt: cursor.time, ...subEqual }] : []),
-      ];
-      completionsWhere.OR = [
-        { completedAt: { lt: cursor.time } },
-        ...(completionEqual
-          ? [{ completedAt: cursor.time, ...completionEqual }]
-          : []),
-      ];
-    }
-    const activity = {
-      select: {
-        id: true,
-        trackId: true,
-        published: true,
-        track: { select: { published: true } },
+    return this.access.transaction(
+      async (tx) => {
+        const submissionsWhere: Prisma.SubmissionWhereInput = { userId };
+        const completionsWhere: Prisma.ActivityCompletionWhereInput = {
+          userId,
+        };
+        if (cursor) {
+          const subEqual = equalTimeFilter('SUBMISSION', cursor);
+          const completionEqual = equalTimeFilter('COMPLETION', cursor);
+          submissionsWhere.OR = [
+            { createdAt: { lt: cursor.time } },
+            ...(subEqual ? [{ createdAt: cursor.time, ...subEqual }] : []),
+          ];
+          completionsWhere.OR = [
+            { completedAt: { lt: cursor.time } },
+            ...(completionEqual
+              ? [{ completedAt: cursor.time, ...completionEqual }]
+              : []),
+          ];
+        }
+        const activity = {
+          select: {
+            id: true,
+            trackId: true,
+            published: true,
+            track: { select: { published: true } },
+          },
+        } as const;
+        const [submissions, completions] = await Promise.all([
+          tx.submission.findMany({
+            where: submissionsWhere,
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            take: 21,
+            select: {
+              id: true,
+              createdAt: true,
+              status: true,
+              activityTitle: true,
+              trackTitle: true,
+              activity,
+            },
+          }),
+          tx.activityCompletion.findMany({
+            where: completionsWhere,
+            orderBy: [{ completedAt: 'desc' }, { id: 'desc' }],
+            take: 21,
+            select: {
+              id: true,
+              completedAt: true,
+              xp: true,
+              points: true,
+              activityTitle: true,
+              trackTitle: true,
+              activity,
+            },
+          }),
+        ]);
+        const scope = await this.access.where(userId, tx);
+        const candidates = [
+          ...new Set(
+            [...submissions, ...completions].map((item) => item.activity.id),
+          ),
+        ];
+        const allowed = new Set(
+          (
+            await tx.activity.findMany({
+              where: {
+                id: { in: candidates },
+                published: true,
+                track: { published: true },
+                AND: [scope],
+              },
+              select: { id: true },
+            })
+          ).map(({ id }) => id),
+        );
+        const events: HistoryEvent[] = [
+          ...submissions.map((item): HistoryEvent => ({
+            id: item.id,
+            kind: 'SUBMISSION',
+            occurredAt: item.createdAt,
+            activityTitle: item.activityTitle,
+            trackTitle: item.trackTitle,
+            status: item.status,
+            xp: null,
+            points: null,
+            activityId: allowed.has(item.activity.id) ? item.activity.id : null,
+            trackId: allowed.has(item.activity.id)
+              ? item.activity.trackId
+              : null,
+          })),
+          ...completions.map((item): HistoryEvent => ({
+            id: item.id,
+            kind: 'COMPLETION',
+            occurredAt: item.completedAt,
+            activityTitle: item.activityTitle,
+            trackTitle: item.trackTitle,
+            status: null,
+            xp: item.xp,
+            points: item.points,
+            activityId: allowed.has(item.activity.id) ? item.activity.id : null,
+            trackId: allowed.has(item.activity.id)
+              ? item.activity.trackId
+              : null,
+          })),
+        ];
+        events.sort(
+          (a, b) =>
+            b.occurredAt.getTime() - a.occurredAt.getTime() ||
+            (a.kind === b.kind ? 0 : a.kind > b.kind ? -1 : 1) ||
+            (a.id === b.id ? 0 : a.id > b.id ? -1 : 1),
+        );
+        const items = events.slice(0, 20);
+        return {
+          items,
+          nextCursor:
+            events.length > 20 ? encodeCursor(items[items.length - 1]) : null,
+        };
       },
-    } as const;
-    const [submissions, completions] = await Promise.all([
-      this.prisma.submission.findMany({
-        where: submissionsWhere,
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        take: 21,
-        select: {
-          id: true,
-          createdAt: true,
-          status: true,
-          activityTitle: true,
-          trackTitle: true,
-          activity,
-        },
-      }),
-      this.prisma.activityCompletion.findMany({
-        where: completionsWhere,
-        orderBy: [{ completedAt: 'desc' }, { id: 'desc' }],
-        take: 21,
-        select: {
-          id: true,
-          completedAt: true,
-          xp: true,
-          points: true,
-          activityTitle: true,
-          trackTitle: true,
-          activity,
-        },
-      }),
-    ]);
-    const events: HistoryEvent[] = [
-      ...submissions.map((item): HistoryEvent => ({
-        id: item.id,
-        kind: 'SUBMISSION',
-        occurredAt: item.createdAt,
-        activityTitle: item.activityTitle,
-        trackTitle: item.trackTitle,
-        status: item.status,
-        xp: null,
-        points: null,
-        activityId:
-          item.activity.published && item.activity.track.published
-            ? item.activity.id
-            : null,
-        trackId:
-          item.activity.published && item.activity.track.published
-            ? item.activity.trackId
-            : null,
-      })),
-      ...completions.map((item): HistoryEvent => ({
-        id: item.id,
-        kind: 'COMPLETION',
-        occurredAt: item.completedAt,
-        activityTitle: item.activityTitle,
-        trackTitle: item.trackTitle,
-        status: null,
-        xp: item.xp,
-        points: item.points,
-        activityId:
-          item.activity.published && item.activity.track.published
-            ? item.activity.id
-            : null,
-        trackId:
-          item.activity.published && item.activity.track.published
-            ? item.activity.trackId
-            : null,
-      })),
-    ];
-    events.sort(
-      (a, b) =>
-        b.occurredAt.getTime() - a.occurredAt.getTime() ||
-        (a.kind === b.kind ? 0 : a.kind > b.kind ? -1 : 1) ||
-        (a.id === b.id ? 0 : a.id > b.id ? -1 : 1),
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
-    const items = events.slice(0, 20);
-    return {
-      items,
-      nextCursor:
-        events.length > 20 ? encodeCursor(items[items.length - 1]) : null,
-    };
   }
 }

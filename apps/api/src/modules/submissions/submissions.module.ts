@@ -4,9 +4,10 @@ import { DatabaseModule } from '../../platform/database/database.module';
 import { SubmissionsService } from './application/submissions.service';
 import { SubmissionsController } from './presentation/submissions.controller';
 import { SubmissionRateGuard } from './presentation/submissions.guard';
+import { PlansModule } from '../plans/plans.module';
 
 @Module({
-  imports: [DatabaseModule, AuthModule],
+  imports: [DatabaseModule, AuthModule, PlansModule],
   providers: [SubmissionsService, SubmissionRateGuard],
   controllers: [SubmissionsController],
 })
