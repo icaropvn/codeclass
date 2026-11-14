@@ -21,6 +21,11 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
     throw new Error('O teste exige banco isolado.');
   const client = new Client({ connectionString: database.toString() });
   await client.connect();
+  const totalActivities = (
+    await client.query(
+      `SELECT count(*)::int AS total FROM "Activity" a JOIN "LearningTrack" t ON t.id = a."trackId" WHERE t.slug = 'introducao-a-c' AND t.published = true AND a.published = true`,
+    )
+  ).rows[0].total as number;
   const realExecutor = process.env.E2E_REAL_JUDGE0 === '1';
   const workerArgs = realExecutor
     ? [
@@ -118,9 +123,12 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
     await expect(progress).toContainText('10 XP');
     await expect(
       page.getByRole('region', { name: 'Progresso por trilha' }),
-    ).toContainText('1 de 10 atividades');
+    ).toContainText(`1 de ${totalActivities} atividades`);
     await expect(completionMeter).toHaveAttribute('value', '1');
-    await expect(completionMeter).toHaveAttribute('max', '10');
+    await expect(completionMeter).toHaveAttribute(
+      'max',
+      String(totalActivities),
+    );
     const accuracy = page.getByRole('region', {
       name: 'Taxa de acerto por trilha',
     });
@@ -177,7 +185,7 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
     await expect(progress).toContainText('2 atividades concluídas');
     await expect(
       page.getByRole('region', { name: 'Progresso por trilha' }),
-    ).toContainText('2 de 10 atividades');
+    ).toContainText(`2 de ${totalActivities} atividades`);
     await expect(accuracy).toContainText('1 de 2 tentativas');
     await expect(accuracyMeter).toHaveAttribute('value', '1');
     await expect(accuracyMeter).toHaveAttribute('max', '2');

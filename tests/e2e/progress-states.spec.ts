@@ -10,6 +10,11 @@ test('painel diferencia ausência de dados de falhas e permite recuperar cada in
     throw new Error('O teste exige banco isolado.');
   const client = new Client({ connectionString: database.toString() });
   await client.connect();
+  const totalActivities = (
+    await client.query(
+      `SELECT count(*)::int AS total FROM "Activity" a JOIN "LearningTrack" t ON t.id = a."trackId" WHERE t.slug = 'introducao-a-c' AND t.published = true AND a.published = true`,
+    )
+  ).rows[0].total as number;
   const email = `${randomUUID()}@example.test`;
   const password = 'Senha de teste longa e segura';
   try {
@@ -65,7 +70,7 @@ test('painel diferencia ausência de dados de falhas e permite recuperar cada in
         name: 'Progresso por trilha',
         path: paths.completion,
         error: 'Não foi possível carregar o progresso das trilhas.',
-        empty: '0 de 10 atividades',
+        empty: `0 de ${totalActivities} atividades`,
       },
       {
         name: 'Sequência de estudos',

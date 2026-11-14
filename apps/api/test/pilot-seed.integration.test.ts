@@ -4,6 +4,18 @@ import { test } from 'node:test';
 import { PrismaService } from '../src/platform/database/prisma.service';
 import { createApp } from '../src/create-app';
 
+const reviewedSlugs = [
+  'funcoes-em-c',
+  'quadrado-com-funcao',
+  'vetores-em-c',
+  'soma-de-vetor',
+  'matrizes-em-c',
+  'diagonal-principal',
+  'maior-valor-vetor',
+  'busca-linear-vetor',
+  'soma-colunas-matriz',
+];
+
 function seed() {
   execFileSync(process.execPath, ['--import', 'tsx', 'prisma/seed.ts'], {
     stdio: 'pipe',
@@ -17,7 +29,34 @@ test('configura o caso piloto de modo idempotente sem substituir edição existe
   let original:
     { id: string; content: string; gradingRevision: number | null } | undefined;
   try {
+    const existing = await prisma.activity.findMany({
+      where: { track: { slug: 'introducao-a-c' }, slug: { in: reviewedSlugs } },
+      select: { slug: true },
+    });
     seed();
+    const inserted = await prisma.activity.findMany({
+      where: {
+        track: { slug: 'introducao-a-c' },
+        slug: {
+          in: reviewedSlugs.filter(
+            (slug) => !existing.some((item) => item.slug === slug),
+          ),
+        },
+      },
+    });
+    assert.ok(inserted.every((activity) => activity.published));
+    assert.ok(
+      inserted
+        .filter((activity) => activity.kind === 'CODING')
+        .every((activity) =>
+          activity.content.includes('não confirma a estrutura do código'),
+        ),
+    );
+    for (const slug of ['funcoes-em-c', 'vetores-em-c', 'matrizes-em-c']) {
+      const activity = inserted.find((item) => item.slug === slug);
+      if (activity)
+        assert.ok(activity.content.includes('#include <stdio.h>\n'));
+    }
     const activity = await prisma.activity.findFirstOrThrow({
       where: { slug: 'ola-mundo', track: { slug: 'introducao-a-c' } },
       select: { id: true, content: true, gradingRevision: true },
@@ -89,7 +128,11 @@ test('amplia a trilha com casos variados sem expor dados privados nem sobrescrev
         },
       },
     });
-    assert.equal(track.activities.filter((item) => item.published).length, 10);
+    assert.equal(
+      track.activities.filter((item) => item.position <= 10 && item.published)
+        .length,
+      10,
+    );
     for (const [slug, calculate] of Object.entries(calculations)) {
       const activity = track.activities.find((item) => item.slug === slug);
       assert.ok(activity);
@@ -157,35 +200,35 @@ test('amplia a trilha com casos variados sem expor dados privados nem sobrescrev
   }
 });
 
-test('prepara novos conteúdos de C como rascunhos privados e mantém seus casos ao repetir o seed', async () => {
+test('prepara conteúdos aprovados e preserva atividades existentes ao repetir o seed', async () => {
   assert.ok(new URL(process.env.DATABASE_URL ?? '').pathname.endsWith('_test'));
   const prisma = new PrismaService();
   await prisma.$connect();
   let app: Awaited<ReturnType<typeof createApp>> | undefined;
   try {
+    const existing = await prisma.activity.findMany({
+      where: { track: { slug: 'introducao-a-c' }, slug: { in: reviewedSlugs } },
+      select: { slug: true, published: true, content: true },
+    });
     seed();
     seed();
     const activities = await prisma.activity.findMany({
       where: {
         track: { slug: 'introducao-a-c' },
         slug: {
-          in: [
-            'funcoes-em-c',
-            'quadrado-com-funcao',
-            'vetores-em-c',
-            'soma-de-vetor',
-            'matrizes-em-c',
-            'diagonal-principal',
-            'maior-valor-vetor',
-            'busca-linear-vetor',
-            'soma-colunas-matriz',
-          ],
+          in: reviewedSlugs,
         },
       },
       include: { testCases: true },
     });
     assert.equal(activities.length, 9);
-    assert.ok(activities.every((activity) => !activity.published));
+    for (const activity of activities) {
+      const before = existing.find((item) => item.slug === activity.slug);
+      if (before) {
+        assert.equal(activity.published, before.published);
+        assert.equal(activity.content, before.content);
+      } else assert.equal(activity.published, true);
+    }
     const calculations: Record<string, (input: number[]) => number | string> = {
       'quadrado-com-funcao': ([n]) => n * n,
       'soma-de-vetor': ([n, ...values]) =>
@@ -216,7 +259,10 @@ test('prepara novos conteúdos de C como rascunhos privados e mantém seus casos
       const response = await fetch(
         `${base}/api/tracks/${activity.trackId}/activities/${activity.id}`,
       );
-      assert.equal(response.status, 404);
+      assert.equal(response.status, activity.published ? 200 : 404);
+      const body = await response.text();
+      assert.ok(!body.includes('expectedOutput'));
+      assert.ok(!body.includes('testCases'));
     }
   } finally {
     if (app) await app.close();

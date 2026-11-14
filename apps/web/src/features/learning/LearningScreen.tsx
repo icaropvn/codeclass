@@ -204,7 +204,7 @@ export function LearningScreen() {
       {activity && (
         <article aria-labelledby="activity-title">
           <h2 id="activity-title">{activity.title}</h2>
-          <p>{activity.content}</p>
+          <p style={{ whiteSpace: 'pre-wrap' }}>{activity.content}</p>
           {activity.kind === 'CODING' && user ? (
             <Suspense fallback={<p role="status">Carregando editor...</p>}>
               <DraftEditor
