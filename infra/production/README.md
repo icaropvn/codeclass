@@ -36,7 +36,7 @@ Instale restic no servidor, configure um repositório externo criptografado e ex
 
 Restauração: `restic dump latest codeclass.dump > /secure/restore.dump`; confira com `pg_restore --list`. Restaure primeiro em um banco vazio separado, usando `pg_restore --exit-on-error --no-owner --dbname <destino> /secure/restore.dump`. Valide contagens, login fictício, tentativas e recompensas antes de qualquer troca. Não teste restauração sobre o banco em uso. O teste automatizado local continua disponível em `scripts/test-backup.mjs`.
 
-Execute o serviço `monitor` a cada minuto via agendador externo e alerte em saída diferente de zero. Ele detecta ausência de heartbeat por dois minutos, tentativa pendente há mais de dez minutos e falhas recentes do executor. `/api/operations/status` fornece detalhes somente a administradores. Logs JSON não incluem corpos, cookies, código, gabaritos ou credenciais. Envie logs e alertas para armazenamento fora da aplicação; dimensione retenção e destinatários na contratação.
+Execute o serviço `monitor` a cada minuto via agendador externo e alerte em saída diferente de zero. Ele detecta ausência de heartbeat por dois minutos, tentativa pendente há mais de dez minutos e falhas do executor registradas nos últimos 15 minutos, inclusive em tentativas mais antigas. `/api/operations/status` fornece detalhes somente a administradores. Logs JSON não incluem corpos, cookies, código, gabaritos ou credenciais. Envie logs e alertas para armazenamento fora da aplicação; dimensione retenção e destinatários na contratação.
 
 ## Aceite antes de abrir acesso
 

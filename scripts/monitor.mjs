@@ -1,4 +1,5 @@
 import { PrismaService } from '../apps/api/dist/platform/database/prisma.service.js';
+import { countRecentExecutorFailures } from '../apps/api/dist/platform/health/executor-alerts.js';
 const prisma = new PrismaService();
 try {
   await prisma.$connect();
@@ -10,12 +11,7 @@ try {
     orderBy: { createdAt: 'asc' },
     select: { createdAt: true },
   });
-  const recentErrors = await prisma.submission.count({
-    where: {
-      status: { in: ['UNKNOWN', 'EXECUTOR_ERROR'] },
-      createdAt: { gte: new Date(Date.now() - 15 * 60000) },
-    },
-  });
+  const recentErrors = await countRecentExecutorFailures(prisma, new Date());
   const failed =
     !heartbeat ||
     Date.now() - heartbeat.updatedAt.getTime() > 120000 ||

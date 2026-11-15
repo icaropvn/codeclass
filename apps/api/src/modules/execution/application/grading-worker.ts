@@ -99,6 +99,7 @@ export class GradingWorker {
         status,
         leaseOwner: null,
         leaseUntil: null,
+        // Terminal executor failures use this instant for operational alerts.
         nextCheckAt: new Date(this.now().getTime() + delayMs),
       });
     });

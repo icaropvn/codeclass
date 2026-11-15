@@ -10,6 +10,7 @@ import {
   type ExecutionStatus,
 } from '../src/modules/execution/infrastructure/judge0-client';
 import { PrismaService } from '../src/platform/database/prisma.service';
+import { countRecentExecutorFailures } from '../src/platform/health/executor-alerts';
 
 const prisma = new PrismaService();
 const userId = randomUUID();
@@ -342,6 +343,49 @@ test('encerra como falha após cinco minutos sem resultado e não concede recomp
     'EXECUTOR_ERROR',
   );
   assert.equal(await prisma.activityCompletion.count({ where: { userId } }), 0);
+});
+
+test('monitor alerta por falhas recentes mesmo em tentativas antigas', async () => {
+  time = new Date();
+  const baseline = await countRecentExecutorFailures(prisma, now());
+  const uncertain = await submission();
+  await prisma.submission.update({
+    where: { id: uncertain.id },
+    data: { createdAt: new Date(now().getTime() - 60 * 60000) },
+  });
+  const firstExecutor = new FakeExecutor();
+  firstExecutor.send = async () => {
+    throw new ExecutionRequestError('unknown');
+  };
+  await new GradingWorker(prisma, firstExecutor, now).processOnce();
+
+  const failed = await submission();
+  await prisma.submission.update({
+    where: { id: failed.id },
+    data: { createdAt: new Date(now().getTime() - 60 * 60000) },
+  });
+  const secondExecutor = new FakeExecutor();
+  secondExecutor.lookup = async () => 'executor_error';
+  const worker = new GradingWorker(prisma, secondExecutor, now);
+  await worker.processOnce();
+  advance(1000);
+  await worker.processOnce();
+  assert.equal(
+    (await prisma.submission.findUniqueOrThrow({ where: { id: uncertain.id } }))
+      .status,
+    'UNKNOWN',
+  );
+  assert.equal(
+    (await prisma.submission.findUniqueOrThrow({ where: { id: failed.id } }))
+      .status,
+    'EXECUTOR_ERROR',
+  );
+  assert.equal(await countRecentExecutorFailures(prisma, now()), baseline + 2);
+  await prisma.submission.updateMany({
+    where: { id: { in: [uncertain.id, failed.id] } },
+    data: { nextCheckAt: new Date(now().getTime() - 16 * 60000) },
+  });
+  assert.equal(await countRecentExecutorFailures(prisma, now()), baseline);
 });
 
 test('um envio atrasado não sobrescreve resultado incerto após perda da concessão', async () => {
