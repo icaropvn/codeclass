@@ -1,3 +1,4 @@
+import { awardAchievements } from '../../assessments/achievements';
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../../platform/database/prisma.service';
 import { validateTimeZone } from '../../../platform/time-zone';
@@ -41,7 +42,7 @@ export class ProgressService {
       FROM "Submission" s
       JOIN "Activity" a ON a.id = s."activityId"
       JOIN "LearningTrack" t ON t.id = a."trackId"
-      WHERE s."userId" = ${userId}::uuid
+      WHERE s."rewardEligible" = true AND s."userId" = ${userId}::uuid
         AND s.status IN ('ACCEPTED', 'WRONG_ANSWER', 'COMPILATION_ERROR', 'RUNTIME_ERROR', 'TIME_LIMIT')
       GROUP BY t.id, t.title
       ORDER BY t.title, t.id
@@ -82,7 +83,7 @@ export class ProgressService {
     const rows = await this.prisma.$queryRaw<Array<{ days: number }>>`
       WITH local_days AS (
         SELECT DISTINCT ("createdAt" AT TIME ZONE 'UTC' AT TIME ZONE ${timeZone})::date AS day
-        FROM "Submission" WHERE "userId" = ${userId}::uuid
+        FROM "Submission" WHERE "rewardEligible" = true AND "userId" = ${userId}::uuid
       ), ranked AS (
         SELECT day, row_number() OVER (ORDER BY day DESC)::int AS position
         FROM local_days WHERE day <= (CURRENT_TIMESTAMP AT TIME ZONE ${timeZone})::date
@@ -135,6 +136,7 @@ export class ProgressService {
   async completeTheory(userId: string, trackId: string, activityId: string) {
     return this.access.transaction(
       async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "User" WHERE id=${userId}::uuid FOR UPDATE`;
         const activity = await this.requireActivity(
           userId,
           trackId,
@@ -155,6 +157,7 @@ export class ProgressService {
           ],
           skipDuplicates: true,
         });
+        await awardAchievements(tx, userId);
         return { completed: true };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },

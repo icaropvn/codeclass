@@ -68,7 +68,7 @@ test('instalação nova preserva versões iniciais e deixa exercícios de arquiv
     }
     assert.deepEqual(
       activities.filter((item) => !item.published).map((item) => item.slug),
-      ['inteiro-em-arquivo-temporario', 'soma-em-arquivo-temporario'],
+      [],
     );
     const answers: Record<string, (parts: string[]) => string> = {
       'troca-de-dois-inteiros': ([a, b]) => `${b} ${a}`,

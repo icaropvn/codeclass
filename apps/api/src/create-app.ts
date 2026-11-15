@@ -1,15 +1,44 @@
+import { randomUUID } from 'node:crypto';
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
-import { ValidationPipe } from '@nestjs/common';
+import { ConsoleLogger, ValidationPipe } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 import { AppModule } from './app.module';
 
 export async function createApp() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create(AppModule, {
+    rawBody: true,
+    ...(process.env.NODE_ENV === 'production'
+      ? { logger: new ConsoleLogger({ json: true }) }
+      : {}),
+  });
   app.setGlobalPrefix('api');
+  if (process.env.NODE_ENV === 'production')
+    app.getHttpAdapter().getInstance().set('trust proxy', 1);
   app.use(helmet());
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const requestId = randomUUID();
+    res.setHeader('X-Request-Id', requestId);
+    const start = Date.now();
+    res.once('finish', () => {
+      if (process.env.NODE_ENV === 'production')
+        console.log(
+          JSON.stringify({
+            event: 'http',
+            requestId,
+            method: req.method,
+            route: req.route?.path ?? 'unmatched',
+            status: res.statusCode,
+            durationMs: Date.now() - start,
+          }),
+        );
+    });
+    if (req.path.startsWith('/api/'))
+      res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
   app.use('/api/auth', (_req: Request, res: Response, next: NextFunction) => {
     res.setHeader('Cache-Control', 'no-store');
     next();

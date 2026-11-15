@@ -145,7 +145,7 @@ int main(void) {
       title: 'Inteiro em arquivo temporário',
       kind: 'CODING' as const,
       position: 31,
-      published: false,
+      published: true,
       content:
         'Leia um inteiro entre -1000 e 1000. Grave esse valor em texto em um arquivo temporário, volte ao começo, leia o valor do arquivo e imprima-o seguido de uma quebra de linha. Verifique a criação do arquivo e as operações de escrita e leitura. Não imprima mensagens adicionais na saída padrão. Exemplo: entrada 42, saída 42. A correção verifica a saída e não confirma o uso do arquivo.',
       starterCode,
@@ -161,7 +161,7 @@ int main(void) {
       title: 'Soma de valores em arquivo temporário',
       kind: 'CODING' as const,
       position: 32,
-      published: false,
+      published: true,
       content:
         'Leia um inteiro n entre 1 e 5 e, em seguida, n inteiros entre -1000 e 1000. Grave os valores em texto em um arquivo temporário, volte ao começo e leia-os para calcular sua soma. Imprima a soma seguida de uma quebra de linha. Verifique a criação do arquivo e as operações de escrita e leitura. Não imprima mensagens adicionais na saída padrão. Exemplo: entrada 3 2 -1 4, saída 5. A correção verifica a saída e não confirma o uso do arquivo.',
       starterCode,

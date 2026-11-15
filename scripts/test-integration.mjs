@@ -9,7 +9,11 @@ if (!databaseUrl || !new URL(databaseUrl).pathname.endsWith('_test')) {
 if (databaseUrl === process.env.DATABASE_URL) {
   throw new Error('O banco de teste deve ser diferente do banco da aplicacao.');
 }
-const env = { ...process.env, DATABASE_URL: databaseUrl };
+const env = {
+  ...process.env,
+  DATABASE_URL: databaseUrl,
+  BILLING_MODE: 'disabled',
+};
 for (const script of ['db:migrate', 'test:integration']) {
   const result = spawnSync('npm', ['run', script, '-w', '@codeclass/api'], {
     env,

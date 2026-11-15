@@ -327,3 +327,40 @@ test('rejeita origem não local, identificador inseguro e resposta de estado inv
       error instanceof ExecutionRequestError && error.outcome === 'unavailable',
   );
 });
+
+test('limita resposta do executor antes de interpretar JSON', async () => {
+  const client = new Judge0Client(
+    origin,
+    token,
+    async () => new Response('x'.repeat(2 * 1024 * 1024 + 1)),
+  );
+  await assert.rejects(client.findCLanguageId(), ExecutionRequestError);
+});
+
+test('produção exige origem privada HTTPS e registro vigente de avaliação', async () => {
+  const { configuredJudge0Client } =
+    await import('../src/modules/execution/infrastructure/judge0-client.js');
+  const env = {
+    NODE_ENV: 'production',
+    EXECUTOR_MODE: 'validated-private',
+    JUDGE0_PRIVATE_ORIGIN: 'https://judge.internal',
+    JUDGE0_URL: 'https://judge.internal',
+    JUDGE0_AUTH_TOKEN: token,
+    EXECUTOR_REVIEW_ID: 'review-fixture',
+    EXECUTOR_REVIEW_EXPIRES_AT: new Date(Date.now() + 60000).toISOString(),
+    EXECUTOR_APPROVED_IMAGE: `sha256:${'a'.repeat(64)}`,
+  };
+  assert.doesNotThrow(() => configuredJudge0Client(env));
+  for (const patch of [
+    { EXECUTOR_REVIEW_ID: '' },
+    { EXECUTOR_REVIEW_EXPIRES_AT: new Date(0).toISOString() },
+    { JUDGE0_URL: 'http://judge.internal' },
+    {
+      JUDGE0_PRIVATE_ORIGIN: 'https://public.example.com',
+      JUDGE0_URL: 'https://public.example.com',
+    },
+    { EXECUTOR_MODE: 'local' },
+    { EXECUTOR_APPROVED_IMAGE: 'latest' },
+  ])
+    assert.throws(() => configuredJudge0Client({ ...env, ...patch }));
+});

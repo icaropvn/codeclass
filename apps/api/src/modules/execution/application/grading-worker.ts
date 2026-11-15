@@ -1,3 +1,4 @@
+import { awardAchievements } from '../../assessments/achievements';
 import { randomUUID } from 'node:crypto';
 import {
   Prisma,
@@ -151,8 +152,11 @@ export class GradingWorker {
     activityId: string,
     activityTitle: string,
     trackTitle: string,
+    rewardEligible: boolean,
   ) {
     await this.prisma.$transaction(async (tx) => {
+      if (final && rewardEligible)
+        await tx.$queryRaw`SELECT id FROM "User" WHERE id=${userId}::uuid FOR UPDATE`;
       await this.owned(tx, id, owner, {
         status: final ? 'ACCEPTED' : 'QUEUED',
         leaseOwner: null,
@@ -164,8 +168,9 @@ export class GradingWorker {
         data: { status: 'ACCEPTED' },
       });
       if (updated.count !== 1) throw new LeaseLostError();
-      if (final) {
+      if (final && rewardEligible) {
         await tx.$executeRaw`INSERT INTO "ActivityCompletion" ("id", "userId", "activityId", "submissionId", "activityTitle", "trackTitle", "xp", "points") VALUES (${randomUUID()}::uuid, ${userId}::uuid, ${activityId}::uuid, ${id}::uuid, ${activityTitle}, ${trackTitle}, ${XP_PER_ACTIVITY}, ${POINTS_PER_ACTIVITY}) ON CONFLICT ("userId", "activityId") DO NOTHING`;
+        await awardAchievements(tx, userId);
       }
     });
   }
@@ -179,6 +184,7 @@ export class GradingWorker {
         where: { id, leaseOwner: owner, status: 'RUNNING' },
         select: {
           id: true,
+          rewardEligible: true,
           userId: true,
           activityId: true,
           sourceCode: true,
@@ -277,6 +283,7 @@ export class GradingWorker {
           submission.activityId,
           submission.activityTitle,
           submission.trackTitle,
+          submission.rewardEligible,
         );
       } else {
         await this.release(

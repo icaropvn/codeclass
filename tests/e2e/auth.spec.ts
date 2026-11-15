@@ -155,6 +155,9 @@ test('aluno cria conta, entra, sai e recupera senha', async ({
       .getByRole('button', { name: 'Abrir atividade' })
       .click();
     await page.getByRole('button', { name: 'Marcar como concluída' }).click();
+    await expect(
+      page.getByRole('region', { name: 'Conclusão da atividade' }),
+    ).toContainText('Atividade concluída.');
     await studentClasses
       .getByRole('button', { name: 'Consultar atividades da turma' })
       .click();

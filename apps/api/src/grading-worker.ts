@@ -1,17 +1,12 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { PrismaService } from './platform/database/prisma.service';
-import { Judge0Client } from './modules/execution/infrastructure/judge0-client';
+import { configuredJudge0Client } from './modules/execution/infrastructure/judge0-client';
 import { GradingWorker } from './modules/execution/application/grading-worker';
 
 async function main() {
+  const executor = configuredJudge0Client();
   if (process.env.NODE_ENV === 'production')
-    throw new Error(
-      'O processamento de correções está disponível apenas para validação local.',
-    );
-  const executor = new Judge0Client(
-    process.env.JUDGE0_URL ?? 'http://127.0.0.1:2358',
-    process.env.JUDGE0_AUTH_TOKEN ?? '',
-  );
+    await executor.verifyConfiguration();
   const prisma = new PrismaService();
   await prisma.$connect();
   const worker = new GradingWorker(prisma, executor);
@@ -22,13 +17,22 @@ async function main() {
   process.once('SIGTERM', () => {
     stopping = true;
   });
-  console.log('Processador local de correções iniciado.');
+  console.log(JSON.stringify({ event: 'worker_started' }));
+  let heartbeat = 0;
   try {
     while (!stopping) {
       try {
+        if (Date.now() - heartbeat > 10000) {
+          await prisma.workerHeartbeat.upsert({
+            where: { name: 'grading' },
+            create: { name: 'grading' },
+            update: { updatedAt: new Date() },
+          });
+          heartbeat = Date.now();
+        }
         if (!(await worker.processOnce())) await delay(1000);
       } catch {
-        console.error('Falha temporária no processador de correções.');
+        console.error(JSON.stringify({ event: 'worker_error' }));
         await delay(5000);
       }
     }

@@ -11,6 +11,7 @@ datasource db {
 enum ActivityKind {
   THEORY
   CODING
+  MULTIPLE_CHOICE
 }
 
 enum ActivityVersionChange {
@@ -39,11 +40,20 @@ enum SubmissionCaseStatus {
   ACCEPTED
 }
 
+enum Difficulty {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+}
+
 model LearningTrack {
   id          String     @id @default(uuid()) @db.Uuid
   slug        String     @unique
   title       String     @db.VarChar(100)
   description String
+  topic String @default("programacao") @db.VarChar(100)
+  difficulty Difficulty @default(BEGINNER)
+  revision Int @default(1)
   position    Int        @unique
   published   Boolean    @default(false)
   activities  Activity[]
@@ -61,6 +71,8 @@ model Activity {
   kind        ActivityKind
   position    Int
   published   Boolean       @default(false)
+  choiceOptions String[] @default([])
+  correctOption Int?
   starterCode String?
   gradingRevision Int?
   versionSecret String @default(dbgenerated("gen_random_uuid()")) @db.Uuid
@@ -70,6 +82,8 @@ model Activity {
   submissions Submission[]
   testCases   ActivityTestCase[]
   versions    ActivityVersion[]
+  challenges ChallengeActivity[]
+  assessmentItems AssessmentItem[]
   completions ActivityCompletion[]
   assignments ClassroomAssignment[]
 
@@ -100,6 +114,9 @@ model User {
   memberships            ClassroomMember[]
   archivedCompletions    ClassroomArchivedCompletion[]
   archivedAttempts       ClassroomArchivedAttempt[]
+  achievements UserAchievement[]
+  assessmentRuns AssessmentRun[]
+  subscription Subscription?
   createdAt              DateTime      @default(now())
   updatedAt              DateTime      @updatedAt
 }
@@ -219,6 +236,8 @@ model Submission {
   activity   Activity         @relation(fields: [activityId], references: [id], onDelete: Restrict)
   requestKey String           @db.Uuid
   sourceCode String
+  choiceOptionsSnapshot String[] @default([])
+  rewardEligible Boolean @default(true)
   activityTitle String @db.VarChar(200)
   activityContentSnapshot String?
   starterCodeSnapshot String?
@@ -232,6 +251,7 @@ model Submission {
   leaseUntil DateTime?
   nextCheckAt DateTime        @default(now())
   completion ActivityCompletion?
+  assessmentAnswer AssessmentRunItem?
   archivedAttempts ClassroomArchivedAttempt[]
 
   @@unique([userId, requestKey])
@@ -262,6 +282,8 @@ model ActivityVersion {
   content         String
   starterCode     String?
   gradingRevision Int?
+  choiceOptions String[] @default([])
+  correctOption Int?
   testCases       Json
   createdAt       DateTime              @default(now())
 
@@ -298,4 +320,98 @@ model ActivityCompletion {
 
   @@unique([userId, activityId])
   @@index([userId, completedAt])
+}
+
+model UserAchievement {
+  userId String @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  key String @db.VarChar(100)
+  awardedAt DateTime @default(now())
+  @@id([userId, key])
+}
+model Challenge {
+  id String @id @default(uuid()) @db.Uuid
+  title String @db.VarChar(200)
+  startsAt DateTime
+  endsAt DateTime
+  published Boolean @default(false)
+  revision Int @default(1)
+  activities ChallengeActivity[]
+}
+model ChallengeActivity {
+  challengeId String @db.Uuid
+  challenge Challenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+  activityId String @db.Uuid
+  activity Activity @relation(fields: [activityId], references: [id], onDelete: Restrict)
+  position Int
+  @@id([challengeId, activityId])
+  @@unique([challengeId, position])
+}
+model Assessment {
+  id String @id @default(uuid()) @db.Uuid
+  title String @db.VarChar(200)
+  durationSeconds Int
+  published Boolean @default(false)
+  revision Int @default(1)
+  items AssessmentItem[]
+  runs AssessmentRun[]
+}
+model AssessmentItem {
+  assessmentId String @db.Uuid
+  assessment Assessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  activityId String @db.Uuid
+  activity Activity @relation(fields: [activityId], references: [id], onDelete: Restrict)
+  position Int
+  @@id([assessmentId, activityId])
+  @@unique([assessmentId, position])
+}
+model AssessmentRun {
+  id String @id @default(uuid()) @db.Uuid
+  assessmentId String @db.Uuid
+  assessment Assessment @relation(fields: [assessmentId], references: [id], onDelete: Restrict)
+  userId String @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title String
+  startedAt DateTime @default(now())
+  expiresAt DateTime
+  finishedAt DateTime?
+  items AssessmentRunItem[]
+  @@unique([userId, assessmentId])
+  @@index([finishedAt, expiresAt])
+}
+model AssessmentRunItem {
+  id String @id @default(uuid()) @db.Uuid
+  runId String @db.Uuid
+  run AssessmentRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  activityId String @db.Uuid
+  trackId String @db.Uuid
+  position Int
+  snapshot Json
+  answer String?
+  answeredAt DateTime?
+  submissionId String? @unique @db.Uuid
+  submission Submission? @relation(fields: [submissionId], references: [id], onDelete: SetNull)
+  @@unique([runId, position])
+}
+model Subscription {
+  userId String @id @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  customerId String? @unique
+  subscriptionId String? @unique
+  plan String @default("ENTUSIASTA")
+  status String @default("inactive")
+  validUntil DateTime?
+  cancelAtPeriodEnd Boolean @default(false)
+  stripeCreatedAt Int @default(0)
+  checkoutKey String? @db.Uuid
+  updatedAt DateTime @updatedAt
+}
+model BillingEvent {
+  id String @id
+  processedAt DateTime @default(now())
+}
+
+model WorkerHeartbeat {
+  name String @id
+  updatedAt DateTime @updatedAt
 }

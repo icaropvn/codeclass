@@ -11,7 +11,12 @@ if (
   );
 if (!process.env.JUDGE0_AUTH_TOKEN)
   throw new Error('Credencial local do executor ausente.');
-const env = { ...process.env, DATABASE_URL: databaseUrl, NODE_ENV: 'test' };
+const env = {
+  ...process.env,
+  DATABASE_URL: databaseUrl,
+  NODE_ENV: 'test',
+  BILLING_MODE: 'disabled',
+};
 for (const args of [
   ['run', 'db:migrate', '-w', '@codeclass/api'],
   ['run', 'db:seed', '-w', '@codeclass/api'],

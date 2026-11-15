@@ -60,6 +60,8 @@ export class Judge0Client {
     url: string,
     private readonly token: string,
     private readonly fetchImpl: typeof fetch = fetch,
+    private readonly privateOrigin?: string,
+    private readonly reviewExpiresAt?: number,
   ) {
     let parsed: URL;
     try {
@@ -68,8 +70,10 @@ export class Judge0Client {
       throw new Error('Endereço local do executor inválido.');
     }
     if (
-      parsed.protocol !== 'http:' ||
-      !['127.0.0.1', '[::1]'].includes(parsed.hostname) ||
+      (privateOrigin
+        ? parsed.protocol !== 'https:' || parsed.origin !== privateOrigin
+        : parsed.protocol !== 'http:' ||
+          !['127.0.0.1', '[::1]'].includes(parsed.hostname)) ||
       parsed.username ||
       parsed.password ||
       parsed.pathname !== '/' ||
@@ -96,13 +100,34 @@ export class Judge0Client {
         signal: AbortSignal.timeout(10000),
       });
       if (!response.ok) throw new Error();
-      return await response.json();
+      if (!response.body) throw new Error();
+      const reader = response.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let size = 0;
+      try {
+        while (true) {
+          const part = await reader.read();
+          if (part.done) break;
+          size += part.value.byteLength;
+          if (size > 2 * 1024 * 1024)
+            throw new Error('Resposta excede limite.');
+          chunks.push(part.value);
+        }
+      } finally {
+        await reader.cancel();
+      }
+      return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
     } catch {
       throw new ExecutionRequestError(outcome);
     }
   }
 
   async verifyConfiguration(): Promise<void> {
+    if (
+      this.reviewExpiresAt !== undefined &&
+      this.reviewExpiresAt <= Date.now()
+    )
+      throw new ExecutionConfigurationError();
     let anonymous: Response;
     try {
       anonymous = await this.fetchImpl(`${this.base}/languages`, {
@@ -252,4 +277,46 @@ export class Judge0Client {
         return 'executor_error';
     }
   }
+}
+
+export function configuredJudge0Client(
+  env: NodeJS.ProcessEnv = process.env,
+  fetchImpl: typeof fetch = fetch,
+) {
+  if (env.NODE_ENV !== 'production')
+    return new Judge0Client(
+      env.JUDGE0_URL ?? 'http://127.0.0.1:2358',
+      env.JUDGE0_AUTH_TOKEN ?? '',
+      fetchImpl,
+    );
+  const origin = env.JUDGE0_PRIVATE_ORIGIN ?? '';
+  let parsed: URL;
+  try {
+    parsed = new URL(origin);
+  } catch {
+    throw new Error('Origem privada do executor obrigatória.');
+  }
+  const hostname = parsed.hostname;
+  const privateHost =
+    hostname.endsWith('.internal') ||
+    /^10\.(?:\d{1,3}\.){2}\d{1,3}$/.test(hostname) ||
+    /^192\.168\.\d{1,3}\.\d{1,3}$/.test(hostname) ||
+    /^172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}$/.test(hostname);
+  if (
+    env.EXECUTOR_MODE !== 'validated-private' ||
+    !privateHost ||
+    !env.EXECUTOR_REVIEW_ID?.trim() ||
+    !/^sha256:[a-f0-9]{64}$/.test(env.EXECUTOR_APPROVED_IMAGE ?? '') ||
+    !(Date.parse(env.EXECUTOR_REVIEW_EXPIRES_AT ?? '') > Date.now())
+  )
+    throw new Error(
+      'Executor de produção exige avaliação vigente e infraestrutura privada.',
+    );
+  return new Judge0Client(
+    env.JUDGE0_URL ?? '',
+    env.JUDGE0_AUTH_TOKEN ?? '',
+    fetchImpl,
+    origin,
+    Date.parse(env.EXECUTOR_REVIEW_EXPIRES_AT!),
+  );
 }

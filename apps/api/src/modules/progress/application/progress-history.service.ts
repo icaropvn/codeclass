@@ -74,7 +74,10 @@ export class ProgressHistoryService {
     const cursor = parseCursor(cursorValue);
     return this.access.transaction(
       async (tx) => {
-        const submissionsWhere: Prisma.SubmissionWhereInput = { userId };
+        const submissionsWhere: Prisma.SubmissionWhereInput = {
+          userId,
+          rewardEligible: true,
+        };
         const completionsWhere: Prisma.ActivityCompletionWhereInput = {
           userId,
         };

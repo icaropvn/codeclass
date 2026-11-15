@@ -14,13 +14,16 @@ export class ActivitySummaryDto {
   id!: string;
   @ApiProperty()
   title!: string;
-  @ApiProperty({ enum: ['THEORY', 'CODING'] })
-  kind!: 'THEORY' | 'CODING';
+  @ApiProperty({ enum: ['THEORY', 'CODING', 'MULTIPLE_CHOICE'] })
+  kind!: 'THEORY' | 'CODING' | 'MULTIPLE_CHOICE';
   @ApiProperty({ type: 'integer' })
   position!: number;
 }
 
 export class TrackSummaryDto {
+  @ApiProperty() topic!: string;
+  @ApiProperty({ enum: ['BEGINNER', 'INTERMEDIATE', 'ADVANCED'] })
+  difficulty!: string;
   @ApiProperty({ format: 'uuid' })
   id!: string;
   @ApiProperty()
@@ -37,6 +40,7 @@ export class TrackDetailDto extends TrackSummaryDto {
 }
 
 export class ActivityDetailDto extends ActivitySummaryDto {
+  @ApiProperty({ type: [String] }) choiceOptions!: string[];
   @ApiProperty({ format: 'uuid' })
   trackId!: string;
   @ApiProperty()

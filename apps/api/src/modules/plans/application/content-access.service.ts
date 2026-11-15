@@ -3,7 +3,6 @@ import {
   Injectable,
   NotFoundException,
   ServiceUnavailableException,
-  UnauthorizedException,
 } from '@nestjs/common';
 import { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../platform/database/prisma.service';
@@ -51,15 +50,7 @@ export class ContentAccessService {
     db: Prisma.TransactionClient = this.prisma,
   ): Promise<Prisma.ActivityWhereInput> {
     if (userId) {
-      const user = await db.user.findUnique({
-        where: { id: userId },
-        select: { academicTestActive: true, studentTestActive: true },
-      });
-      if (!user) throw new UnauthorizedException();
-      if (
-        this.plans.available() &&
-        (user.academicTestActive || user.studentTestActive)
-      )
+      if ((await this.plans.effectivePlan(userId, db)) !== 'ENTUSIASTA')
         return {};
     }
     const preview = await db.activity.findMany({

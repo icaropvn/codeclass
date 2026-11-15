@@ -21,6 +21,7 @@ export function activityContentVersion(
   gradingRevision: number | null,
   starterCode: string | null,
   cases: Array<{ position: number; stdin: string; expectedOutput: string }>,
+  choice?: { choiceOptions: string[]; correctOption: number | null },
 ): string {
   return createHmac('sha256', secret)
     .update(
@@ -30,6 +31,9 @@ export function activityContentVersion(
         content,
         gradingRevision,
         starterCode,
+        ...(choice?.choiceOptions.length
+          ? [choice.choiceOptions, choice.correctOption]
+          : []),
         cases.map(({ position, stdin, expectedOutput }) => [
           position,
           stdin,

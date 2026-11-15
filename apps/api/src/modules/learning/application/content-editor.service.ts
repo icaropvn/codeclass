@@ -24,6 +24,33 @@ type Actor = { userId: string; sessionId: string };
 export class ContentEditorService {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
+  private validateChoice(
+    kind: string,
+    options: string[],
+    answer: number | null,
+    starter: string | null,
+    cases?: unknown[],
+  ) {
+    if (kind === 'MULTIPLE_CHOICE') {
+      if (
+        options.length < 2 ||
+        options.length > 10 ||
+        new Set(options).size !== options.length ||
+        answer === null ||
+        answer < 0 ||
+        answer >= options.length ||
+        starter !== null ||
+        cases !== undefined
+      )
+        throw new BadRequestException(
+          'Informe alternativas distintas e uma resposta válida, sem código ou casos.',
+        );
+    } else if (options.length || answer !== null)
+      throw new BadRequestException(
+        'Alternativas exclusivas de múltipla escolha.',
+      );
+  }
+
   async list(actor: Actor) {
     return this.prisma.$transaction(async (tx) => {
       await this.authorize(tx, actor);
@@ -48,7 +75,7 @@ export class ContentEditorService {
     });
   }
 
-  private async authorize(tx: Prisma.TransactionClient, actor: Actor) {
+  async authorize(tx: Prisma.TransactionClient, actor: Actor) {
     const users = await tx.$queryRaw<
       Array<{
         contentAdmin: boolean;
@@ -87,6 +114,8 @@ export class ContentEditorService {
         title: true,
         content: true,
         starterCode: true,
+        choiceOptions: true,
+        correctOption: true,
         kind: true,
         published: true,
         gradingRevision: true,
@@ -112,6 +141,7 @@ export class ContentEditorService {
         activity.gradingRevision,
         activity.starterCode,
         cases,
+        activity,
       ),
     };
   }
@@ -137,6 +167,7 @@ export class ContentEditorService {
           previous.gradingRevision,
           previous.starterCode,
           storedCases,
+          previous,
         ) !== version
       )
         throw new ConflictException(
@@ -154,6 +185,8 @@ export class ContentEditorService {
         starterCode: activity.starterCode,
         gradingRevision: activity.gradingRevision,
         testCases: cases,
+        choiceOptions: activity.choiceOptions,
+        correctOption: activity.correctOption,
       },
     });
     return 1;
@@ -175,6 +208,13 @@ export class ContentEditorService {
           throw new BadRequestException(
             'Atividade teórica não possui código inicial ou casos.',
           );
+        this.validateChoice(
+          input.kind,
+          input.choiceOptions ?? [],
+          input.correctOption ?? null,
+          input.starterCode,
+          input.testCases,
+        );
         const cases =
           input.testCases?.map((item, index) => ({
             position: index + 1,
@@ -190,6 +230,8 @@ export class ContentEditorService {
             title: input.title,
             content: input.content,
             kind: input.kind,
+            choiceOptions: input.choiceOptions ?? [],
+            correctOption: input.correctOption ?? null,
             starterCode: input.starterCode,
             gradingRevision,
             published: false,
@@ -209,6 +251,8 @@ export class ContentEditorService {
             starterCode: input.starterCode,
             gradingRevision,
             testCases: cases,
+            choiceOptions: input.choiceOptions ?? [],
+            correctOption: input.correctOption ?? null,
           },
         });
         return {
@@ -222,6 +266,10 @@ export class ContentEditorService {
             gradingRevision,
             input.starterCode,
             cases,
+            {
+              choiceOptions: input.choiceOptions ?? [],
+              correctOption: input.correctOption ?? null,
+            },
           ),
         };
       });
@@ -247,6 +295,7 @@ export class ContentEditorService {
         content: activity.content,
         starterCode: activity.starterCode,
         kind: activity.kind,
+        choiceOptions: activity.choiceOptions,
         published: activity.published,
         contentVersion: version,
       };
@@ -267,6 +316,7 @@ export class ContentEditorService {
           title: true,
           content: true,
           starterCode: true,
+          choiceOptions: true,
           createdAt: true,
         },
       });
@@ -286,6 +336,12 @@ export class ContentEditorService {
         throw new ConflictException('A atividade foi alterada.');
       if (input.expectedPublished !== activity.published)
         throw new ConflictException('O estado de publicação foi alterado.');
+      this.validateChoice(
+        activity.kind,
+        activity.choiceOptions,
+        activity.correctOption,
+        activity.starterCode,
+      );
       if (input.published && activity.kind === 'CODING' && cases.length === 0)
         throw new ConflictException(
           'Atividade de código precisa de casos de correção para publicação.',
@@ -324,6 +380,19 @@ export class ContentEditorService {
         throw new BadRequestException(
           'Atividade teórica não possui casos de correção.',
         );
+      const choiceOptions = input.choiceOptions ?? activity.choiceOptions;
+      const correctOption = input.correctOption ?? activity.correctOption;
+      this.validateChoice(
+        activity.kind,
+        choiceOptions,
+        correctOption,
+        input.starterCode,
+        restoring ? undefined : input.testCases,
+      );
+      const choiceChanged =
+        JSON.stringify(choiceOptions) !==
+          JSON.stringify(activity.choiceOptions) ||
+        correctOption !== activity.correctOption;
       const nextCases =
         restoredCases ??
         input.testCases?.map((item, index) => ({
@@ -348,7 +417,9 @@ export class ContentEditorService {
           activity.gradingRevision !== null);
       if (
         input.change === 'EDITORIAL' &&
-        (input.starterCode !== activity.starterCode || correctionChanged)
+        (input.starterCode !== activity.starterCode ||
+          correctionChanged ||
+          choiceChanged)
       )
         throw new BadRequestException(
           'Alteração do código inicial ou dos casos é relevante.',
@@ -357,7 +428,8 @@ export class ContentEditorService {
         input.title === activity.title &&
         input.content === activity.content &&
         input.starterCode === activity.starterCode &&
-        !correctionChanged
+        !correctionChanged &&
+        !choiceChanged
       )
         throw new BadRequestException('Nenhuma alteração informada.');
 
@@ -392,6 +464,8 @@ export class ContentEditorService {
           content: input.content,
           starterCode: input.starterCode,
           gradingRevision,
+          choiceOptions,
+          correctOption,
         },
       });
       const saved = await tx.activityVersion.create({
@@ -404,6 +478,8 @@ export class ContentEditorService {
           starterCode: input.starterCode,
           gradingRevision,
           testCases: nextCases,
+          choiceOptions,
+          correctOption,
         },
       });
       return {
@@ -417,6 +493,7 @@ export class ContentEditorService {
           gradingRevision,
           input.starterCode,
           nextCases,
+          { choiceOptions, correctOption },
         ),
       };
     });
@@ -438,6 +515,8 @@ export class ContentEditorService {
           starterCode: true,
           gradingRevision: true,
           testCases: true,
+          choiceOptions: true,
+          correctOption: true,
         },
       });
       if (!version) throw new NotFoundException('Versão não encontrada.');
@@ -472,6 +551,10 @@ export class ContentEditorService {
       actor,
       activityId,
       {
+        choiceOptions: stored.choiceOptions.length
+          ? stored.choiceOptions
+          : undefined,
+        correctOption: stored.correctOption ?? undefined,
         title: stored.title,
         content: stored.content,
         starterCode: stored.starterCode,

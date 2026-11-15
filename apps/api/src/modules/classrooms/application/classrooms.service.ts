@@ -38,13 +38,11 @@ export class ClassroomsService {
   }
 
   async rename(userId: string, classroomId: string, name: string) {
-    if (!this.plans.available())
-      throw new ForbiddenException('Plano Acadêmico ativo necessário.');
     return this.prisma.$transaction(async (tx) => {
       const users = await tx.$queryRaw<Array<{ academicTestActive: boolean }>>`
         SELECT "academicTestActive" FROM "User" WHERE id = ${userId}::uuid FOR UPDATE
       `;
-      if (!users[0]?.academicTestActive)
+      if (!users.length || !(await this.plans.status(userId, tx)).active)
         throw new ForbiddenException('Plano Acadêmico ativo necessário.');
       const updated = await tx.classroom.updateMany({
         where: { id: classroomId, mentorId: userId, archivedAt: null },
@@ -59,8 +57,6 @@ export class ClassroomsService {
   }
 
   async setArchived(userId: string, classroomId: string, archived: boolean) {
-    if (!this.plans.available())
-      throw new ForbiddenException('Plano Acadêmico ativo necessário.');
     return this.prisma.$transaction(
       async (tx) => {
         const users = await tx.$queryRaw<
@@ -68,7 +64,7 @@ export class ClassroomsService {
         >`
         SELECT "academicTestActive" FROM "User" WHERE id = ${userId}::uuid FOR UPDATE
       `;
-        if (!users[0]?.academicTestActive)
+        if (!users.length || !(await this.plans.status(userId, tx)).active)
           throw new ForbiddenException('Plano Acadêmico ativo necessário.');
         const classroom = await tx.classroom.findFirst({
           where: { id: classroomId, mentorId: userId },
@@ -97,7 +93,7 @@ export class ClassroomsService {
           INSERT INTO "ClassroomArchivedAttempt" ("assignmentId", "userId", "submissionId", status, "createdAt")
           SELECT ca.id, m."userId", s.id, s.status, s."createdAt" FROM "ClassroomAssignment" ca
           JOIN "ClassroomMember" m ON m."classroomId" = ca."classroomId"
-          JOIN "Submission" s ON s."activityId" = ca."activityId" AND s."userId" = m."userId"
+          JOIN "Submission" s ON s."rewardEligible" = true AND s."activityId" = ca."activityId" AND s."userId" = m."userId"
           WHERE ca."classroomId" = ${classroomId}::uuid
             AND s."createdAt" > GREATEST(ca."createdAt", m."joinedAt") AND s."createdAt" <= ${archivedAt}
         `;
@@ -128,13 +124,11 @@ export class ClassroomsService {
   }
 
   async remove(userId: string, classroomId: string) {
-    if (!this.plans.available())
-      throw new ForbiddenException('Plano Acadêmico ativo necessário.');
     await this.prisma.$transaction(async (tx) => {
       const users = await tx.$queryRaw<Array<{ academicTestActive: boolean }>>`
         SELECT "academicTestActive" FROM "User" WHERE id = ${userId}::uuid FOR UPDATE
       `;
-      if (!users[0]?.academicTestActive)
+      if (!users.length || !(await this.plans.status(userId, tx)).active)
         throw new ForbiddenException('Plano Acadêmico ativo necessário.');
       const deleted = await tx.classroom.deleteMany({
         where: { id: classroomId, mentorId: userId },
@@ -145,15 +139,13 @@ export class ClassroomsService {
   }
 
   async invite(userId: string, classroomId: string, email: string) {
-    if (!this.plans.available())
-      throw new ForbiddenException('Plano Acadêmico ativo necessário.');
     const token = newToken();
     const hash = tokenHash(token);
     const classroom = await this.prisma.$transaction(async (tx) => {
       const users = await tx.$queryRaw<Array<{ academicTestActive: boolean }>>`
         SELECT "academicTestActive" FROM "User" WHERE id = ${userId}::uuid FOR UPDATE
       `;
-      if (!users[0]?.academicTestActive)
+      if (!users.length || !(await this.plans.status(userId, tx)).active)
         throw new ForbiddenException('Plano Acadêmico ativo necessário.');
       const owned = await tx.classroom.findFirst({
         where: { id: classroomId, mentorId: userId },
@@ -223,13 +215,11 @@ export class ClassroomsService {
   }
 
   async removeMember(mentorId: string, classroomId: string, studentId: string) {
-    if (!this.plans.available())
-      throw new ForbiddenException('Plano Acadêmico ativo necessário.');
     await this.prisma.$transaction(async (tx) => {
       const users = await tx.$queryRaw<Array<{ academicTestActive: boolean }>>`
         SELECT "academicTestActive" FROM "User" WHERE id = ${mentorId}::uuid FOR UPDATE
       `;
-      if (!users[0]?.academicTestActive)
+      if (!users.length || !(await this.plans.status(mentorId, tx)).active)
         throw new ForbiddenException('Plano Acadêmico ativo necessário.');
       const classroom = await tx.classroom.findFirst({
         where: { id: classroomId, mentorId },
@@ -348,7 +338,7 @@ export class ClassroomsService {
               JOIN "ClassroomAssignment" ca ON ca."classroomId" = m."classroomId"
               JOIN "Activity" a ON a.id = ca."activityId"
               JOIN "LearningTrack" t ON t.id = a."trackId"
-              JOIN "Submission" s ON s."userId" = m."userId" AND s."activityId" = ca."activityId"
+              JOIN "Submission" s ON s."rewardEligible" = true AND s."userId" = m."userId" AND s."activityId" = ca."activityId"
               WHERE m."classroomId" = ${classroomId}::uuid AND m."userId" = ${studentId}::uuid
                 AND s."createdAt" > GREATEST(m."joinedAt", ca."createdAt")
                 AND s.status IN ('ACCEPTED', 'WRONG_ANSWER', 'COMPILATION_ERROR', 'RUNTIME_ERROR', 'TIME_LIMIT')
@@ -482,7 +472,7 @@ export class ClassroomsService {
                 SELECT m."userId", count(*) FILTER (WHERE s.status = 'ACCEPTED')::float8 / count(*) AS rate
                 FROM "ClassroomMember" m
                 JOIN "ClassroomAssignment" ca ON ca."classroomId" = m."classroomId"
-                JOIN "Submission" s ON s."userId" = m."userId" AND s."activityId" = ca."activityId"
+                JOIN "Submission" s ON s."rewardEligible" = true AND s."userId" = m."userId" AND s."activityId" = ca."activityId"
                 WHERE m."classroomId" = ${classroomId}::uuid
                   AND s."createdAt" > GREATEST(m."joinedAt", ca."createdAt")
                   AND s.status IN ('ACCEPTED', 'WRONG_ANSWER', 'COMPILATION_ERROR', 'RUNTIME_ERROR', 'TIME_LIMIT')
@@ -577,7 +567,7 @@ export class ClassroomsService {
               SELECT ca.id AS "assignmentId", m."userId", s.status
               FROM "ClassroomAssignment" ca
               JOIN "ClassroomMember" m ON m."classroomId" = ca."classroomId"
-              JOIN "Submission" s ON s."activityId" = ca."activityId" AND s."userId" = m."userId"
+              JOIN "Submission" s ON s."rewardEligible" = true AND s."activityId" = ca."activityId" AND s."userId" = m."userId"
               WHERE ca."classroomId" = ${classroomId}::uuid
                 AND s."createdAt" > GREATEST(ca."createdAt", m."joinedAt")
                 ${studentFilter}
@@ -877,7 +867,11 @@ export class ClassroomsService {
           };
         }
         const rows = await tx.submission.findMany({
-          where: { ...base, ...after },
+          where: {
+            rewardEligible: true,
+            ...base,
+            ...after,
+          },
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           take: 21,
           select: { id: true, status: true, createdAt: true },
@@ -969,8 +963,6 @@ export class ClassroomsService {
     activityId: string,
     dueAt?: string | null,
   ) {
-    if (!this.plans.available())
-      throw new ForbiddenException('Plano Acadêmico ativo necessário.');
     try {
       await this.prisma.$transaction(async (tx) => {
         const users = await tx.$queryRaw<
@@ -978,7 +970,7 @@ export class ClassroomsService {
         >`
           SELECT "academicTestActive" FROM "User" WHERE id = ${userId}::uuid FOR UPDATE
         `;
-        if (!users[0]?.academicTestActive)
+        if (!users.length || !(await this.plans.status(userId, tx)).active)
           throw new ForbiddenException('Plano Acadêmico ativo necessário.');
         const classroom = await tx.classroom.findFirst({
           where: { id: classroomId, mentorId: userId },
@@ -1047,7 +1039,10 @@ export class ClassroomsService {
       >`
         SELECT "academicTestActive" FROM "User" WHERE id = ${invitation.classroom.mentorId}::uuid FOR UPDATE
       `;
-      if (!this.plans.available() || !mentors[0]?.academicTestActive)
+      if (
+        !mentors.length ||
+        !(await this.plans.status(invitation.classroom.mentorId, tx)).active
+      )
         throw new ForbiddenException(
           'O convite aguarda a reativação do plano do mentor.',
         );
@@ -1079,13 +1074,11 @@ export class ClassroomsService {
   }
 
   async create(userId: string, name: string) {
-    if (!this.plans.available())
-      throw new ForbiddenException('Plano Acadêmico ativo necessário.');
     return this.prisma.$transaction(async (tx) => {
       const users = await tx.$queryRaw<Array<{ academicTestActive: boolean }>>`
         SELECT "academicTestActive" FROM "User" WHERE id = ${userId}::uuid FOR UPDATE
       `;
-      if (!users[0]?.academicTestActive)
+      if (!users.length || !(await this.plans.status(userId, tx)).active)
         throw new ForbiddenException('Plano Acadêmico ativo necessário.');
       return tx.classroom.create({
         data: { mentorId: userId, name: name.trim() },

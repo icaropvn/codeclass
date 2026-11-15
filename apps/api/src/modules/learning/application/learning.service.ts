@@ -27,6 +27,8 @@ export class LearningService {
             id: true,
             title: true,
             description: true,
+            topic: true,
+            difficulty: true,
             _count: {
               select: {
                 activities: { where: { published: true, AND: [scope] } },
@@ -53,6 +55,8 @@ export class LearningService {
             id: true,
             title: true,
             description: true,
+            topic: true,
+            difficulty: true,
             activities: {
               where: { published: true, AND: [scope] },
               orderBy: { position: 'asc' },
@@ -81,6 +85,8 @@ export class LearningService {
             position: true,
             content: true,
             starterCode: true,
+            choiceOptions: true,
+            correctOption: true,
             gradingRevision: true,
             versionSecret: true,
           },
@@ -94,7 +100,8 @@ export class LearningService {
                 orderBy: { position: 'asc' },
                 select: { position: true, stdin: true, expectedOutput: true },
               });
-        const { gradingRevision, versionSecret, ...detail } = activity;
+        const { gradingRevision, versionSecret, correctOption, ...detail } =
+          activity;
         return {
           ...detail,
           contentVersion: activityContentVersion(
@@ -105,6 +112,7 @@ export class LearningService {
             gradingRevision,
             activity.starterCode,
             cases,
+            { choiceOptions: activity.choiceOptions, correctOption },
           ),
         };
       },

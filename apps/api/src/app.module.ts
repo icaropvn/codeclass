@@ -1,3 +1,5 @@
+import { BillingModule } from './modules/billing/billing.module';
+import { AssessmentsModule } from './modules/assessments/assessments.module';
 import { Module } from '@nestjs/common';
 import { LearningModule } from './modules/learning/learning.module';
 import { DatabaseModule } from './platform/database/database.module';
@@ -11,6 +13,8 @@ import { ClassroomsModule } from './modules/classrooms/classrooms.module';
 @Module({
   imports: [
     DatabaseModule,
+    BillingModule,
+    AssessmentsModule,
     LearningModule,
     AuthModule,
     SubmissionsModule,

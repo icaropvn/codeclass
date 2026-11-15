@@ -1,0 +1,305 @@
+import { randomUUID } from 'node:crypto';
+import {
+  BadRequestException,
+  ConflictException,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
+} from '@nestjs/common';
+import { Prisma } from '../../generated/prisma/client';
+import { PrismaService } from '../../platform/database/prisma.service';
+import { ContentAccessService } from '../plans/application/content-access.service';
+import { activityContentVersion } from '../../platform/activity-content-version';
+type Snapshot = {
+  title: string;
+  trackTitle: string;
+  content: string;
+  kind: string;
+  starterCode: string | null;
+  choiceOptions: string[];
+  correctOption: number | null;
+  gradingRevision: number | null;
+  contentVersion: string;
+  cases: Array<{ position: number; stdin: string; expectedOutput: string }>;
+};
+@Injectable()
+export class AssessmentsService implements OnModuleInit, OnModuleDestroy {
+  private timer?: ReturnType<typeof setInterval>;
+  private busy = false;
+  private readonly logger = new Logger(AssessmentsService.name);
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(ContentAccessService) private readonly access: ContentAccessService,
+  ) {}
+  onModuleInit() {
+    this.timer = setInterval(() => {
+      void this.sweep().catch(() =>
+        this.logger.error('Falha ao encerrar provas expiradas.'),
+      );
+    }, 5000);
+    this.timer.unref();
+  }
+  onModuleDestroy() {
+    if (this.timer) clearInterval(this.timer);
+  }
+  async sweep() {
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      const rows = await this.prisma.assessmentRun.findMany({
+        where: { finishedAt: null, expiresAt: { lte: new Date() } },
+        select: { id: true, userId: true },
+        take: 100,
+      });
+      for (const row of rows) await this.finish(row.userId, row.id, true);
+    } finally {
+      this.busy = false;
+    }
+  }
+  async start(userId: string, assessmentId: string) {
+    const id = await this.access.transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "User" WHERE id=${userId}::uuid FOR UPDATE`;
+        const prior = await tx.assessmentRun.findUnique({
+          where: { userId_assessmentId: { userId, assessmentId } },
+        });
+        if (prior) return prior.id;
+        await tx.$queryRaw`SELECT id FROM "Assessment" WHERE id=${assessmentId}::uuid FOR SHARE`;
+        await tx.$queryRaw`SELECT a.id FROM "Activity" a JOIN "AssessmentItem" i ON i."activityId"=a.id JOIN "LearningTrack" t ON t.id=a."trackId" WHERE i."assessmentId"=${assessmentId}::uuid FOR SHARE OF a,t`;
+        const assessment = await tx.assessment.findFirst({
+          where: { id: assessmentId, published: true },
+          include: {
+            items: {
+              orderBy: { position: 'asc' },
+              include: { activity: { include: { track: true } } },
+            },
+          },
+        });
+        if (!assessment || !assessment.items.length)
+          throw new NotFoundException('Prova não encontrada.');
+        const items = [];
+        for (const item of assessment.items) {
+          const a = item.activity;
+          await this.access.require(userId, a.trackId, a.id, tx);
+          const cases =
+            a.gradingRevision === null
+              ? []
+              : await tx.activityTestCase.findMany({
+                  where: { activityId: a.id, revision: a.gradingRevision },
+                  orderBy: { position: 'asc' },
+                  select: { position: true, stdin: true, expectedOutput: true },
+                });
+          if (
+            a.kind === 'THEORY' ||
+            (a.kind === 'CODING' && !cases.length) ||
+            (a.kind === 'MULTIPLE_CHOICE' && a.correctOption === null)
+          )
+            throw new ConflictException('Atividade sem correção disponível.');
+          const snapshot: Snapshot = {
+            title: a.title,
+            trackTitle: a.track.title,
+            content: a.content,
+            kind: a.kind,
+            starterCode: a.starterCode,
+            choiceOptions: a.choiceOptions,
+            correctOption: a.correctOption,
+            gradingRevision: a.gradingRevision,
+            cases,
+            contentVersion: activityContentVersion(
+              a.versionSecret,
+              a.id,
+              a.title,
+              a.content,
+              a.gradingRevision,
+              a.starterCode,
+              cases,
+              a,
+            ),
+          };
+          items.push({
+            activityId: a.id,
+            trackId: a.trackId,
+            position: item.position,
+            snapshot,
+          });
+        }
+        const [clock] = await tx.$queryRaw<
+          Array<{ now: Date }>
+        >`SELECT clock_timestamp() AS now`;
+        const run = await tx.assessmentRun.create({
+          data: {
+            userId,
+            assessmentId,
+            title: assessment.title,
+            startedAt: clock.now,
+            expiresAt: new Date(
+              clock.now.getTime() + assessment.durationSeconds * 1000,
+            ),
+            items: { create: items },
+          },
+        });
+        return run.id;
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    );
+    return this.read(userId, id);
+  }
+  private async locked(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    id: string,
+  ) {
+    const rows = await tx.$queryRaw<
+      Array<{ id: string }>
+    >`SELECT id FROM "AssessmentRun" WHERE id=${id}::uuid AND "userId"=${userId}::uuid FOR UPDATE`;
+    if (!rows.length) throw new NotFoundException('Tentativa não encontrada.');
+    return tx.assessmentRun.findUniqueOrThrow({
+      where: { id },
+      include: {
+        items: {
+          orderBy: { position: 'asc' },
+          include: { submission: { select: { status: true } } },
+        },
+      },
+    });
+  }
+  async answer(userId: string, id: string, itemId: string, answer: string) {
+    await this.access.transaction(async (tx) => {
+      const run = await this.locked(tx, userId, id);
+      const item = run.items.find((i) => i.id === itemId);
+      if (!item) throw new NotFoundException();
+      await this.access.require(userId, item.trackId, item.activityId, tx);
+      const snapshot = item.snapshot as Snapshot;
+      if (
+        snapshot.kind === 'MULTIPLE_CHOICE' &&
+        (!/^[0-9]$/.test(answer) ||
+          Number(answer) >= snapshot.choiceOptions.length)
+      )
+        throw new BadRequestException('Alternativa inválida.');
+      const changed =
+        await tx.$executeRaw`UPDATE "AssessmentRunItem" SET answer=${answer}, "answeredAt"=clock_timestamp() WHERE id=${itemId}::uuid AND EXISTS(SELECT 1 FROM "AssessmentRun" WHERE id=${id}::uuid AND "finishedAt" IS NULL AND "expiresAt">clock_timestamp())`;
+      if (!changed) throw new ConflictException('Prazo encerrado.');
+    });
+    return { saved: true };
+  }
+  async finish(userId: string, id: string, onlyExpired = false) {
+    await this.access.transaction(async (tx) => {
+      const run = await this.locked(tx, userId, id);
+      if (!onlyExpired)
+        for (const item of run.items)
+          await this.access.require(userId, item.trackId, item.activityId, tx);
+      if (run.finishedAt) return;
+      const [clock] = await tx.$queryRaw<
+        Array<{ now: Date }>
+      >`SELECT clock_timestamp() AS now`;
+      if (onlyExpired && run.expiresAt > clock.now) return;
+      await tx.assessmentRun.update({
+        where: { id },
+        data: {
+          finishedAt: run.expiresAt < clock.now ? run.expiresAt : clock.now,
+        },
+      });
+      for (const item of run.items) {
+        if (item.answer === null) continue;
+        const s = item.snapshot as Snapshot;
+        const submission = await tx.submission.create({
+          data: {
+            userId,
+            activityId: item.activityId,
+            requestKey: randomUUID(),
+            sourceCode: item.answer,
+            rewardEligible: false,
+            activityTitle: s.title,
+            trackTitle: s.trackTitle,
+            activityContentSnapshot: s.content,
+            starterCodeSnapshot: s.starterCode,
+            contentVersionSnapshot: s.contentVersion,
+            choiceOptionsSnapshot: s.choiceOptions,
+            gradingRevision: s.gradingRevision,
+            status:
+              s.kind === 'CODING'
+                ? 'QUEUED'
+                : Number(item.answer) === s.correctOption
+                  ? 'ACCEPTED'
+                  : 'WRONG_ANSWER',
+            testCases: { create: s.cases },
+          },
+        });
+        await tx.assessmentRunItem.update({
+          where: { id: item.id },
+          data: { submissionId: submission.id },
+        });
+      }
+    });
+  }
+  async read(userId: string, id: string) {
+    await this.finish(userId, id, true);
+    return this.access.transaction(
+      async (tx) => {
+        const run = await tx.assessmentRun.findFirst({
+          where: { id, userId },
+          include: {
+            items: {
+              orderBy: { position: 'asc' },
+              include: { submission: { select: { status: true } } },
+            },
+          },
+        });
+        if (!run) throw new NotFoundException();
+        for (const item of run.items)
+          await this.access.require(userId, item.trackId, item.activityId, tx);
+        const pending = run.items.some(
+          (i) =>
+            i.submission &&
+            ['QUEUED', 'RUNNING', 'RECORDED'].includes(i.submission.status),
+        );
+        const failed = run.items.some(
+          (i) =>
+            i.submission &&
+            ['UNKNOWN', 'EXECUTOR_ERROR'].includes(i.submission.status),
+        );
+        const status = !run.finishedAt
+          ? 'ACTIVE'
+          : pending
+            ? 'GRADING'
+            : failed
+              ? 'ERROR'
+              : 'FINISHED';
+        const scorePercent =
+          status === 'FINISHED'
+            ? Math.round(
+                (run.items.filter((i) => i.submission?.status === 'ACCEPTED')
+                  .length /
+                  run.items.length) *
+                  1000,
+              ) / 10
+            : null;
+        return {
+          id: run.id,
+          title: run.title,
+          expiresAt: run.expiresAt,
+          finishedAt: run.finishedAt,
+          status,
+          scorePercent,
+          items: run.items.map((item) => {
+            const s = item.snapshot as Snapshot;
+            return {
+              id: item.id,
+              activityId: item.activityId,
+              title: s.title,
+              content: s.content,
+              kind: s.kind,
+              starterCode: s.starterCode,
+              choiceOptions: s.choiceOptions,
+              answer: item.answer,
+            };
+          }),
+        };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+  }
+}

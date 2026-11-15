@@ -71,6 +71,7 @@ export class SubmissionsService {
       where: { userId_requestKey: { userId, requestKey } },
       select: {
         ...responseFields,
+        rewardEligible: true,
         activityId: true,
         activityContentSnapshot: true,
         starterCodeSnapshot: true,
@@ -80,6 +81,7 @@ export class SubmissionsService {
     });
     if (!existing) return null;
     if (
+      !existing.rewardEligible ||
       existing.activityId !== activityId ||
       existing.sourceCode !== sourceCode ||
       (existing.activityContentSnapshot !== null &&
@@ -208,7 +210,7 @@ export class SubmissionsService {
       async (tx) => {
         await this.requireActivity(userId, trackId, activityId, tx);
         return tx.submission.findMany({
-          where: { userId, activityId },
+          where: { userId, activityId, rewardEligible: true },
           select: responseFields,
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           take: 20,
@@ -223,7 +225,7 @@ export class SubmissionsService {
       async (tx) => {
         await this.requireActivity(userId, trackId, activityId, tx);
         const submission = await tx.submission.findFirst({
-          where: { id, userId, activityId },
+          where: { id, userId, activityId, rewardEligible: true },
           select: responseFields,
         });
         if (!submission)
@@ -239,7 +241,7 @@ export class SubmissionsService {
       async (tx) => {
         await this.requireActivity(userId, trackId, activityId, tx);
         const submission = await tx.submission.findFirst({
-          where: { id, userId, activityId },
+          where: { id, userId, activityId, rewardEligible: true },
           select: {
             ...responseFields,
             gradingRevision: true,
@@ -268,7 +270,7 @@ export class SubmissionsService {
           });
         }
         const result = await tx.submission.findFirst({
-          where: { id, userId, activityId },
+          where: { id, userId, activityId, rewardEligible: true },
           select: responseFields,
         });
         if (!result) throw new NotFoundException('Tentativa não encontrada.');

@@ -7,6 +7,8 @@ import {
   IsBoolean,
   IsIn,
   IsInt,
+  IsOptional,
+  Max,
   IsString,
   IsUUID,
   Matches,
@@ -29,6 +31,29 @@ export class EditActivityCaseDto {
 }
 
 export class EditActivityDto {
+  @ApiProperty({ type: [String], required: false, minItems: 2, maxItems: 10 })
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(2)
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  @MaxLength(1000, { each: true })
+  @Matches(/\S/, { each: true })
+  choiceOptions?: string[];
+
+  @ApiProperty({
+    type: 'integer',
+    required: false,
+    minimum: 0,
+    maximum: 9,
+    description: 'Índice privado, começando em zero; somente escrita.',
+  })
+  @ValidateIf((value: EditActivityDto) => value.correctOption !== undefined)
+  @IsInt()
+  @Min(0)
+  @Max(9)
+  correctOption?: number;
+
   @ApiProperty({ maxLength: 200 })
   @IsString()
   @Matches(/\S/)
@@ -92,9 +117,9 @@ export class CreateActivityDto extends OmitType(EditActivityDto, [
   @Min(1)
   position!: number;
 
-  @ApiProperty({ enum: ['THEORY', 'CODING'] })
-  @IsIn(['THEORY', 'CODING'])
-  kind!: 'THEORY' | 'CODING';
+  @ApiProperty({ enum: ['THEORY', 'CODING', 'MULTIPLE_CHOICE'] })
+  @IsIn(['THEORY', 'CODING', 'MULTIPLE_CHOICE'])
+  kind!: 'THEORY' | 'CODING' | 'MULTIPLE_CHOICE';
 }
 
 export class CreatedContentActivityDto {
@@ -104,11 +129,13 @@ export class CreatedContentActivityDto {
 }
 
 export class ContentActivityDto {
+  @ApiProperty({ type: [String] }) choiceOptions!: string[];
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty() title!: string;
   @ApiProperty() content!: string;
   @ApiProperty({ type: String, nullable: true }) starterCode!: string | null;
-  @ApiProperty({ enum: ['THEORY', 'CODING'] }) kind!: 'THEORY' | 'CODING';
+  @ApiProperty({ enum: ['THEORY', 'CODING', 'MULTIPLE_CHOICE'] }) kind!:
+    'THEORY' | 'CODING' | 'MULTIPLE_CHOICE';
   @ApiProperty() published!: boolean;
   @ApiProperty({ pattern: '^[a-f0-9]{64}$' }) contentVersion!: string;
 }
@@ -117,7 +144,8 @@ export class ContentActivitySummaryDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty() title!: string;
   @ApiProperty({ type: 'integer' }) position!: number;
-  @ApiProperty({ enum: ['THEORY', 'CODING'] }) kind!: 'THEORY' | 'CODING';
+  @ApiProperty({ enum: ['THEORY', 'CODING', 'MULTIPLE_CHOICE'] }) kind!:
+    'THEORY' | 'CODING' | 'MULTIPLE_CHOICE';
   @ApiProperty() published!: boolean;
 }
 

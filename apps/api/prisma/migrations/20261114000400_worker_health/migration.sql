@@ -1,0 +1,2 @@
+ALTER TABLE "Subscription" ADD COLUMN "stripeCreatedAt" INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE "WorkerHeartbeat" (name TEXT NOT NULL PRIMARY KEY, "updatedAt" TIMESTAMP(3) NOT NULL);

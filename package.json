@@ -42,7 +42,11 @@
     "test:e2e:judge0": "node --env-file-if-exists=.env scripts/test-e2e.mjs --judge0",
     "build": "npm run build --workspaces",
     "check": "npm run generate && npm run format:check && npm run lint && npm run typecheck && npm test && npm run build",
-    "content:cases": "node --env-file-if-exists=.env scripts/content-cases.mjs"
+    "content:cases": "node --env-file-if-exists=.env scripts/content-cases.mjs",
+    "worker": "node --env-file-if-exists=.env apps/api/dist/grading-worker.js",
+    "ops:monitor": "node --env-file-if-exists=.env scripts/monitor.mjs",
+    "test:stripe:integration": "node --env-file-if-exists=.env scripts/test-stripe-sandbox.mjs",
+    "test:production": "node scripts/test-production-image.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
