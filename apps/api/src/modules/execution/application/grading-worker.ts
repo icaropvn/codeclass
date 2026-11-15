@@ -261,7 +261,7 @@ export class GradingWorker {
           id,
           owner,
           expired ? 'EXECUTOR_ERROR' : 'RUNNING',
-          unavailableMs,
+          expired ? 0 : unavailableMs,
         );
         return true;
       }
@@ -270,7 +270,7 @@ export class GradingWorker {
           id,
           owner,
           expired ? 'EXECUTOR_ERROR' : 'RUNNING',
-          pollMs,
+          expired ? 0 : pollMs,
         );
       } else if (result === 'accepted') {
         await this.acceptCase(

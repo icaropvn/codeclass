@@ -337,12 +337,27 @@ test('encerra como falha após cinco minutos sem resultado e não concede recomp
   await worker.processOnce();
   advance(300_000);
   await worker.processOnce();
-  assert.equal(
-    (await prisma.submission.findUniqueOrThrow({ where: { id: item.id } }))
-      .status,
-    'EXECUTOR_ERROR',
-  );
+  const failed = await prisma.submission.findUniqueOrThrow({
+    where: { id: item.id },
+  });
+  assert.equal(failed.status, 'EXECUTOR_ERROR');
+  assert.equal(failed.nextCheckAt.getTime(), now().getTime());
   assert.equal(await prisma.activityCompletion.count({ where: { userId } }), 0);
+});
+
+test('prazo de resultado pendente registra o instante de falha sem atraso de consulta', async () => {
+  const item = await submission();
+  const executor = new FakeExecutor();
+  executor.lookup = async () => 'running';
+  const worker = new GradingWorker(prisma, executor, now);
+  await worker.processOnce();
+  advance(300_000);
+  await worker.processOnce();
+  const failed = await prisma.submission.findUniqueOrThrow({
+    where: { id: item.id },
+  });
+  assert.equal(failed.status, 'EXECUTOR_ERROR');
+  assert.equal(failed.nextCheckAt.getTime(), now().getTime());
 });
 
 test('monitor alerta por falhas recentes mesmo em tentativas antigas', async () => {
