@@ -297,6 +297,7 @@ test('prova preserva versões, retoma, encerra uma vez e não concede recompensa
     const saved = await prisma.assessmentRunItem.findMany({
       where: { runId: run.id },
       include: { submission: true },
+      orderBy: { position: 'asc' },
     });
     assert.equal(saved[0].submission?.status, 'ACCEPTED');
     assert.equal(saved[0].submission?.rewardEligible, false);

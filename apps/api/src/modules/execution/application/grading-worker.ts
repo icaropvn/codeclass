@@ -170,7 +170,10 @@ export class GradingWorker {
       });
       if (updated.count !== 1) throw new LeaseLostError();
       if (final && rewardEligible) {
-        await tx.$executeRaw`INSERT INTO "ActivityCompletion" ("id", "userId", "activityId", "submissionId", "activityTitle", "trackTitle", "xp", "points") VALUES (${randomUUID()}::uuid, ${userId}::uuid, ${activityId}::uuid, ${id}::uuid, ${activityTitle}, ${trackTitle}, ${XP_PER_ACTIVITY}, ${POINTS_PER_ACTIVITY}) ON CONFLICT ("userId", "activityId") DO NOTHING`;
+        await tx.$executeRaw`INSERT INTO "ActivityCompletion" ("id", "userId", "activityId", "submissionId", "activityTitle", "trackTitle", "xp", "points", "activeTimeMs") SELECT ${randomUUID()}::uuid, ${userId}::uuid, ${activityId}::uuid, ${id}::uuid, ${activityTitle}, ${trackTitle}, ${XP_PER_ACTIVITY}, ${POINTS_PER_ACTIVITY}, "activeTimeMsSnapshot" FROM "Submission" WHERE id = ${id}::uuid ON CONFLICT ("userId", "activityId") DO NOTHING`;
+        await tx.activityTimeSession.deleteMany({
+          where: { userId, activityId },
+        });
         await awardAchievements(tx, userId);
       }
     });

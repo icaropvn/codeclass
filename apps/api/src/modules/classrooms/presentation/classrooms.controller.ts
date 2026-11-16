@@ -1,3 +1,4 @@
+import { ClassroomStudentActiveTimeDto } from './classrooms.dto';
 import {
   Body,
   Controller,
@@ -308,6 +309,27 @@ export class ClassroomsController {
     classroomId: string,
   ): Promise<ClassroomActivityResultsDto[]> {
     return this.classrooms.activityResults(req.auth.user.id, classroomId);
+  }
+
+  @Get(':classroomId/members/:studentId/active-time')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({
+    summary: 'Tempo ativo estimado do aluno nas atividades atribuídas',
+  })
+  @ApiOkResponse({ type: ClassroomStudentActiveTimeDto })
+  @ApiUnauthorizedResponse()
+  @ApiForbiddenResponse()
+  studentActiveTime(
+    @Req() req: AuthenticatedRequest,
+    @Param('classroomId', new ParseUUIDPipe({ version: '4' }))
+    classroomId: string,
+    @Param('studentId', new ParseUUIDPipe({ version: '4' })) studentId: string,
+  ): Promise<ClassroomStudentActiveTimeDto> {
+    return this.classrooms.studentActiveTime(
+      req.auth.user.id,
+      classroomId,
+      studentId,
+    );
   }
 
   @Get(':classroomId/members/:studentId/assigned-activity-xp')

@@ -83,8 +83,8 @@ export class ClassroomsService {
           WHERE ca."activityId" = a.id AND ca."classroomId" = ${classroomId}::uuid
         `;
           await tx.$executeRaw`
-          INSERT INTO "ClassroomArchivedCompletion" ("assignmentId", "userId", "completedAt", "xp")
-          SELECT ca.id, m."userId", c."completedAt", c.xp FROM "ClassroomAssignment" ca
+          INSERT INTO "ClassroomArchivedCompletion" ("assignmentId", "userId", "completedAt", "xp", "activeTimeMs")
+          SELECT ca.id, m."userId", c."completedAt", c.xp, c."activeTimeMs" FROM "ClassroomAssignment" ca
           JOIN "ClassroomMember" m ON m."classroomId" = ca."classroomId"
           JOIN "ActivityCompletion" c ON c."activityId" = ca."activityId" AND c."userId" = m."userId"
           WHERE ca."classroomId" = ${classroomId}::uuid AND c."completedAt" <= ${archivedAt}
@@ -627,6 +627,49 @@ export class ClassroomsService {
               attemptCount < 10 || (!studentId && studentCount < 5),
           };
         });
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+  }
+
+  async studentActiveTime(
+    mentorId: string,
+    classroomId: string,
+    studentId: string,
+  ) {
+    if (!(await this.plans.status(mentorId)).active)
+      throw new ForbiddenException('Plano Acadêmico ativo necessário.');
+    return this.prisma.$transaction(
+      async (tx) => {
+        const classroom = await tx.classroom.findFirst({
+          where: {
+            id: classroomId,
+            mentorId,
+            members: { some: { userId: studentId } },
+          },
+          select: { archivedAt: true },
+        });
+        if (!classroom) throw new NotFoundException('Turma não encontrada.');
+        const rows = classroom.archivedAt
+          ? await tx.$queryRaw<
+              Array<{ average: number | null; count: number }>
+            >`
+            SELECT avg(ac."activeTimeMs")::float8 AS average, count(ac."activeTimeMs")::int AS count
+            FROM "ClassroomArchivedCompletion" ac
+            JOIN "ClassroomAssignment" ca ON ca.id = ac."assignmentId"
+            WHERE ca."classroomId" = ${classroomId}::uuid AND ac."userId" = ${studentId}::uuid`
+          : await tx.$queryRaw<
+              Array<{ average: number | null; count: number }>
+            >`
+            SELECT avg(c."activeTimeMs")::float8 AS average, count(c."activeTimeMs")::int AS count
+            FROM "ClassroomAssignment" ca
+            JOIN "ActivityCompletion" c ON c."activityId" = ca."activityId"
+            WHERE ca."classroomId" = ${classroomId}::uuid AND c."userId" = ${studentId}::uuid`;
+        return {
+          averageActiveTimeMs:
+            rows[0].average === null ? null : Math.round(rows[0].average),
+          timedActivityCount: rows[0].count,
+        };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );

@@ -137,6 +137,8 @@ test('protege progresso e restringe conclusão manual a atividades teóricas pub
     points: 0,
     level: 1,
     completedActivityCount: 0,
+    averageActiveTimeMs: null,
+    timedActivityCount: 0,
   });
 });
 
@@ -151,6 +153,8 @@ test('conclui teoria uma vez mesmo com pedidos concorrentes e mantém progresso 
     points: 10,
     level: 1,
     completedActivityCount: 1,
+    averageActiveTimeMs: null,
+    timedActivityCount: 0,
   });
   assert.deepEqual(
     await (
@@ -163,6 +167,8 @@ test('conclui teoria uma vez mesmo com pedidos concorrentes e mantém progresso 
     points: 0,
     level: 1,
     completedActivityCount: 0,
+    averageActiveTimeMs: null,
+    timedActivityCount: 0,
   });
   assert.deepEqual(
     await (
@@ -185,6 +191,8 @@ test('sobe ao nível 2 ao acumular 100 XP', async () => {
     points: 100,
     level: 2,
     completedActivityCount: 10,
+    averageActiveTimeMs: null,
+    timedActivityCount: 0,
   });
 });
 

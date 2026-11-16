@@ -1,5 +1,12 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { IsString, IsUUID, Matches, MaxLength } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  IsBoolean,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Matches,
+  MaxLength,
+} from 'class-validator';
 import { SubmissionStatus } from '../../../generated/prisma/enums';
 
 export class RecordSubmissionDto {
@@ -10,6 +17,11 @@ export class RecordSubmissionDto {
   })
   @IsUUID('4')
   requestKey!: string;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  activeTimeReliable?: boolean;
 
   @ApiProperty({ maxLength: 65536 })
   @IsString()

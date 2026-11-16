@@ -13,6 +13,7 @@ import {
   previousActivityContentVersion,
   previousStarterActivityContentVersion,
 } from '../../../platform/activity-content-version';
+import { activeTimeSnapshot } from '../../progress/application/active-time.service';
 import { ContentAccessService } from '../../plans/application/content-access.service';
 
 const responseFields = {
@@ -121,10 +122,12 @@ export class SubmissionsService {
     requestKey: string,
     sourceCode: string,
     contentVersion: string,
+    activeTimeReliable = false,
   ) {
     try {
       return await this.access.transaction(
         async (tx) => {
+          await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId}::uuid FOR UPDATE`;
           const activity = await this.requireActivity(
             userId,
             trackId,
@@ -174,6 +177,9 @@ export class SubmissionsService {
               activityContentSnapshot: activity.content,
               starterCodeSnapshot: activity.starterCode,
               contentVersionSnapshot: contentVersion,
+              activeTimeMsSnapshot: activeTimeReliable
+                ? await activeTimeSnapshot(tx, userId, activityId)
+                : null,
               trackTitle: activity.track.title,
               gradingRevision: activity.gradingRevision,
               testCases: { create: cases },
@@ -239,6 +245,7 @@ export class SubmissionsService {
   async queue(userId: string, trackId: string, activityId: string, id: string) {
     return this.access.transaction(
       async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId}::uuid FOR UPDATE`;
         await this.requireActivity(userId, trackId, activityId, tx);
         const submission = await tx.submission.findFirst({
           where: { id, userId, activityId, rewardEligible: true },
@@ -278,6 +285,12 @@ export class SubmissionsService {
           throw new ConflictException(
             'Não foi possível preparar a tentativa para correção.',
           );
+        if (result.status === 'QUEUED' || result.status === 'RUNNING') {
+          await tx.activityTimeSession.updateMany({
+            where: { userId, activityId, lastSeenAt: { not: null } },
+            data: { lastSeenAt: null },
+          });
+        }
         return result;
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },

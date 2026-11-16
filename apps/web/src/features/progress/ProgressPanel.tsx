@@ -49,6 +49,15 @@ export function ProgressPanel({
           {summary.completedActivityCount} atividades concluídas
         </p>
       )}
+      {summary && (
+        <p>
+          Tempo ativo médio estimado:{' '}
+          {summary.averageActiveTimeMs === null
+            ? 'indisponível'
+            : `${Math.round(summary.averageActiveTimeMs / 1000)} s (${summary.timedActivityCount} ${summary.timedActivityCount === 1 ? 'atividade' : 'atividades'})`}
+          .
+        </p>
+      )}
       {error && (
         <p>
           Não foi possível carregar o progresso.{' '}

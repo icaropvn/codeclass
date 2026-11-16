@@ -206,3 +206,9 @@ export class ClassroomStudentTrackAccuracyDto {
   @ApiProperty({ type: 'integer' }) correct!: number;
   @ApiProperty() accuracyPercent!: number;
 }
+
+export class ClassroomStudentActiveTimeDto {
+  @ApiProperty({ type: 'integer', nullable: true }) averageActiveTimeMs!:
+    number | null;
+  @ApiProperty({ type: 'integer' }) timedActivityCount!: number;
+}

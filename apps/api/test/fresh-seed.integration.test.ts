@@ -47,7 +47,7 @@ test('instalação nova preserva versões iniciais e deixa exercícios de arquiv
       include: { versions: true, testCases: { orderBy: { position: 'asc' } } },
       orderBy: { position: 'asc' },
     });
-    assert.equal(activities.length, 32);
+    assert.equal(activities.length, 38);
     for (const activity of activities) {
       assert.equal(activity.versions.length, 1, activity.slug);
       const version = activity.versions[0];

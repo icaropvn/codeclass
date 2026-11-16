@@ -2020,6 +2020,39 @@ test('XP da turma considera apenas atividades atribuídas e congela novos arquiv
         completion(users[0], activities[0], 888, '2026-01-12T12:00:00Z'),
       ],
     });
+    const timing = (cookie: string, studentId: string) =>
+      fetch(
+        `${base}/api/classrooms/${classroom.id}/members/${studentId}/active-time`,
+        { headers: { cookie } },
+      );
+    await prisma.activityCompletion.update({
+      where: {
+        userId_activityId: { userId: users[1], activityId: activities[0] },
+      },
+      data: { activeTimeMs: 4000 },
+    });
+    await prisma.activityCompletion.update({
+      where: {
+        userId_activityId: { userId: users[1], activityId: activities[1] },
+      },
+      data: { activeTimeMs: 8000 },
+    });
+    await prisma.activityCompletion.update({
+      where: {
+        userId_activityId: { userId: users[1], activityId: activities[2] },
+      },
+      data: { activeTimeMs: 900000 },
+    });
+    assert.equal((await timing('', users[1])).status, 401);
+    assert.equal((await timing(cookies[2], users[1])).status, 404);
+    assert.deepEqual(await (await timing(cookies[0], users[1])).json(), {
+      averageActiveTimeMs: 6000,
+      timedActivityCount: 2,
+    });
+    assert.deepEqual(await (await timing(cookies[0], users[2])).json(), {
+      averageActiveTimeMs: null,
+      timedActivityCount: 0,
+    });
     assert.deepEqual(await (await results(cookies[0])).json(), {
       studentCount: 2,
       assignedActivityXp: 57,
@@ -2033,11 +2066,13 @@ test('XP da turma considera apenas atividades atribuídas e congela novos arquiv
     await setPlan(cookies[0], false);
     assert.equal((await results(cookies[0])).status, 403);
     assert.equal((await individual(cookies[0], users[1])).status, 403);
+    assert.equal((await timing(cookies[0], users[1])).status, 403);
     await setPlan(cookies[0], true);
     await app
       .get(ClassroomsService)
       .removeMember(users[0], classroom.id, users[2]);
     assert.equal((await individual(cookies[0], users[2])).status, 404);
+    assert.equal((await timing(cookies[0], users[2])).status, 404);
     assert.deepEqual(await (await results(cookies[0])).json(), {
       studentCount: 1,
       assignedActivityXp: 40,
@@ -2050,7 +2085,7 @@ test('XP da turma considera apenas atividades atribuídas e congela novos arquiv
       where: {
         userId_activityId: { userId: users[1], activityId: activities[0] },
       },
-      data: { xp: 1000 },
+      data: { xp: 1000, activeTimeMs: 50000 },
     });
     await prisma.activityCompletion.create({
       data: completion(users[2], activities[1], 90, '2026-01-13T12:00:00Z'),
@@ -2061,6 +2096,10 @@ test('XP da turma considera apenas atividades atribuídas e congela novos arquiv
     });
     assert.deepEqual(await (await individual(cookies[0], users[1])).json(), {
       assignedActivityXp: 40,
+    });
+    assert.deepEqual(await (await timing(cookies[0], users[1])).json(), {
+      averageActiveTimeMs: 6000,
+      timedActivityCount: 2,
     });
     assert.deepEqual(await (await individual(cookies[0], users[2])).json(), {
       assignedActivityXp: 17,

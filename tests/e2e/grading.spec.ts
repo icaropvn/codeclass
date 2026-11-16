@@ -150,6 +150,18 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
     await page.keyboard.insertText(
       'int main(void) { return 0; } // E2E_INCORRETO',
     );
+    await expect
+      .poll(
+        async () => {
+          const result = await client.query(
+            `SELECT EXISTS (SELECT 1 FROM "ActivityTimeSession" ts JOIN "User" u ON u.id = ts."userId" WHERE u.email = $1 AND ts."lastSeenAt" < now() - interval '2 seconds') AS ready`,
+            [email],
+          );
+          return Boolean(result.rows[0].ready);
+        },
+        { timeout: 15_000 },
+      )
+      .toBe(true);
     await page.getByRole('button', { name: 'Enviar para correção' }).click();
     await expect(
       page
@@ -183,6 +195,9 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
     await expect(progress).toContainText('20 XP');
     await expect(progress).toContainText('20 pontos');
     await expect(progress).toContainText('2 atividades concluídas');
+    await expect(progress).toContainText(
+      /Tempo ativo médio estimado: \d+ s \(1 atividade\)/,
+    );
     await expect(
       page.getByRole('region', { name: 'Progresso por trilha' }),
     ).toContainText(`2 de ${totalActivities} atividades`);

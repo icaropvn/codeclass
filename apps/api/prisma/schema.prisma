@@ -86,6 +86,8 @@ model Activity {
   assessmentItems AssessmentItem[]
   completions ActivityCompletion[]
   assignments ClassroomAssignment[]
+  timeSessions ActivityTimeSession[]
+  timeIntervals ActivityTimeInterval[]
 
   @@unique([trackId, slug])
   @@unique([trackId, position])
@@ -110,6 +112,8 @@ model User {
   drafts                 ActivityDraft[]
   submissions            Submission[]
   completions            ActivityCompletion[]
+  timeSessions           ActivityTimeSession[]
+  timeIntervals          ActivityTimeInterval[]
   mentoredClasses        Classroom[]
   memberships            ClassroomMember[]
   archivedCompletions    ClassroomArchivedCompletion[]
@@ -160,6 +164,7 @@ model ClassroomArchivedCompletion {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   completedAt DateTime
   xp Int?
+  activeTimeMs Int?
   @@id([assignmentId, userId])
 }
 
@@ -242,6 +247,7 @@ model Submission {
   activityContentSnapshot String?
   starterCodeSnapshot String?
   contentVersionSnapshot String?
+  activeTimeMsSnapshot Int?
   trackTitle String @db.VarChar(100)
   status     SubmissionStatus @default(RECORDED)
   gradingRevision Int?
@@ -317,6 +323,7 @@ model ActivityCompletion {
   xp           Int
   points       Int
   completedAt  DateTime   @default(now())
+  activeTimeMs Int?
 
   @@unique([userId, activityId])
   @@index([userId, completedAt])
@@ -414,4 +421,33 @@ model BillingEvent {
 model WorkerHeartbeat {
   name String @id
   updatedAt DateTime @updatedAt
+}
+
+model ActivityTimeSession {
+  id String @id @db.Uuid
+  userId String @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activityId String @db.Uuid
+  activity Activity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  lastSequence Int
+  incomplete Boolean @default(false)
+  lastSeenAt DateTime?
+  createdAt DateTime @default(now())
+  intervals ActivityTimeInterval[]
+
+  @@index([userId, activityId])
+}
+
+model ActivityTimeInterval {
+  id String @id @default(uuid()) @db.Uuid
+  sessionId String @db.Uuid
+  session ActivityTimeSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  userId String @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activityId String @db.Uuid
+  activity Activity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  startedAt DateTime
+  endedAt DateTime
+
+  @@index([userId, activityId, startedAt])
 }

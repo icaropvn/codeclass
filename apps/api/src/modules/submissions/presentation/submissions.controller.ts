@@ -60,6 +60,7 @@ export class SubmissionsController {
       body.requestKey,
       body.sourceCode,
       body.contentVersion,
+      body.activeTimeReliable === true,
     );
   }
 
