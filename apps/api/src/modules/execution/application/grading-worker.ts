@@ -25,6 +25,15 @@ export interface CodeExecutor {
   status(id: string, expectedOutput: string): Promise<ExecutionStatus>;
 }
 
+export interface SynchronousCodeExecutor {
+  verifyConfiguration(): Promise<void>;
+  executeCase(input: {
+    sourceCode: string;
+    stdin: string;
+    expectedOutput: string;
+  }): Promise<ExecutionStatus>;
+}
+
 const leaseMs = 90_000;
 const pollMs = 1_000;
 const unavailableMs = 5_000;
@@ -41,7 +50,7 @@ class LeaseLostError extends Error {}
 export class GradingWorker {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly executor: CodeExecutor,
+    private readonly executor: CodeExecutor | SynchronousCodeExecutor,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -154,6 +163,7 @@ export class GradingWorker {
     activityTitle: string,
     trackTitle: string,
     rewardEligible: boolean,
+    caseStatus: 'SENDING' | 'SENT' = 'SENT',
   ) {
     await this.prisma.$transaction(async (tx) => {
       if (final && rewardEligible)
@@ -165,7 +175,7 @@ export class GradingWorker {
         nextCheckAt: this.now(),
       });
       const updated = await tx.submissionTestCase.updateMany({
-        where: { id: caseId, submissionId: id, status: 'SENT' },
+        where: { id: caseId, submissionId: id, status: caseStatus },
         data: { status: 'ACCEPTED' },
       });
       if (updated.count !== 1) throw new LeaseLostError();
@@ -217,6 +227,49 @@ export class GradingWorker {
         return true;
       }
       if (current.status === 'PENDING') {
+        if ('executeCase' in this.executor) {
+          try {
+            await this.executor.verifyConfiguration();
+          } catch {
+            await this.release(id, owner, 'QUEUED', unavailableMs);
+            return true;
+          }
+          await this.markSending(id, owner, current.id);
+          let result: ExecutionStatus;
+          try {
+            result = await this.executor.executeCase({
+              sourceCode: submission.sourceCode,
+              stdin: current.stdin,
+              expectedOutput: current.expectedOutput,
+            });
+          } catch {
+            await this.release(id, owner, 'UNKNOWN');
+            return true;
+          }
+          if (result === 'accepted') {
+            await this.acceptCase(
+              id,
+              owner,
+              current.id,
+              submission.testCases.every(
+                (item) => item.id === current.id || item.status === 'ACCEPTED',
+              ),
+              submission.userId,
+              submission.activityId,
+              submission.activityTitle,
+              submission.trackTitle,
+              submission.rewardEligible,
+              'SENDING',
+            );
+          } else {
+            await this.release(
+              id,
+              owner,
+              terminalStatuses[result] ?? 'EXECUTOR_ERROR',
+            );
+          }
+          return true;
+        }
         let languageId: number;
         try {
           languageId = await this.executor.findCLanguageId();
@@ -252,6 +305,12 @@ export class GradingWorker {
         this.now().getTime() - current.sentAt.getTime() >= 5 * 60_000;
       let result: ExecutionStatus;
       try {
+        if ('executeCase' in this.executor) {
+          // A Judge0 token cannot be queried by another executor. Preserve it
+          // so switching back can still recover the already submitted case.
+          await this.release(id, owner, 'RUNNING', unavailableMs);
+          return true;
+        }
         result = await this.executor.status(
           current.executorToken,
           current.expectedOutput,

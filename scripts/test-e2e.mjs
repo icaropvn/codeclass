@@ -24,7 +24,13 @@ const env = {
   NODE_ENV: 'test',
   BILLING_MODE: 'disabled',
   E2E_BROWSER: process.argv.includes('--edge') ? 'edge' : 'default',
-  E2E_REAL_JUDGE0: process.argv.includes('--judge0') ? '1' : '0',
+  E2E_REAL_JUDGE0:
+    process.argv.includes('--judge0') || process.argv.includes('--gojudge')
+      ? '1'
+      : '0',
+  EXECUTOR_PROVIDER: process.argv.includes('--gojudge')
+    ? 'gojudge-lab'
+    : 'judge0',
 };
 for (const args of [
   ['run', 'db:migrate', '-w', '@codeclass/api'],

@@ -1,10 +1,17 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { PrismaService } from './platform/database/prisma.service';
 import { configuredJudge0Client } from './modules/execution/infrastructure/judge0-client';
+import { configuredGoJudgeLabClient } from './modules/execution/infrastructure/go-judge-lab-client';
 import { GradingWorker } from './modules/execution/application/grading-worker';
 
 async function main() {
-  const executor = configuredJudge0Client();
+  const provider = process.env.EXECUTOR_PROVIDER ?? 'judge0';
+  if (provider !== 'judge0' && provider !== 'gojudge-lab')
+    throw new Error('Executor desconhecido.');
+  const executor =
+    provider === 'gojudge-lab'
+      ? configuredGoJudgeLabClient()
+      : configuredJudge0Client();
   if (process.env.NODE_ENV === 'production')
     await executor.verifyConfiguration();
   const prisma = new PrismaService();

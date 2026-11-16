@@ -4,6 +4,7 @@ import { after, afterEach, before, test } from 'node:test';
 import {
   GradingWorker,
   type CodeExecutor,
+  type SynchronousCodeExecutor,
 } from '../src/modules/execution/application/grading-worker';
 import {
   ExecutionRequestError,
@@ -37,6 +38,19 @@ class FakeExecutor implements CodeExecutor {
   async status() {
     this.lookups++;
     return this.lookup();
+  }
+}
+
+class FakeSynchronousExecutor implements SynchronousCodeExecutor {
+  executions = 0;
+  verify: () => Promise<void> = async () => {};
+  run: () => Promise<ExecutionStatus> = async () => 'accepted';
+  async verifyConfiguration() {
+    await this.verify();
+  }
+  async executeCase() {
+    this.executions++;
+    return this.run();
   }
 }
 
@@ -106,6 +120,148 @@ after(async () => {
   await prisma.activity.deleteMany({ where: { trackId } });
   await prisma.learningTrack.deleteMany({ where: { id: trackId } });
   await prisma.$disconnect();
+});
+
+test('executor síncrono preserva concessão única e impede execução concorrente', async () => {
+  const item = await submission();
+  const executor = new FakeSynchronousExecutor();
+  let started!: () => void;
+  let finish!: () => void;
+  const running = new Promise<void>((resolve) => (started = resolve));
+  const gate = new Promise<void>((resolve) => (finish = resolve));
+  executor.run = async () => {
+    started();
+    await gate;
+    return 'accepted';
+  };
+  const a = new GradingWorker(prisma, executor, now);
+  const b = new GradingWorker(prisma, executor, now);
+  const first = a.processOnce();
+  await running;
+  await b.processOnce();
+  finish();
+  await first;
+  assert.equal(executor.executions, 1);
+  assert.equal(
+    (await prisma.submission.findUniqueOrThrow({ where: { id: item.id } }))
+      .status,
+    'ACCEPTED',
+  );
+  assert.equal(
+    await prisma.activityCompletion.count({ where: { userId, activityId } }),
+    1,
+  );
+});
+
+test('executor síncrono preserva envio incerto e não repete após interrupção', async () => {
+  const item = await submission();
+  const executor = new FakeSynchronousExecutor();
+  executor.run = async () => {
+    throw new ExecutionRequestError('unknown');
+  };
+  const worker = new GradingWorker(prisma, executor, now);
+  await worker.processOnce();
+  assert.equal(
+    (await prisma.submission.findUniqueOrThrow({ where: { id: item.id } }))
+      .status,
+    'UNKNOWN',
+  );
+  advance(100_000);
+  await worker.processOnce();
+  assert.equal(executor.executions, 1);
+  assert.equal(
+    await prisma.activityCompletion.count({ where: { userId, activityId } }),
+    0,
+  );
+});
+
+test('executor síncrono concede recompensa somente após todos os casos corretos', async () => {
+  const item = await submission();
+  await prisma.submissionTestCase.create({
+    data: {
+      submissionId: item.id,
+      position: 2,
+      stdin: 'outro caso',
+      expectedOutput: 'outra resposta\n',
+    },
+  });
+  const executor = new FakeSynchronousExecutor();
+  const worker = new GradingWorker(prisma, executor, now);
+  await worker.processOnce();
+  assert.equal(
+    (await prisma.submission.findUniqueOrThrow({ where: { id: item.id } }))
+      .status,
+    'QUEUED',
+  );
+  assert.equal(
+    await prisma.activityCompletion.count({ where: { userId, activityId } }),
+    0,
+  );
+  await worker.processOnce();
+  assert.equal(
+    (await prisma.submission.findUniqueOrThrow({ where: { id: item.id } }))
+      .status,
+    'ACCEPTED',
+  );
+  assert.equal(executor.executions, 2);
+  assert.equal(
+    await prisma.activityCompletion.count({ where: { userId, activityId } }),
+    1,
+  );
+});
+
+test('executor síncrono não recompensa resposta incorreta', async () => {
+  const item = await submission();
+  const executor = new FakeSynchronousExecutor();
+  executor.run = async () => 'wrong_answer';
+  await new GradingWorker(prisma, executor, now).processOnce();
+  assert.equal(
+    (await prisma.submission.findUniqueOrThrow({ where: { id: item.id } }))
+      .status,
+    'WRONG_ANSWER',
+  );
+  assert.equal(
+    await prisma.activityCompletion.count({ where: { userId, activityId } }),
+    0,
+  );
+});
+
+test('indisponibilidade antes do envio síncrono mantém a tentativa na fila', async () => {
+  const item = await submission();
+  const executor = new FakeSynchronousExecutor();
+  executor.verify = async () => {
+    throw new ExecutionRequestError('unavailable');
+  };
+  await new GradingWorker(prisma, executor, now).processOnce();
+  const saved = await prisma.submission.findUniqueOrThrow({
+    where: { id: item.id },
+    include: { testCases: true },
+  });
+  assert.equal(saved.status, 'QUEUED');
+  assert.equal(saved.testCases[0].status, 'PENDING');
+  assert.equal(executor.executions, 0);
+});
+
+test('troca experimental preserva token anterior para retomada pelo Judge0', async () => {
+  const item = await submission();
+  const original = new FakeExecutor();
+  await new GradingWorker(prisma, original, now).processOnce();
+  advance(1_000);
+  const alternative = new FakeSynchronousExecutor();
+  await new GradingWorker(prisma, alternative, now).processOnce();
+  assert.equal(
+    (await prisma.submission.findUniqueOrThrow({ where: { id: item.id } }))
+      .status,
+    'RUNNING',
+  );
+  assert.equal(alternative.executions, 0);
+  advance(5_000);
+  await new GradingWorker(prisma, original, now).processOnce();
+  assert.equal(
+    (await prisma.submission.findUniqueOrThrow({ where: { id: item.id } }))
+      .status,
+    'ACCEPTED',
+  );
 });
 
 test('processadores concorrentes não duplicam envio nem recompensa por repetição', async () => {

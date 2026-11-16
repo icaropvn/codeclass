@@ -56,6 +56,12 @@ O processador é exclusivo de validação local. Uma instância funcional não c
 isolamento suficiente para executar código de outras pessoas; a avaliação de
 segurança do executor ainda está pendente.
 
+Há também um cliente experimental para o go-judge, ativado localmente com
+`EXECUTOR_PROVIDER=gojudge-lab`, `GOJUDGE_URL` e `GOJUDGE_AUTH_TOKEN`. Ele exige
+uma instância isolada e autenticada; seu uso em produção está bloqueado. Se o
+processador for interrompido durante uma execução, o resultado será incerto e
+o aluno poderá criar outra tentativa.
+
 ## Administração de conteúdo
 
 Somente contas autorizadas podem criar e editar atividades oficiais. Um operador
@@ -120,6 +126,12 @@ Os testes de integração e navegador usam `TEST_DATABASE_URL`, configurada no
 `.env`, e exigem um banco distinto com nome terminado em `_test`. O banco de teste
 do Docker é temporário; os dados nele são descartados quando o contêiner para.
 Os testes de navegador iniciam seus próprios servidores nas portas 3100 e 5174.
+
+Com uma VM de laboratório isolada, go-judge configurado e túnel local na porta
+15050, `npm run test:gojudge:integration` verifica o cliente real e
+`npm run test:e2e:gojudge` exercita o fluxo no navegador. Os comandos leem as
+credenciais temporárias de `.local/codeclass/gojudge-lab/client.env`; a VM e o
+túnel devem ser preparados separadamente e os testes não aprovam o isolamento.
 
 ## Encerrar
 

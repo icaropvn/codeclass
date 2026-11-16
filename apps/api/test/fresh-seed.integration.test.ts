@@ -7,7 +7,7 @@ import pg from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma/client';
 
-test('instalação nova preserva versões iniciais e deixa exercícios de arquivos em rascunho', async () => {
+test('instalação nova preserva versões iniciais do conteúdo publicado', async () => {
   const url = new URL(process.env.DATABASE_URL ?? '');
   assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname));
   assert.equal(url.port, '55433');
@@ -47,7 +47,7 @@ test('instalação nova preserva versões iniciais e deixa exercícios de arquiv
       include: { versions: true, testCases: { orderBy: { position: 'asc' } } },
       orderBy: { position: 'asc' },
     });
-    assert.equal(activities.length, 32);
+    assert.equal(activities.length, 38);
     for (const activity of activities) {
       assert.equal(activity.versions.length, 1, activity.slug);
       const version = activity.versions[0];
@@ -70,6 +70,16 @@ test('instalação nova preserva versões iniciais e deixa exercícios de arquiv
       activities.filter((item) => !item.published).map((item) => item.slug),
       [],
     );
+    for (const [slug, count] of [
+      ['soma-ate-sentinela', 4],
+      ['ano-bissexto', 5],
+      ['verificar-idade', 6],
+    ] as const) {
+      const activity = activities.find((item) => item.slug === slug);
+      assert.ok(activity);
+      assert.equal(activity.testCases.length, count);
+      assert.equal(activity.gradingRevision, 1);
+    }
     const answers: Record<string, (parts: string[]) => string> = {
       'troca-de-dois-inteiros': ([a, b]) => `${b} ${a}`,
       'soma-e-produto-por-parametros': ([a, b]) =>
