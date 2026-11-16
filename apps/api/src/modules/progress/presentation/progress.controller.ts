@@ -1,4 +1,5 @@
 import {
+  Body,
   Controller,
   Get,
   Header,
@@ -21,6 +22,12 @@ import {
 import { OriginGuard } from '../../auth/presentation/auth.guards';
 import { SessionGuard } from '../../auth/presentation/session.guard';
 import type { AuthenticatedRequest } from '../../auth/presentation/session.guard';
+import { ActiveTimeRateGuard } from './active-time.guard';
+import { ActiveTimeService } from '../application/active-time.service';
+import {
+  ActiveTimeEventDto,
+  ActiveTimeEventResultDto,
+} from './active-time.dto';
 import { ProgressService } from '../application/progress.service';
 import { ProgressHistoryService } from '../application/progress-history.service';
 import { TimeZoneQueryDto } from '../../../platform/presentation/time-zone.dto';
@@ -40,9 +47,31 @@ import {
 export class ProgressController {
   constructor(
     @Inject(ProgressService) private readonly progress: ProgressService,
+    @Inject(ActiveTimeService) private readonly activeTime: ActiveTimeService,
     @Inject(ProgressHistoryService)
     private readonly history: ProgressHistoryService,
   ) {}
+
+  @Post('tracks/:trackId/activities/:activityId/active-time')
+  @UseGuards(ActiveTimeRateGuard)
+  @Header('Cache-Control', 'no-store')
+  @ApiCreatedResponse({ type: ActiveTimeEventResultDto })
+  recordActiveTime(
+    @Req() req: AuthenticatedRequest,
+    @Param('trackId', new ParseUUIDPipe({ version: '4' })) trackId: string,
+    @Param('activityId', new ParseUUIDPipe({ version: '4' }))
+    activityId: string,
+    @Body() body: ActiveTimeEventDto,
+  ) {
+    return this.activeTime.record(
+      req.auth.user.id,
+      trackId,
+      activityId,
+      body.sessionId,
+      body.sequence,
+      body.active,
+    );
+  }
 
   @Get('progress')
   @Header('Cache-Control', 'no-store')

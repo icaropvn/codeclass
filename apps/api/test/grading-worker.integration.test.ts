@@ -124,6 +124,13 @@ after(async () => {
 
 test('executor síncrono preserva concessão única e impede execução concorrente', async () => {
   const item = await submission();
+  await prisma.submission.update({
+    where: { id: item.id },
+    data: { activeTimeMsSnapshot: 12000 },
+  });
+  await prisma.activityTimeSession.create({
+    data: { id: randomUUID(), userId, activityId, lastSequence: 0 },
+  });
   const executor = new FakeSynchronousExecutor();
   let started!: () => void;
   let finish!: () => void;
@@ -150,6 +157,18 @@ test('executor síncrono preserva concessão única e impede execução concorre
   assert.equal(
     await prisma.activityCompletion.count({ where: { userId, activityId } }),
     1,
+  );
+  assert.equal(
+    (
+      await prisma.activityCompletion.findUniqueOrThrow({
+        where: { userId_activityId: { userId, activityId } },
+      })
+    ).activeTimeMs,
+    12000,
+  );
+  assert.equal(
+    await prisma.activityTimeSession.count({ where: { userId } }),
+    0,
   );
 });
 

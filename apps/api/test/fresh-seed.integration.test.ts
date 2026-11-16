@@ -47,7 +47,7 @@ test('instalação nova preserva versões iniciais do conteúdo publicado', asyn
       include: { versions: true, testCases: { orderBy: { position: 'asc' } } },
       orderBy: { position: 'asc' },
     });
-    assert.equal(activities.length, 38);
+    assert.equal(activities.length, 44);
     for (const activity of activities) {
       assert.equal(activity.versions.length, 1, activity.slug);
       const version = activity.versions[0];
@@ -74,6 +74,9 @@ test('instalação nova preserva versões iniciais do conteúdo publicado', asyn
       ['soma-ate-sentinela', 4],
       ['ano-bissexto', 5],
       ['verificar-idade', 6],
+      ['fatorial-de-um-inteiro', 5],
+      ['ordenar-valores', 6],
+      ['buscar-em-vetor-ordenado', 6],
     ] as const) {
       const activity = activities.find((item) => item.slug === slug);
       assert.ok(activity);

@@ -7,6 +7,9 @@ export class ProgressSummaryDto {
   @ApiProperty({ type: 'integer' }) points!: number;
   @ApiProperty({ type: 'integer' }) level!: number;
   @ApiProperty({ type: 'integer' }) completedActivityCount!: number;
+  @ApiProperty({ type: 'integer', nullable: true }) averageActiveTimeMs!:
+    number | null;
+  @ApiProperty({ type: 'integer' }) timedActivityCount!: number;
 }
 
 export class TrackAccuracyDto {

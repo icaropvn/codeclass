@@ -4,6 +4,7 @@ import { readEnvironment } from '../src/platform/config/environment';
 import { reviewedCActivities } from './reviewed-c-activities';
 import { furtherReviewedCActivities } from './further-reviewed-c-activities';
 import { fundamentalsCActivities } from './fundamentals-c-activities';
+import { algorithmCActivities } from './algorithm-c-activities';
 
 const prisma = new PrismaClient({
   adapter: new PrismaPg({ connectionString: readEnvironment().databaseUrl }),
@@ -223,6 +224,7 @@ async function seed() {
     })),
     ...furtherReviewedCActivities(starterCode),
     ...fundamentalsCActivities(starterCode),
+    ...algorithmCActivities(starterCode),
   ]) {
     await prisma.activity.upsert({
       where: { trackId_slug: { trackId: track.id, slug: activity.slug } },

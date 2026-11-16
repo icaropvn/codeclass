@@ -11,6 +11,7 @@ import 'monaco-editor/languages/definitions/cpp/register';
 import EditorWorker from 'monaco-editor/editor/editor.worker?worker';
 import { api } from '../../shared/api/client';
 import type { components } from '../../shared/api/schema';
+import { useActiveTime } from './useActiveTime';
 import { submissionMessages } from './submission-status';
 
 self.MonacoEnvironment = { getWorker: () => new EditorWorker() };
@@ -51,6 +52,14 @@ export default function DraftEditor({
   const submittingRef = useRef(false);
   const submissionId = submission?.id;
   const submissionStatus = submission?.status;
+  const activeTime = useActiveTime(
+    activity.trackId,
+    activity.id,
+    submitting ||
+      submissionStatus === 'QUEUED' ||
+      submissionStatus === 'RUNNING' ||
+      submissionStatus === 'ACCEPTED',
+  );
 
   useEffect(() => {
     let active = true;
@@ -244,6 +253,7 @@ export default function DraftEditor({
     onBusyChange(true);
     setSubmissionError('');
     try {
+      const activeTimeReliable = await activeTime.stopForSubmission();
       if (!pendingRequest.current || pendingRequest.current.code !== code)
         pendingRequest.current = { key: crypto.randomUUID(), code };
       const recorded = await api.POST(
@@ -256,11 +266,13 @@ export default function DraftEditor({
             requestKey: pendingRequest.current.key,
             sourceCode: pendingRequest.current.code,
             contentVersion: activity.contentVersion,
+            activeTimeReliable,
           },
         },
       );
       if (recorded.response.status === 409) {
         pendingRequest.current = null;
+        activeTime.resume();
         setSubmissionError(
           'A atividade pode ter sido alterada. Salve seu código e abra a atividade novamente antes de enviar.',
         );
@@ -286,6 +298,7 @@ export default function DraftEditor({
       onProgressChanged();
       pendingRequest.current = null;
     } catch {
+      activeTime.resume();
       setSubmissionError(
         'Não foi possível enviar para correção. Tente novamente.',
       );
@@ -313,7 +326,12 @@ export default function DraftEditor({
     );
 
   return (
-    <section aria-label="Rascunho de código">
+    <section
+      aria-label="Rascunho de código"
+      onKeyDown={activeTime.markActivity}
+      onPointerDown={activeTime.markActivity}
+      onInput={activeTime.markActivity}
+    >
       <h3>Seu código em C</h3>
       {draftVersionWarning && <p role="status">{draftVersionWarning}</p>}
       <Editor
