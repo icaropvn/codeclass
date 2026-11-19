@@ -13,7 +13,7 @@ test('recupera uma página do histórico sem perder as atividades carregadas', a
   const email = `${randomUUID()}@example.test`;
   const password = 'Senha de teste longa e segura';
   try {
-    await page.goto('/');
+    await page.goto('/conta');
     await page.getByRole('button', { name: 'Criar conta' }).click();
     await page.getByLabel('Nome').fill('Aluno de histórico');
     await page.getByLabel('E-mail').fill(email);
@@ -45,6 +45,7 @@ test('recupera uma página do histórico sem perder as atividades carregadas', a
     await page.getByLabel('E-mail').fill(email);
     await page.getByLabel('Senha', { exact: true }).fill(password);
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+    await page.getByRole('link', { name: 'Desempenho' }).click();
     const history = page.getByRole('region', {
       name: 'Histórico de atividades',
     });

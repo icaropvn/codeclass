@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api } from '../../shared/api/client';
 import type { components } from '../../shared/api/schema';
+import { ClassroomInsights } from './ClassroomInsights';
 
 type Summary = components['schemas']['ClassroomCollectiveDto'];
 type Accuracy = components['schemas']['ClassroomAccuracyDto'];
@@ -75,6 +76,7 @@ export function ClassroomSummary({ classroomId }: { classroomId: string }) {
           ))}
         </ul>
       )}
+      <ClassroomInsights classroomId={classroomId} />
       {error && (
         <p role="alert">
           Não foi possível consultar o resumo. Tente novamente.

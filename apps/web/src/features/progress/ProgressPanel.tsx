@@ -42,12 +42,37 @@ export function ProgressPanel({
 
   return (
     <section aria-labelledby="progress-title">
-      <h2 id="progress-title">Seu progresso</h2>
+      <div className="panel-heading">
+        <div>
+          <p className="panel-kicker">Sua evolução</p>
+          <h2 id="progress-title">Seu progresso</h2>
+          <p>Acompanhe suas atividades e seus estudos.</p>
+        </div>
+        <span className="panel-icon" aria-hidden="true">
+          ◆
+        </span>
+      </div>
       {summary && (
-        <p>
-          Nível {summary.level} · {summary.xp} XP · {summary.points} pontos ·{' '}
-          {summary.completedActivityCount} atividades concluídas
-        </p>
+        <div className="stats-grid">
+          <div className="info-card">
+            <span>Nível</span>
+            <strong>Nível {summary.level}</strong>
+          </div>
+          <div className="info-card">
+            <span>Experiência</span>
+            <strong>{summary.xp} XP</strong>
+          </div>
+          <div className="info-card">
+            <span>Pontuação</span>
+            <strong>{summary.points} pontos</strong>
+          </div>
+          <div className="info-card">
+            <span>Atividades</span>
+            <strong>
+              {summary.completedActivityCount} atividades concluídas
+            </strong>
+          </div>
+        </div>
       )}
       {summary && (
         <p>

@@ -9,9 +9,11 @@ type LearningPlan = components['schemas']['LearningPlanDto'];
 export function AcademicTestPlan({
   beforePlanChange,
   onPlanChanged,
+  view,
 }: {
   beforePlanChange: () => Promise<boolean>;
   onPlanChanged: () => void;
+  view: 'plans' | 'classrooms';
 }) {
   const [plan, setPlan] = useState<Plan | null>(null);
   const [error, setError] = useState(false);
@@ -89,50 +91,63 @@ export function AcademicTestPlan({
 
   if (plan && !plan.available && !error) return null;
   return (
-    <section aria-labelledby="academic-plan-title">
-      <h2 id="academic-plan-title">Plano Acadêmico de teste</h2>
-      {plan?.available && (
-        <>
-          <p>{plan.active ? 'Ativo' : 'Inativo'} · Sem cobrança</p>
-          {learning && <p>Plano de aprendizagem atual: {learning.plan}.</p>}
-          <label>
-            Plano de aprendizagem de teste{' '}
-            <select
-              value={selected}
-              disabled={busy}
-              onChange={(event) =>
-                setSelected(event.target.value as LearningPlan['plan'])
-              }
+    <section aria-label="Plano Acadêmico de teste">
+      <div hidden={view !== 'plans'}>
+        <h2>Plano Acadêmico de teste</h2>
+        {plan?.available && learning?.available && (
+          <>
+            <p>{plan.active ? 'Ativo' : 'Inativo'} · Sem cobrança</p>
+            {learning && <p>Plano de aprendizagem atual: {learning.plan}.</p>}
+            <label>
+              Plano de aprendizagem de teste{' '}
+              <select
+                value={selected}
+                disabled={busy}
+                onChange={(event) =>
+                  setSelected(event.target.value as LearningPlan['plan'])
+                }
+              >
+                <option value="ENTUSIASTA">Entusiasta</option>
+                <option value="ESTUDANTE">Estudante</option>
+                <option value="ACADEMICO">Acadêmico</option>
+              </select>
+            </label>{' '}
+            <button
+              disabled={busy || !learning || selected === learning.plan}
+              onClick={() => void selectPlan()}
             >
-              <option value="ENTUSIASTA">Entusiasta</option>
-              <option value="ESTUDANTE">Estudante</option>
-              <option value="ACADEMICO">Acadêmico</option>
-            </select>
-          </label>{' '}
-          <button
-            disabled={busy || !learning || selected === learning.plan}
-            onClick={() => void selectPlan()}
-          >
-            Selecionar plano de teste
-          </button>
-          <button disabled={busy} onClick={() => void change(!plan.active)}>
-            {plan.active ? 'Desativar plano de teste' : 'Ativar plano de teste'}
-          </button>
-        </>
-      )}
-      {!plan && !error && <p>Carregando plano...</p>}
-      {error && (
-        <p>
-          Não foi possível carregar ou atualizar o plano.{' '}
-          <button
-            disabled={busy}
-            onClick={() => setRetry((value) => value + 1)}
-          >
-            Tentar novamente
-          </button>
-        </p>
-      )}
-      {plan?.active && <ClassroomsPanel />}
+              Selecionar plano de teste
+            </button>
+            <button disabled={busy} onClick={() => void change(!plan.active)}>
+              {plan.active
+                ? 'Desativar plano de teste'
+                : 'Ativar plano de teste'}
+            </button>
+          </>
+        )}
+        {plan?.available && learning && !learning.available && (
+          <p>O plano é gerenciado pela assinatura.</p>
+        )}
+        {!plan && !error && <p>Carregando plano...</p>}
+        {error && (
+          <p>
+            Não foi possível carregar ou atualizar o plano.{' '}
+            <button
+              disabled={busy}
+              onClick={() => setRetry((value) => value + 1)}
+            >
+              Tentar novamente
+            </button>
+          </p>
+        )}
+      </div>
+      <div hidden={view !== 'classrooms'}>
+        {plan?.active ? (
+          <ClassroomsPanel />
+        ) : (
+          <p>Gestão de turmas disponível para o plano Acadêmico ativo.</p>
+        )}
+      </div>
     </section>
   );
 }

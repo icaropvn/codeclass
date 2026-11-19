@@ -3,6 +3,7 @@ import { api } from '../../shared/api/client';
 import type { components } from '../../shared/api/schema';
 import { StudentAttempts } from './StudentAttempts';
 import { StudentTrackAccuracy } from './StudentTrackAccuracy';
+import { StudentInsights } from './StudentInsights';
 
 type Assignment = components['schemas']['ClassroomAssignmentDto'];
 type ActiveTime = components['schemas']['ClassroomStudentActiveTimeDto'];
@@ -53,6 +54,7 @@ export function StudentPerformance({
         Consultar desempenho
       </button>
       <StudentTrackAccuracy classroomId={classroomId} studentId={studentId} />
+      <StudentInsights classroomId={classroomId} studentId={studentId} />
       {activeTime && (
         <p>
           Tempo ativo médio estimado nas atividades atribuídas:{' '}

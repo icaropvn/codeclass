@@ -1,0 +1,581 @@
+:root {
+  font-family:
+    Inter,
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+  color: #16213b;
+  background: #eee;
+  font-synthesis: none;
+  line-height: 1.5;
+}
+
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+button {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+a {
+  color: #1838c9;
+}
+:focus-visible {
+  outline: 3px solid #5572ff;
+  outline-offset: 3px;
+}
+.skip-link {
+  position: fixed;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 5;
+  padding: 0.75rem;
+  background: white;
+  transform: translateY(-200%);
+}
+.skip-link:focus {
+  transform: none;
+}
+.app-shell {
+  display: grid;
+  grid-template-columns: 224px minmax(0, 1fr);
+  min-height: 100vh;
+}
+.sidebar {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  padding: 2rem 1rem;
+  border-radius: 0 18px 18px 0;
+  background: #1838c9;
+  color: white;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0 0.5rem;
+  font-size: 1.45rem;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}
+.brand > span:last-child > span {
+  color: #d5deff;
+}
+.brand-mark {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  background: white;
+  color: #1838c9;
+  font-size: 1rem;
+  letter-spacing: -0.1em;
+}
+.navigation {
+  display: grid;
+  gap: 0.3rem;
+  margin-top: 2.25rem;
+}
+.navigation a {
+  padding: 0.7rem 0.8rem;
+  border-radius: 9px;
+  color: #eef1ff;
+  background: transparent;
+  border: 0;
+  text-align: left;
+  font-weight: 600;
+  text-decoration: none;
+}
+.navigation a:hover,
+.navigation a:focus-visible {
+  background: #284ae6;
+}
+.sidebar :focus-visible {
+  outline-color: white;
+}
+.sidebar-user {
+  margin: auto 0.5rem 0;
+  padding-top: 2rem;
+  color: #dce4ff;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.sidebar-user strong {
+  display: block;
+  color: white;
+}
+.main-content {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  width: min(100%, 1352px);
+  margin: 0 auto;
+  padding: 3rem clamp(1.5rem, 4vw, 3.5rem);
+  min-width: 0;
+}
+.welcome h1 {
+  margin: 0.2rem 0;
+  font-size: clamp(2.3rem, 4vw, 3.25rem);
+  line-height: 1.1;
+  letter-spacing: -0.05em;
+}
+.welcome p {
+  margin: 0.4rem 0;
+  color: #52607a;
+}
+.welcome .eyebrow {
+  color: #1838c9;
+  font-size: 0.875rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.panel,
+.feature-panels > section {
+  padding: 1.4rem;
+  border: 1px solid #dce1eb;
+  border-radius: 14px;
+  background: white;
+  box-shadow: 0 2px 4px #22375c08;
+  min-width: 0;
+}
+.feature-panels {
+  display: grid;
+  gap: 1rem;
+}
+.feature-panels:empty {
+  display: none;
+}
+.feature-panels section section {
+  margin-top: 1rem;
+}
+h2,
+h3 {
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+h2 {
+  font-size: 1.4rem;
+}
+h3 {
+  font-size: 1.1rem;
+}
+.panel h2:first-child,
+.feature-panels h2:first-child {
+  margin-top: 0;
+}
+.section-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  margin: 1rem 0;
+}
+.section-heading h2,
+.section-heading p {
+  margin: 0;
+}
+.section-heading p {
+  margin-top: 0.35rem;
+  color: #52607a;
+}
+button {
+  min-height: 40px;
+  padding: 0.5rem 0.85rem;
+  border: 1px solid #cbd5f2;
+  border-radius: 8px;
+  background: #f5f7ff;
+  color: #1838c9;
+  font-weight: 650;
+}
+button:hover:not(:disabled) {
+  background: #e9efff;
+}
+input,
+select,
+textarea {
+  max-width: 100%;
+  min-height: 40px;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid #9ba9c2;
+  border-radius: 7px;
+  background: white;
+  color: #16213b;
+}
+.account-panel form button[type='submit'],
+.section-heading > button {
+  color: white;
+  background: #1838c9;
+  border-color: #1838c9;
+}
+.account-panel form button[type='submit']:hover,
+.section-heading > button:hover {
+  background: #102ba8;
+}
+.track-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 1rem;
+  padding: 0;
+  list-style: none;
+}
+.track-card {
+  display: flex;
+  gap: 1rem;
+  align-items: flex-start;
+  padding: 1.25rem;
+  border: 1px solid #dce1eb;
+  border-radius: 14px;
+  background: white;
+}
+.track-symbol {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 12px;
+  background: #eaf0ff;
+  color: #1838c9;
+  font-size: 1.7rem;
+  font-weight: 800;
+}
+.track-copy {
+  min-width: 0;
+}
+.track-copy button {
+  padding: 0;
+  min-height: auto;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font-size: 1.1rem;
+}
+.track-copy button:hover:not(:disabled) {
+  background: transparent;
+  text-decoration: underline;
+}
+.track-copy p {
+  margin: 0.5rem 0;
+  color: #52607a;
+}
+.track-copy small {
+  color: #52607a;
+}
+.track-detail,
+.activity-panel {
+  margin-top: 1rem;
+}
+.track-detail li {
+  margin: 0.5rem 0;
+}
+pre {
+  max-width: 100%;
+  overflow: auto;
+  padding: 1rem;
+  border-radius: 8px;
+  background: #eef2ff;
+}
+progress,
+meter {
+  max-width: 100%;
+}
+[role='alert'] {
+  color: #a32020;
+}
+@media (max-width: 700px) {
+  .app-shell {
+    display: block;
+  }
+  .sidebar {
+    position: static;
+    height: auto;
+    padding: 1rem;
+    border-radius: 0 0 14px 14px;
+  }
+  .navigation {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.1rem;
+    margin-top: 1rem;
+  }
+  .navigation a {
+    padding: 0.55rem 0.65rem;
+  }
+  .sidebar-user {
+    margin: 0.75rem 0.5rem 0;
+    padding: 0;
+  }
+  .sidebar-user strong {
+    display: inline;
+  }
+  .main-content {
+    padding: 1.5rem 1rem;
+  }
+  .section-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
+/* Áreas de estudo, progresso e gestão compartilham os cartões da interface. */
+.panel-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+.panel-heading h2,
+.panel-heading p {
+  margin: 0;
+}
+.panel-heading p:not(.panel-kicker) {
+  color: #52607a;
+  margin-top: 0.4rem;
+}
+.panel-kicker {
+  color: #1838c9;
+  font-size: 0.875rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.panel-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  color: #1838c9;
+  background: #eaf0ff;
+  font-size: 1.5rem;
+}
+.cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr));
+  gap: 1rem;
+  margin: 1rem 0;
+}
+.info-card {
+  min-width: 0;
+  padding: 1.1rem;
+  border: 1px solid #dce1eb;
+  border-radius: 12px;
+  background: #f9faff;
+}
+.info-card h3,
+.info-card h4 {
+  margin: 0 0 0.5rem;
+}
+.info-card p {
+  margin: 0.5rem 0;
+}
+.info-card small {
+  display: block;
+  color: #52607a;
+  margin-top: 0.6rem;
+}
+.info-card progress {
+  width: 100%;
+  accent-color: #1838c9;
+}
+.assessment-run {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid #dce1eb;
+}
+.assessment-item {
+  margin: 1rem 0;
+}
+.stacked-field {
+  display: grid;
+  gap: 0.5rem;
+  margin: 1rem 0;
+  font-weight: 600;
+}
+.stacked-field textarea {
+  width: 100%;
+  font-family: ui-monospace, monospace;
+  font-weight: 400;
+}
+.preserve-lines {
+  white-space: pre-wrap;
+}
+.choice-panel fieldset,
+.assessment-item fieldset {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0;
+  margin: 1rem 0;
+  border: 0;
+}
+.choice-panel legend,
+.assessment-item legend {
+  margin-bottom: 0.5rem;
+  font-weight: 600;
+}
+.choice-option {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid #dce1eb;
+  border-radius: 8px;
+  background: white;
+}
+.choice-option input {
+  min-height: auto;
+}
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin: 1rem 0;
+}
+.unsaved-note {
+  color: #765000;
+  font-size: 0.875rem;
+}
+.subscription-status {
+  margin: 1rem 0;
+}
+.insights {
+  margin-top: 1rem;
+}
+.feature-panels li {
+  margin: 0.5rem 0;
+}
+@media (max-width: 700px) {
+  .panel-heading {
+    align-items: flex-start;
+  }
+}
+
+.editorial-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 1rem;
+  margin-top: 1rem;
+}
+.editorial-grid ul {
+  padding-left: 1.2rem;
+}
+.editorial-form {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid #dce1eb;
+}
+.editorial-form fieldset {
+  display: grid;
+  gap: 0.5rem;
+  margin: 1rem 0;
+  border: 1px solid #dce1eb;
+  border-radius: 10px;
+}
+.editorial-form legend {
+  font-weight: 700;
+}
+.choice-editor {
+  margin: 1rem 0;
+  padding: 1rem;
+  border: 1px solid #dce1eb;
+  border-radius: 10px;
+}
+.choice-edit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.75rem 0;
+}
+.choice-edit-row input[type='radio'] {
+  min-height: auto;
+}
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  gap: 0.8rem;
+}
+.stats-grid .info-card {
+  display: grid;
+  gap: 0.35rem;
+}
+.stats-grid span {
+  color: #52607a;
+  font-size: 0.9rem;
+}
+.stats-grid strong {
+  color: #1838c9;
+  font-size: 1.1rem;
+}
+.sidebar {
+  overflow-y: auto;
+}
+.account-panel form {
+  max-width: 35rem;
+}
+.account-panel form label {
+  display: grid;
+  gap: 0.35rem;
+  font-weight: 600;
+}
+.account-panel form input {
+  width: 100%;
+}
+.account-panel form p {
+  margin: 0.85rem 0;
+}
+.track-detail ol {
+  padding-left: 1.5rem;
+}
+.track-detail li {
+  padding-left: 0.3rem;
+}
+.activity-panel {
+  line-height: 1.65;
+}
+.feature-panels meter {
+  accent-color: #1838c9;
+}
+
+[hidden] {
+  display: none !important;
+}
+.navigation a[aria-current='page'] {
+  background: #284ae6;
+  color: #fff;
+}
+.page-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0.5rem 0.85rem;
+  border-radius: 8px;
+  background: #1838c9;
+  color: white;
+  font-weight: 650;
+  text-decoration: none;
+}
+.page-link:hover {
+  background: #102ba8;
+}

@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 test('consulta trilha e enunciado atraves da interface simples', async ({
   page,
 }) => {
-  await page.goto('/');
+  await page.goto('/trilhas');
   await page.getByRole('button', { name: 'Carregar trilhas' }).click();
   await page.getByRole('button', { name: 'Introdução à linguagem C' }).click();
   await page.getByRole('button', { name: 'Olá, mundo!' }).click();
@@ -15,7 +15,7 @@ test('permite tentar novamente depois de falha na consulta', async ({
   page,
 }) => {
   await page.route('**/api/tracks', (route) => route.abort(), { times: 1 });
-  await page.goto('/');
+  await page.goto('/trilhas');
   await page.getByRole('button', { name: 'Carregar trilhas' }).click();
   await expect(page.getByRole('alert')).toContainText('Tente novamente');
   await page.getByRole('button', { name: 'Carregar trilhas' }).click();
@@ -39,7 +39,7 @@ test('preserva quebras e indentação de exemplos no conteúdo', async ({
       },
     });
   });
-  await page.goto('/');
+  await page.goto('/trilhas');
   await page.getByRole('button', { name: 'Carregar trilhas' }).click();
   await page.getByRole('button', { name: 'Introdução à linguagem C' }).click();
   await page.getByRole('button', { name: 'Estrutura de um programa' }).click();

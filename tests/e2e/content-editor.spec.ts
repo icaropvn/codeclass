@@ -47,7 +47,7 @@ test('administrador edita, recupera conflito e restaura versões de rascunho', a
         httpOnly: true,
       },
     ]);
-    await page.goto('/');
+    await page.goto('/administracao');
     await page
       .getByRole('button', { name: 'Carregar atividades administrativas' })
       .click();
@@ -116,6 +116,30 @@ test('administrador edita, recupera conflito e restaura versões de rascunho', a
     await expect(page.getByRole('alert')).toContainText(
       'operação não é permitida',
     );
+    await page.getByRole('button', { name: 'Criar atividade' }).click();
+    await page
+      .getByRole('combobox', { name: 'Trilha', exact: true })
+      .selectOption(trackId);
+    await page.getByLabel('Identificador').fill('questao-objetiva');
+    await page.getByLabel('Posição').fill('3');
+    await page.getByLabel('Tipo').selectOption('MULTIPLE_CHOICE');
+    await page.getByLabel('Título', { exact: true }).fill('Questão objetiva');
+    await page
+      .getByLabel('Enunciado', { exact: true })
+      .fill('Escolha uma opção.');
+    await page.getByLabel('Alternativa 1').fill('Primeira');
+    await page.getByLabel('Alternativa 2').fill('Segunda');
+    await page.getByLabel('Correta').nth(1).check();
+    await page.getByRole('button', { name: 'Criar rascunho' }).click();
+    await expect(page.getByRole('status')).toContainText('Rascunho criado.');
+    const created = await client.query(
+      'SELECT id FROM "Activity" WHERE "trackId" = $1 AND slug = $2',
+      [trackId, 'questao-objetiva'],
+    );
+    const publicEditorResponse = await (
+      await page.request.get(`/api/content/activities/${created.rows[0].id}`)
+    ).json();
+    expect(publicEditorResponse).not.toHaveProperty('correctOption');
   } finally {
     await client.query('DELETE FROM "User" WHERE email = $1', [email]);
     await client.query(

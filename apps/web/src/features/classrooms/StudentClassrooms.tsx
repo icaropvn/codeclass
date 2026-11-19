@@ -13,9 +13,11 @@ function currentToken() {
 export function StudentClassrooms({
   signedIn,
   onOpenActivity,
+  onInviteLink,
 }: {
   signedIn: boolean;
   onOpenActivity: (trackId: string, activityId: string) => void;
+  onInviteLink: () => void;
 }) {
   const [token, setToken] = useState(currentToken);
   const [items, setItems] = useState<Classroom[] | null>(null);
@@ -24,10 +26,15 @@ export function StudentClassrooms({
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
-    const changed = () => setToken(currentToken());
+    const changed = () => {
+      const next = currentToken();
+      setToken(next);
+      if (next) onInviteLink();
+    };
     window.addEventListener('hashchange', changed);
+    if (currentToken() && window.location.pathname === '/') onInviteLink();
     return () => window.removeEventListener('hashchange', changed);
-  }, []);
+  }, [onInviteLink]);
   useEffect(() => {
     if (!signedIn) return;
     let active = true;
@@ -72,7 +79,7 @@ export function StudentClassrooms({
         return;
       }
       window.history.replaceState(
-        null,
+        window.history.state,
         '',
         window.location.pathname + window.location.search,
       );

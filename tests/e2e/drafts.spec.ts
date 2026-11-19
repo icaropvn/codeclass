@@ -19,7 +19,7 @@ test('aluno edita, salva e recupera o rascunho sem perder alterações por engan
       externalRequests.push(url);
   });
   try {
-    await page.goto('/');
+    await page.goto('/conta');
     await page.getByRole('button', { name: 'Criar conta' }).click();
     await page.getByLabel('Nome').fill('Aluno rascunho');
     await page.getByLabel('E-mail').fill(email);
@@ -33,7 +33,8 @@ test('aluno edita, salva e recupera o rascunho sem perder alterações por engan
     await page.getByLabel('E-mail').fill(email);
     await page.getByLabel('Senha', { exact: true }).fill(password);
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
-    await expect(page.getByText(/Conectado como Aluno rascunho/)).toBeVisible();
+    await expect(page.locator('.sidebar-user')).toContainText('Aluno rascunho');
+    await page.getByRole('link', { name: 'Trilhas', exact: true }).click();
     await page.getByRole('button', { name: 'Carregar trilhas' }).click();
     await page
       .getByRole('button', { name: 'Introdução à linguagem C' })
@@ -50,28 +51,23 @@ test('aluno edita, salva e recupera o rascunho sem perder alterações por engan
       'int main(void) { return 42; } // E2E_DRAFT',
     );
     await expect(page.getByText('Alterações não salvas.')).toBeVisible();
+    const activityUrl = page.url();
+    page.once('dialog', (dialog) => dialog.dismiss());
+    await page.goBack();
+    await expect(page).toHaveURL(activityUrl);
+    await expect(editor).toContainText('E2E_DRAFT');
     await page.getByRole('button', { name: 'Salvar rascunho' }).click();
     await expect(page.getByRole('status')).toContainText('Rascunho salvo.');
     await page.reload();
-    await expect(page.getByText(/Conectado como Aluno rascunho/)).toBeVisible();
-    await page.getByRole('button', { name: 'Carregar trilhas' }).click();
-    await page
-      .getByRole('button', { name: 'Introdução à linguagem C' })
-      .click();
-    await page.getByRole('button', { name: 'Olá, mundo!' }).click();
+    await expect(page.locator('.sidebar-user')).toContainText('Aluno rascunho');
     await expect(page.locator('.monaco-editor')).toContainText('E2E_DRAFT', {
       timeout: 20_000,
     });
     const otherTab = await page.context().newPage();
-    await otherTab.goto('/');
-    await expect(
-      otherTab.getByText(/Conectado como Aluno rascunho/),
-    ).toBeVisible();
-    await otherTab.getByRole('button', { name: 'Carregar trilhas' }).click();
-    await otherTab
-      .getByRole('button', { name: 'Introdução à linguagem C' })
-      .click();
-    await otherTab.getByRole('button', { name: 'Olá, mundo!' }).click();
+    await otherTab.goto(page.url());
+    await expect(otherTab.locator('.sidebar-user')).toContainText(
+      'Aluno rascunho',
+    );
     const otherEditor = otherTab.locator('.monaco-editor');
     await expect(otherEditor).toContainText('E2E_DRAFT', { timeout: 20_000 });
     await otherEditor.click({ position: { x: 80, y: 12 } });
@@ -91,7 +87,7 @@ test('aluno edita, salva e recupera o rascunho sem perder alterações por engan
     ).toBeVisible();
     await expect(editor).toContainText('alteração');
     page.once('dialog', (dialog) => dialog.accept());
-    await page.getByRole('button', { name: 'Olá, mundo!' }).click();
+    await page.getByRole('link', { name: 'Voltar para a trilha' }).click();
     await expect(
       page.getByText(/O rascunho foi alterado em outra sessão/),
     ).toBeVisible();
@@ -108,19 +104,19 @@ test('aluno edita, salva e recupera o rascunho sem perder alterações por engan
     await page.keyboard.insertText(' // outra alteração');
     await expect(page.getByText('Alterações não salvas.')).toBeVisible();
     page.once('dialog', (dialog) => dialog.dismiss());
-    await page
-      .getByRole('button', { name: 'Estrutura de um programa' })
-      .click();
+    await page.getByRole('link', { name: 'Voltar para a trilha' }).click();
     await expect(
       page.getByRole('heading', { name: 'Olá, mundo!' }),
     ).toBeVisible();
     page.once('dialog', (dialog) => dialog.accept());
+    await page.getByRole('link', { name: 'Voltar para a trilha' }).click();
     await page
       .getByRole('button', { name: 'Estrutura de um programa' })
       .click();
     await expect(
       page.getByRole('heading', { name: 'Estrutura de um programa' }),
     ).toBeVisible();
+    await page.getByRole('link', { name: 'Voltar para a trilha' }).click();
     await page.getByRole('button', { name: 'Olá, mundo!' }).click();
     await expect(editor).toContainText('outra alteração', { timeout: 20_000 });
     expect(externalRequests).toEqual([]);

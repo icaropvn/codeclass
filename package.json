@@ -48,7 +48,8 @@
     "worker": "node --env-file-if-exists=.env apps/api/dist/grading-worker.js",
     "ops:monitor": "node --env-file-if-exists=.env scripts/monitor.mjs",
     "test:stripe:integration": "node --env-file-if-exists=.env scripts/test-stripe-sandbox.mjs",
-    "test:production": "node scripts/test-production-image.mjs"
+    "test:production": "node scripts/test-production-image.mjs",
+    "test:frontend": "playwright test -c playwright.frontend.config.ts"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

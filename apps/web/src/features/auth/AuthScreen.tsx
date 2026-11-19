@@ -11,11 +11,15 @@ export function AuthScreen({
   onUserChange,
   canLeave,
   disableActions,
+  onAuthLink,
+  onSignedIn,
 }: {
   user: User | null;
   onUserChange: (user: User | null) => void;
   canLeave: () => Promise<boolean>;
   disableActions: boolean;
+  onAuthLink: () => void;
+  onSignedIn: () => void;
 }) {
   const [resetToken, setResetToken] = useState(() =>
     new URLSearchParams(window.location.hash.slice(1)).get('redefinir-senha'),
@@ -37,7 +41,7 @@ export function AuthScreen({
       const verification = hash.get('confirmar-email');
       if (!reset && !verification) return;
       window.history.replaceState(
-        null,
+        window.history.state,
         '',
         window.location.pathname + window.location.search,
       );
@@ -50,6 +54,7 @@ export function AuthScreen({
       }
       setError('');
       setMessage('');
+      onAuthLink();
     }
     window.addEventListener('hashchange', readResetLink);
     readResetLink();
@@ -64,7 +69,7 @@ export function AuthScreen({
       active = false;
       window.removeEventListener('hashchange', readResetLink);
     };
-  }, [onUserChange]);
+  }, [onUserChange, onAuthLink]);
 
   function selectMode(next: Mode) {
     setMode(next);
@@ -105,6 +110,7 @@ export function AuthScreen({
         }
         if (!response.ok || !data) throw new Error('Entrada recusada');
         onUserChange(data);
+        onSignedIn();
       } else if (mode === 'resend') {
         const { response } = await api.POST(
           '/api/auth/request-email-verification',

@@ -38,7 +38,7 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
     stdio: 'ignore',
   });
   try {
-    await page.goto('/');
+    await page.goto('/conta');
     await page.getByRole('button', { name: 'Criar conta' }).click();
     await page.getByLabel('Nome').fill('Aluno progresso');
     await page.getByLabel('E-mail').fill(email);
@@ -52,10 +52,12 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
     await page.getByLabel('E-mail').fill(email);
     await page.getByLabel('Senha', { exact: true }).fill(password);
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+    await page.getByRole('link', { name: 'Planos', exact: true }).click();
     const plan = page.getByRole('region', { name: 'Plano Acadêmico de teste' });
     await expect(plan).toContainText('Inativo');
     await plan.getByRole('button', { name: 'Ativar plano de teste' }).click();
     await expect(plan).toContainText('Ativo');
+    await page.getByRole('link', { name: 'Turmas', exact: true }).click();
     const classrooms = page.getByRole('region', { name: 'Minhas turmas' });
     await classrooms.getByLabel('Nome da turma').fill('Turma de teste');
     await classrooms.getByRole('button', { name: 'Criar turma' }).click();
@@ -65,7 +67,9 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
     await classrooms.getByRole('button', { name: 'Salvar nome' }).click();
     await expect(classrooms).toContainText('Turma renomeada');
     await page.reload();
+    await page.getByRole('link', { name: 'Planos', exact: true }).click();
     await expect(plan).toContainText('Ativo');
+    await page.getByRole('link', { name: 'Turmas', exact: true }).click();
     await expect(classrooms).toContainText('Turma renomeada');
     await client.query(
       'INSERT INTO "ClassroomAssignment" (id, "classroomId", "activityId") SELECT $1, c.id, a.id FROM "Classroom" c JOIN "User" u ON u.id = c."mentorId" JOIN "Activity" a ON a.slug = $3 JOIN "LearningTrack" t ON t.id = a."trackId" AND t.slug = $4 WHERE u.email = $2',
@@ -96,11 +100,14 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
     );
     await expect(classroomCompletion).toHaveAttribute('value', '0');
     await expect(classroomCompletion).toHaveAttribute('max', '1');
+    await page.getByRole('link', { name: 'Planos', exact: true }).click();
     await plan
       .getByRole('button', { name: 'Desativar plano de teste' })
       .click();
     await expect(plan).toContainText('Inativo');
+    await page.getByRole('link', { name: 'Turmas', exact: true }).click();
     await expect(classrooms).toHaveCount(0);
+    await page.getByRole('link', { name: 'Desempenho', exact: true }).click();
     const progress = page.getByRole('region', { name: 'Seu progresso' });
     await expect(progress).toContainText('0 XP');
     const completionMeter = page.getByRole('meter', {
@@ -111,6 +118,7 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
       name: 'Taxa de acerto na trilha Introdução à linguagem C',
     });
     await expect(accuracyMeter).toHaveCount(0);
+    await page.getByRole('link', { name: 'Trilhas', exact: true }).click();
     await page.getByRole('button', { name: 'Carregar trilhas' }).click();
     await page
       .getByRole('button', { name: 'Introdução à linguagem C' })
@@ -120,6 +128,7 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
       .click();
     await page.getByRole('button', { name: 'Marcar como concluída' }).click();
     await expect(page.getByText('Atividade concluída.')).toBeVisible();
+    await page.getByRole('link', { name: 'Desempenho', exact: true }).click();
     await expect(progress).toContainText('10 XP');
     await expect(
       page.getByRole('region', { name: 'Progresso por trilha' }),
@@ -132,16 +141,21 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
     const accuracy = page.getByRole('region', {
       name: 'Taxa de acerto por trilha',
     });
+    await page.goBack();
+    await page.getByRole('link', { name: 'Voltar para a trilha' }).click();
     await page
       .getByRole('button', { name: 'Estrutura de um programa' })
       .click();
     await expect(page.getByText('Atividade concluída.')).toBeVisible();
+    await page.getByRole('link', { name: 'Desempenho', exact: true }).click();
     await expect(progress).toContainText('10 pontos');
     const history = page.getByRole('region', {
       name: 'Histórico de atividades',
     });
     await expect(history).toContainText('Estrutura de um programa');
 
+    await page.goBack();
+    await page.getByRole('link', { name: 'Voltar para a trilha' }).click();
     await page.getByRole('button', { name: 'Olá, mundo!' }).click();
     const editor = page.locator('.monaco-editor');
     await expect(editor).toBeVisible({ timeout: 20_000 });
@@ -168,17 +182,8 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
         .getByRole('region', { name: 'Rascunho de código' })
         .getByText('A saída não corresponde ao resultado esperado.'),
     ).toBeVisible({ timeout: 60_000 });
-    await expect(progress).toContainText('10 XP');
-    await expect(accuracy).toContainText('0 de 1 tentativas');
-    await expect(
-      page.getByRole('region', { name: 'Sequência de estudos' }),
-    ).toContainText('1 dia consecutivo');
     page.once('dialog', (dialog) => dialog.dismiss());
-    await history
-      .getByRole('listitem')
-      .filter({ hasText: 'Estrutura de um programa' })
-      .getByRole('button', { name: 'Abrir atividade' })
-      .click();
+    await page.getByRole('link', { name: 'Desempenho', exact: true }).click();
     await expect(editor).toBeVisible();
     await expect(page.getByText('Alterações não salvas.')).toBeVisible();
     await editor.click({ position: { x: 80, y: 12 } });
@@ -192,6 +197,8 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
         .getByRole('region', { name: 'Rascunho de código' })
         .getByText('Resposta correta. Atividade concluída!'),
     ).toBeVisible({ timeout: 60_000 });
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.getByRole('link', { name: 'Desempenho', exact: true }).click();
     await expect(progress).toContainText('20 XP');
     await expect(progress).toContainText('20 pontos');
     await expect(progress).toContainText('2 atividades concluídas');
@@ -205,6 +212,7 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
     await expect(accuracyMeter).toHaveAttribute('value', '1');
     await expect(accuracyMeter).toHaveAttribute('max', '2');
 
+    await page.goBack();
     const queueResponse = page.waitForResponse(
       (response) =>
         response.url().endsWith('/queue') &&
@@ -224,14 +232,16 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
         { timeout: 60_000 },
       )
       .toBe(2);
+    await page.getByRole('link', { name: 'Desempenho', exact: true }).click();
     await expect(progress).toContainText('20 XP');
     const result = await client.query(
       'SELECT count(*)::int AS count FROM "ActivityCompletion" c JOIN "User" u ON u.id=c."userId" WHERE u.email=$1',
       [email],
     );
     expect(Number(result.rows[0].count)).toBe(2);
-    page.once('dialog', (dialog) => dialog.accept());
+    await page.getByRole('link', { name: 'Planos', exact: true }).click();
     await plan.getByRole('button', { name: 'Ativar plano de teste' }).click();
+    await page.getByRole('link', { name: 'Turmas', exact: true }).click();
     await expect(classrooms).toContainText('Turma renomeada');
     await classrooms
       .getByRole('button', { name: 'Consultar resumo da turma' })

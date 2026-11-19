@@ -56,7 +56,7 @@ test('aluno cria conta, entra, sai e recupera senha', async ({
   const client = new Client({ connectionString: database.toString() });
   await client.connect();
   try {
-    await page.goto('/');
+    await page.goto('/conta');
     await page.getByRole('button', { name: 'Criar conta' }).click();
     await page.getByLabel('Nome').fill('Aluno de teste');
     await page.getByLabel('E-mail').fill(email);
@@ -71,9 +71,10 @@ test('aluno cria conta, entra, sai e recupera senha', async ({
     await page.getByLabel('E-mail').fill(email);
     await page.getByLabel('Senha', { exact: true }).fill(password);
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
-    await expect(page.getByText(/Conectado como Aluno de teste/)).toBeVisible();
+    await expect(page.locator('.sidebar-user')).toContainText('Aluno de teste');
     await page.reload();
-    await expect(page.getByText(/Conectado como Aluno de teste/)).toBeVisible();
+    await expect(page.locator('.sidebar-user')).toContainText('Aluno de teste');
+    await page.getByRole('link', { name: 'Conta', exact: true }).click();
     await page.getByRole('button', { name: 'Sair' }).click();
     await expect(page.getByRole('heading', { name: 'Entrar' })).toBeVisible();
     await page.getByRole('button', { name: 'Esqueci minha senha' }).click();
@@ -92,9 +93,11 @@ test('aluno cria conta, entra, sai e recupera senha', async ({
     await page.getByLabel('E-mail').fill(email);
     await page.getByLabel('Senha', { exact: true }).fill(newPassword);
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
-    await expect(page.getByText(/Conectado como Aluno de teste/)).toBeVisible();
+    await expect(page.locator('.sidebar-user')).toContainText('Aluno de teste');
 
+    await page.getByRole('link', { name: 'Planos', exact: true }).click();
     await page.getByRole('button', { name: 'Ativar plano de teste' }).click();
+    await page.getByRole('link', { name: 'Turmas', exact: true }).click();
     const mentorClasses = page.getByRole('region', { name: 'Minhas turmas' });
     await mentorClasses.getByLabel('Nome da turma').fill('Turma convite');
     await mentorClasses.getByRole('button', { name: 'Criar turma' }).click();
@@ -117,11 +120,13 @@ test('aluno cria conta, entra, sai e recupera senha', async ({
     await expect(classroom.getByText('Convite enviado.')).toBeVisible();
     const invitationLink = linkFromMail(studentEmail, 'convite-turma');
     expect(invitationLink).toBeTruthy();
+    await page.getByRole('link', { name: 'Conta', exact: true }).click();
     await page.getByRole('button', { name: 'Sair' }).click();
     await page.goto(invitationLink!);
     await expect(
       page.getByText(/Entre ou crie uma conta com o e-mail convidado/),
     ).toBeVisible();
+    await page.getByRole('link', { name: 'Entrar', exact: true }).click();
     await page.getByRole('button', { name: 'Criar conta' }).click();
     await page.getByLabel('Nome').fill('Aluno convidado');
     await page.getByLabel('E-mail').fill(studentEmail);
@@ -137,6 +142,7 @@ test('aluno cria conta, entra, sai e recupera senha', async ({
     await page.getByRole('button', { name: 'Confirmar e-mail' }).click();
     await expect(page.getByRole('status')).toContainText('E-mail confirmado');
     await page.goto(invitationLink!);
+    await page.getByRole('link', { name: 'Entrar', exact: true }).click();
     await page.getByLabel('E-mail').fill(studentEmail);
     await page.getByLabel('Senha', { exact: true }).fill(password);
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
@@ -158,6 +164,7 @@ test('aluno cria conta, entra, sai e recupera senha', async ({
     await expect(
       page.getByRole('region', { name: 'Conclusão da atividade' }),
     ).toContainText('Atividade concluída.');
+    await page.getByRole('link', { name: 'Turmas', exact: true }).click();
     await studentClasses
       .getByRole('button', { name: 'Consultar atividades da turma' })
       .click();
@@ -166,10 +173,12 @@ test('aluno cria conta, entra, sai e recupera senha', async ({
     await expect(
       page.getByRole('region', { name: 'Turmas como aluno' }),
     ).toContainText('Turma convite');
+    await page.getByRole('link', { name: 'Conta', exact: true }).click();
     await page.getByRole('button', { name: 'Sair' }).click();
     await page.getByLabel('E-mail').fill(email);
     await page.getByLabel('Senha', { exact: true }).fill(newPassword);
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+    await page.getByRole('link', { name: 'Turmas', exact: true }).click();
     await classroom.getByRole('button', { name: 'Consultar alunos' }).click();
     await expect(classroom).toContainText(studentEmail);
     const student = classroom
@@ -226,11 +235,14 @@ test('aluno cria conta, entra, sai e recupera senha', async ({
       baseURL: 'http://127.0.0.1:5174',
     });
     const studentPage = await studentContext.newPage();
-    await studentPage.goto('/');
+    await studentPage.goto('/conta');
     await studentPage.getByLabel('E-mail').fill(studentEmail);
     await studentPage.getByLabel('Senha', { exact: true }).fill(password);
     await studentPage
       .getByRole('button', { name: 'Entrar', exact: true })
+      .click();
+    await studentPage
+      .getByRole('link', { name: 'Turmas', exact: true })
       .click();
     const studentClassroom = studentPage.getByRole('region', {
       name: 'Turmas como aluno',

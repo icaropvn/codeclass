@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useState, type FormEvent } from 'react';
 import { api } from '../../shared/api/client';
 import type { components } from '../../shared/api/schema';
 
@@ -6,6 +6,74 @@ type Track = components['schemas']['ContentTrackDto'];
 type Activity = components['schemas']['ContentActivityDto'];
 type Version = components['schemas']['ContentVersionDto'];
 type Change = 'EDITORIAL' | 'RELEVANT';
+
+function ChoiceFields({
+  options,
+  onOptionsChange,
+  correctOption,
+  onCorrectChange,
+}: {
+  options: string[];
+  onOptionsChange: (options: string[]) => void;
+  correctOption: number | null;
+  onCorrectChange: (index: number | null) => void;
+}) {
+  function changeOptions(next: string[]) {
+    onOptionsChange(next);
+    onCorrectChange(null);
+  }
+  return (
+    <fieldset className="choice-editor">
+      <legend>Alternativas e resposta correta</legend>
+      <p>
+        A resposta correta é informada somente ao salvar e não é recuperada do
+        servidor. Alterações de alternativas ou resposta são relevantes.
+      </p>
+      {options.map((option, index) => (
+        <div className="choice-edit-row" key={index}>
+          <label>
+            <input
+              type="radio"
+              name="correct-option"
+              checked={correctOption === index}
+              onChange={() => onCorrectChange(index)}
+            />{' '}
+            Correta
+          </label>
+          <label>
+            Alternativa {index + 1}{' '}
+            <input
+              value={option}
+              maxLength={1000}
+              required
+              onChange={(event) =>
+                changeOptions(
+                  options.map((item, i) =>
+                    i === index ? event.target.value : item,
+                  ),
+                )
+              }
+            />
+          </label>
+          <button
+            type="button"
+            disabled={options.length <= 2}
+            onClick={() => changeOptions(options.filter((_, i) => i !== index))}
+          >
+            Remover alternativa {index + 1}
+          </button>
+        </div>
+      ))}
+      <button
+        type="button"
+        disabled={options.length >= 10}
+        onClick={() => changeOptions([...options, ''])}
+      >
+        Adicionar alternativa
+      </button>
+    </fieldset>
+  );
+}
 
 export function ContentEditor({
   onDirtyChange,
@@ -30,15 +98,23 @@ export function ContentEditor({
   const [trackId, setTrackId] = useState('');
   const [slug, setSlug] = useState('');
   const [position, setPosition] = useState('1');
-  const [kind, setKind] = useState<'THEORY' | 'CODING'>('THEORY');
+  const [kind, setKind] = useState<'THEORY' | 'CODING' | 'MULTIPLE_CHOICE'>(
+    'THEORY',
+  );
+  const [choiceOptions, setChoiceOptions] = useState<string[]>(['', '']);
+  const [correctOption, setCorrectOption] = useState<number | null>(null);
 
   const dirty =
     (creating && creationDirty) ||
     (activity !== null &&
       (title !== activity.title ||
         content !== activity.content ||
-        (hasStarterCode ? starterCode : null) !== activity.starterCode));
-  useEffect(() => {
+        (hasStarterCode ? starterCode : null) !== activity.starterCode ||
+        (activity.kind === 'MULTIPLE_CHOICE' &&
+          (JSON.stringify(choiceOptions) !==
+            JSON.stringify(activity.choiceOptions) ||
+            correctOption !== null))));
+  useLayoutEffect(() => {
     onDirtyChange(dirty);
     return () => onDirtyChange(false);
   }, [dirty, onDirtyChange]);
@@ -83,6 +159,10 @@ export function ContentEditor({
     setContent(item.data.content);
     setStarterCode(item.data.starterCode ?? '');
     setHasStarterCode(item.data.starterCode !== null);
+    setChoiceOptions(
+      item.data.kind === 'MULTIPLE_CHOICE' ? item.data.choiceOptions : ['', ''],
+    );
+    setCorrectOption(null);
     setVersions(history.data);
     setCreating(false);
     setCreationDirty(false);
@@ -133,6 +213,14 @@ export function ContentEditor({
           starterCode: hasStarterCode ? starterCode : null,
           change,
           expectedVersion: activity.contentVersion,
+          ...(activity.kind === 'MULTIPLE_CHOICE' &&
+          JSON.stringify(choiceOptions) !==
+            JSON.stringify(activity.choiceOptions)
+            ? { choiceOptions }
+            : {}),
+          ...(activity.kind === 'MULTIPLE_CHOICE' && correctOption !== null
+            ? { correctOption }
+            : {}),
         },
       });
       if (!result.data) throw new Error(failure(result.response.status));
@@ -207,6 +295,9 @@ export function ContentEditor({
           title: String(fields.get('newTitle')),
           content: String(fields.get('newContent')),
           starterCode: null,
+          ...(kind === 'MULTIPLE_CHOICE'
+            ? { choiceOptions, correctOption: correctOption! }
+            : {}),
         },
       });
       if (!result.data) throw new Error(failure(result.response.status));
@@ -260,6 +351,8 @@ export function ContentEditor({
             onClick={() => {
               if (allowDiscard()) {
                 setActivity(null);
+                setChoiceOptions(['', '']);
+                setCorrectOption(null);
                 setCreationDirty(false);
                 setCreating(true);
               }
@@ -313,11 +406,15 @@ export function ContentEditor({
               <select
                 value={kind}
                 onChange={(event) =>
-                  setKind(event.target.value as 'THEORY' | 'CODING')
+                  setKind(
+                    event.target.value as
+                      'THEORY' | 'CODING' | 'MULTIPLE_CHOICE',
+                  )
                 }
               >
                 <option value="THEORY">Teoria</option>
                 <option value="CODING">Código</option>
+                <option value="MULTIPLE_CHOICE">Múltipla escolha</option>
               </select>
             </label>
             <p>
@@ -335,7 +432,24 @@ export function ContentEditor({
               Exercícios de código precisam de casos configurados no servidor
               antes da publicação.
             </p>
-            <button disabled={busy}>Criar rascunho</button>
+            {kind === 'MULTIPLE_CHOICE' && (
+              <ChoiceFields
+                options={choiceOptions}
+                onOptionsChange={(options) => {
+                  setChoiceOptions(options);
+                  setCreationDirty(true);
+                }}
+                correctOption={correctOption}
+                onCorrectChange={setCorrectOption}
+              />
+            )}
+            <button
+              disabled={
+                busy || (kind === 'MULTIPLE_CHOICE' && correctOption === null)
+              }
+            >
+              Criar rascunho
+            </button>
           </fieldset>
         </form>
       )}
@@ -345,7 +459,11 @@ export function ContentEditor({
           <p>Identificador: {activity.id}</p>
           <p>
             {activity.published ? 'Publicada' : 'Não publicada'} ·{' '}
-            {activity.kind === 'THEORY' ? 'Teoria' : 'Código'}
+            {activity.kind === 'THEORY'
+              ? 'Teoria'
+              : activity.kind === 'CODING'
+                ? 'Código'
+                : 'Múltipla escolha'}
           </p>
           <form onSubmit={save}>
             <fieldset disabled={busy}>
@@ -399,6 +517,14 @@ export function ContentEditor({
                   )}
                 </>
               )}
+              {activity.kind === 'MULTIPLE_CHOICE' && (
+                <ChoiceFields
+                  options={choiceOptions}
+                  onOptionsChange={setChoiceOptions}
+                  correctOption={correctOption}
+                  onCorrectChange={setCorrectOption}
+                />
+              )}
               <p>
                 <label>
                   Classificação da alteração{' '}
@@ -417,7 +543,18 @@ export function ContentEditor({
                   </select>
                 </label>
               </p>
-              <button disabled={busy || !dirty}>Salvar nova versão</button>{' '}
+              <button
+                disabled={
+                  busy ||
+                  !dirty ||
+                  (activity.kind === 'MULTIPLE_CHOICE' &&
+                    JSON.stringify(choiceOptions) !==
+                      JSON.stringify(activity.choiceOptions) &&
+                    correctOption === null)
+                }
+              >
+                Salvar nova versão
+              </button>{' '}
               <button
                 type="button"
                 disabled={busy}

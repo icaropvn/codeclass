@@ -18,7 +18,7 @@ test('painel diferencia ausência de dados de falhas e permite recuperar cada in
   const email = `${randomUUID()}@example.test`;
   const password = 'Senha de teste longa e segura';
   try {
-    await page.goto('/');
+    await page.goto('/conta');
     await page.getByRole('button', { name: 'Criar conta' }).click();
     await page.getByLabel('Nome').fill('Aluno sem atividades');
     await page.getByLabel('E-mail').fill(email);
@@ -42,6 +42,7 @@ test('painel diferencia ausência de dados de falhas e permite recuperar cada in
     await page.getByLabel('E-mail').fill(email);
     await page.getByLabel('Senha', { exact: true }).fill(password);
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+    await page.getByRole('link', { name: 'Desempenho' }).click();
     const panel = page.getByRole('region', { name: 'Seu progresso' });
     const summaryError = panel.getByText(
       'Não foi possível carregar o progresso.',

@@ -1,0 +1,114 @@
+import { useEffect, useState } from 'react';
+import { api } from '../../shared/api/client';
+import type { components } from '../../shared/api/schema';
+
+type Challenge = components['schemas']['ChallengeResultDto'];
+type Achievement = components['schemas']['AchievementDto'];
+const achievementNames: Record<string, string> = {
+  FIRST_ACTIVITY: 'Primeira atividade',
+  FIRST_TRACK: 'Primeira trilha',
+};
+
+export function ChallengesPanel({ revision }: { revision: number }) {
+  const [challenges, setChallenges] = useState<Challenge[] | null>(null);
+  const [achievements, setAchievements] = useState<Achievement[] | null>(null);
+  const [error, setError] = useState(false);
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let active = true;
+    void Promise.all([api.GET('/api/challenges'), api.GET('/api/achievements')])
+      .then(([challengeResult, achievementResult]) => {
+        if (
+          !challengeResult.response.ok ||
+          !challengeResult.data ||
+          !achievementResult.response.ok ||
+          !achievementResult.data
+        )
+          throw new Error();
+        if (active) {
+          setChallenges(challengeResult.data);
+          setAchievements(achievementResult.data);
+          setError(false);
+        }
+      })
+      .catch(() => {
+        if (active) setError(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [revision, retry]);
+  return (
+    <section aria-labelledby="challenges-heading">
+      <div className="panel-heading">
+        <div>
+          <p className="panel-kicker">Sua jornada</p>
+          <h2 id="challenges-heading">Desafios e conquistas</h2>
+          <p>Acompanhe suas metas e o que você já conquistou.</p>
+        </div>
+        <span className="panel-icon" aria-hidden="true">
+          ★
+        </span>
+      </div>
+      {error && (
+        <p role="alert">
+          Não foi possível carregar desafios e conquistas.{' '}
+          <button onClick={() => setRetry((n) => n + 1)}>
+            Tentar novamente
+          </button>
+        </p>
+      )}
+      {!challenges && !error && <p>Carregando desafios...</p>}
+      {challenges && (
+        <>
+          <h3>Desafios</h3>
+          {challenges.length === 0 ? (
+            <p>Nenhum desafio disponível no momento.</p>
+          ) : (
+            <div className="cards-grid">
+              {challenges.map((item) => (
+                <div className="info-card" key={item.id}>
+                  <h4>{item.title}</h4>
+                  <p>
+                    {item.completed} de {item.activityIds.length} atividades
+                    concluídas
+                  </p>
+                  <progress
+                    max={item.activityIds.length || 1}
+                    value={item.completed}
+                    aria-label={`Progresso em ${item.title}`}
+                  />
+                  <small>
+                    Até {new Date(item.endsAt).toLocaleString('pt-BR')}
+                  </small>
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+      {achievements && (
+        <>
+          <h3>Conquistas</h3>
+          {achievements.length === 0 ? (
+            <p>
+              Suas conquistas aparecerão aqui quando você avançar nos estudos.
+            </p>
+          ) : (
+            <div className="cards-grid">
+              {achievements.map((item) => (
+                <div className="info-card" key={item.key}>
+                  <strong>{achievementNames[item.key] ?? item.key}</strong>
+                  <p>
+                    Conquistada em{' '}
+                    {new Date(item.awardedAt).toLocaleDateString('pt-BR')}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  );
+}

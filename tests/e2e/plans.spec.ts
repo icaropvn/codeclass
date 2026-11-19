@@ -29,9 +29,10 @@ test('troca planos de teste e atualiza a prévia de atividades', async ({
         httpOnly: true,
       },
     ]);
-    await page.goto('/');
+    await page.goto('/planos');
     const plan = page.getByRole('region', { name: 'Plano Acadêmico de teste' });
     await expect(plan).toContainText('Plano de aprendizagem atual: ENTUSIASTA');
+    await page.getByRole('link', { name: 'Trilhas', exact: true }).click();
     await page.getByRole('button', { name: 'Carregar trilhas' }).click();
     await page
       .getByRole('button', { name: 'Introdução à linguagem C' })
@@ -39,6 +40,7 @@ test('troca planos de teste e atualiza a prévia de atividades', async ({
     await expect(
       page.getByRole('button', { name: 'Dobro de um inteiro' }),
     ).toHaveCount(0);
+    await page.getByRole('link', { name: 'Planos', exact: true }).click();
     await plan
       .getByRole('combobox', { name: 'Plano de aprendizagem de teste' })
       .selectOption('ESTUDANTE');
@@ -46,6 +48,7 @@ test('troca planos de teste e atualiza a prévia de atividades', async ({
       .getByRole('button', { name: 'Selecionar plano de teste' })
       .click();
     await expect(plan).toContainText('Plano de aprendizagem atual: ESTUDANTE');
+    await page.getByRole('link', { name: 'Trilhas', exact: true }).click();
     await page.getByRole('button', { name: 'Carregar trilhas' }).click();
     await page
       .getByRole('button', { name: 'Introdução à linguagem C' })
@@ -54,6 +57,7 @@ test('troca planos de teste e atualiza a prévia de atividades', async ({
       .getByRole('button', { name: 'Entrada e saída de inteiros' })
       .click();
     await page.getByRole('button', { name: 'Marcar como concluída' }).click();
+    await page.getByRole('link', { name: 'Desempenho', exact: true }).click();
     const history = page.getByRole('region', {
       name: 'Histórico de atividades',
     });
@@ -63,10 +67,13 @@ test('troca planos de teste e atualiza a prévia de atividades', async ({
     await expect(
       historicalItem.getByRole('button', { name: 'Abrir atividade' }),
     ).toBeVisible();
+    await page.goBack();
+    await page.getByRole('link', { name: 'Voltar para a trilha' }).click();
     await page.getByRole('button', { name: 'Dobro de um inteiro' }).click();
     await expect(page.getByRole('article')).toContainText(
       'Leia um número inteiro',
     );
+    await page.getByRole('link', { name: 'Planos', exact: true }).click();
     await plan
       .getByRole('combobox', { name: 'Plano de aprendizagem de teste' })
       .selectOption('ENTUSIASTA');
@@ -74,8 +81,10 @@ test('troca planos de teste e atualiza a prévia de atividades', async ({
       .getByRole('button', { name: 'Selecionar plano de teste' })
       .click();
     await expect(plan).toContainText('Plano de aprendizagem atual: ENTUSIASTA');
+    await page.getByRole('link', { name: 'Desempenho', exact: true }).click();
     await expect(historicalItem).toContainText('Atividade indisponível.');
     await expect(page.getByRole('article')).toHaveCount(0);
+    await page.getByRole('link', { name: 'Trilhas', exact: true }).click();
     await page.getByRole('button', { name: 'Carregar trilhas' }).click();
     await page
       .getByRole('button', { name: 'Introdução à linguagem C' })

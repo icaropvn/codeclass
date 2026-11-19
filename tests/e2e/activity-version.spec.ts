@@ -34,7 +34,7 @@ test('avisa sobre enunciado alterado e preserva o código ao reabrir a atividade
       'INSERT INTO "ActivityTestCase" (id, "activityId", revision, position, stdin, "expectedOutput") VALUES ($1, $2, 1, 1, $3, $4)',
       [randomUUID(), activityId, '', 'OK\n'],
     );
-    await page.goto('/');
+    await page.goto('/conta');
     await page.getByRole('button', { name: 'Criar conta' }).click();
     await page.getByLabel('Nome').fill('Aluno de teste');
     await page.getByLabel('E-mail').fill(email);
@@ -48,9 +48,8 @@ test('avisa sobre enunciado alterado e preserva o código ao reabrir a atividade
     await page.getByLabel('E-mail').fill(email);
     await page.getByLabel('Senha', { exact: true }).fill(password);
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
-    await expect(page.getByRole('region', { name: 'Conta' })).toContainText(
-      'Aluno de teste',
-    );
+    await expect(page.locator('.sidebar-user')).toContainText('Aluno de teste');
+    await page.getByRole('link', { name: 'Trilhas', exact: true }).click();
     await page.getByRole('button', { name: 'Carregar trilhas' }).click();
     await page.getByRole('button', { name: 'Trilha de versão' }).click();
     await page.getByRole('button', { name: 'Atividade de versão' }).click();
@@ -79,6 +78,7 @@ test('avisa sobre enunciado alterado e preserva o código ao reabrir a atividade
     await expect(
       page.getByText('Rascunho salvo.', { exact: true }),
     ).toBeVisible();
+    await page.getByRole('link', { name: 'Voltar para a trilha' }).click();
     await page.getByRole('button', { name: 'Atividade de versão' }).click();
     await expect(page.getByRole('article')).toContainText(
       'Enunciado atualizado',
@@ -107,6 +107,7 @@ test('avisa sobre enunciado alterado e preserva o código ao reabrir a atividade
       page.getByText('A atividade pode ter sido alterada.', { exact: false }),
     ).toBeVisible();
     await expect(editor).toContainText('CODIGO_PRESERVADO');
+    await page.getByRole('link', { name: 'Voltar para a trilha' }).click();
     await page.getByRole('button', { name: 'Atividade de versão' }).click();
     await expect(editor).toContainText('CODIGO_PRESERVADO', {
       timeout: 20_000,
@@ -123,10 +124,14 @@ test('avisa sobre enunciado alterado e preserva o código ao reabrir a atividade
       [activityId],
     );
     expect(stored.rows[0].activityContentSnapshot).toBe('Enunciado atualizado');
+    await expect(
+      page.getByRole('button', { name: 'Enviar para correção' }),
+    ).toBeEnabled();
     await client.query(
       'UPDATE "ActivityDraft" SET "contentVersion" = NULL WHERE "activityId" = $1',
       [activityId],
     );
+    await page.getByRole('link', { name: 'Voltar para a trilha' }).click();
     await page.getByRole('button', { name: 'Atividade de versão' }).click();
     await expect(editor).toContainText('CODIGO_PRESERVADO', {
       timeout: 20_000,
@@ -150,7 +155,8 @@ test('avisa sobre enunciado alterado e preserva o código ao reabrir a atividade
       activityId,
       'Título alterado',
     ]);
-    await page.getByRole('button', { name: 'Atividade de versão' }).click();
+    await page.getByRole('link', { name: 'Voltar para a trilha' }).click();
+    await page.getByRole('button', { name: 'Título alterado' }).click();
     await expect(editor).toContainText('CODIGO_PRESERVADO', {
       timeout: 20_000,
     });
