@@ -117,16 +117,24 @@ test('avisa sobre enunciado alterado e preserva o código ao reabrir a atividade
         response.url().endsWith('/submissions') &&
         response.request().method() === 'POST',
     );
+    const queued = page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/queue') &&
+        response.request().method() === 'POST',
+    );
     await page.getByRole('button', { name: 'Enviar para correção' }).click();
     expect((await recorded).status()).toBe(201);
+    expect((await queued).status()).toBe(201);
+    await expect(
+      page
+        .getByRole('region', { name: 'Rascunho de código' })
+        .getByText(/Tentativa na fila|Tentativa em correção|Resposta correta/),
+    ).toBeVisible();
     const stored = await client.query(
       'SELECT "activityContentSnapshot" FROM "Submission" WHERE "activityId" = $1',
       [activityId],
     );
     expect(stored.rows[0].activityContentSnapshot).toBe('Enunciado atualizado');
-    await expect(
-      page.getByRole('button', { name: 'Enviar para correção' }),
-    ).toBeEnabled();
     await client.query(
       'UPDATE "ActivityDraft" SET "contentVersion" = NULL WHERE "activityId" = $1',
       [activityId],
