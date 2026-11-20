@@ -112,7 +112,10 @@ test('instalação nova preserva versões iniciais do conteúdo publicado', asyn
       where: { slug: { in: ['memoria-dinamica-em-c', 'pilhas-e-filas-em-c'] } },
       include: {
         activities: {
-          where: { published: true },
+          where: {
+            published: true,
+            slug: { not: { startsWith: 'expansao-' } },
+          },
           orderBy: { position: 'asc' },
           include: {
             versions: true,
@@ -164,9 +167,100 @@ test('instalação nova preserva versões iniciais do conteúdo publicado', asyn
     );
     assert.equal(
       await client.activity.count({
-        where: { trackId: subjectTracks[0].id, published: true },
+        where: {
+          trackId: subjectTracks[0].id,
+          published: true,
+          slug: { not: { startsWith: 'expansao-' } },
+        },
       }),
       4,
+    );
+    const expansionTracks = await client.learningTrack.findMany({
+      where: {
+        slug: {
+          in: [
+            'funcoes-e-modularizacao-em-c',
+            'vetores-e-matrizes-em-c',
+            'strings-em-c',
+            'ponteiros-em-c',
+            'structs-em-c',
+            'arquivos-em-c',
+            'busca-e-ordenacao-em-c',
+            'memoria-dinamica-em-c',
+            'pilhas-e-filas-em-c',
+          ],
+        },
+      },
+      include: {
+        activities: {
+          where: { slug: { startsWith: 'expansao-' } },
+          include: { versions: true },
+        },
+      },
+    });
+    assert.equal(expansionTracks.length, 9);
+    for (const draft of expansionTracks) {
+      const existing = [
+        'memoria-dinamica-em-c',
+        'pilhas-e-filas-em-c',
+      ].includes(draft.slug);
+      assert.equal(draft.published, true);
+      assert.equal(
+        draft.activities.filter((item) => item.kind === 'THEORY').length,
+        existing ? 9 : 10,
+      );
+      assert.equal(
+        draft.activities.filter((item) => item.kind === 'MULTIPLE_CHOICE')
+          .length,
+        existing ? 18 : 20,
+      );
+      for (const activity of draft.activities) {
+        assert.equal(activity.published, true);
+        assert.equal(activity.versions.length, 1);
+        assert.equal(activity.versions[0].content, activity.content);
+        assert.deepEqual(
+          activity.versions[0].choiceOptions,
+          activity.choiceOptions,
+        );
+        assert.equal(
+          activity.versions[0].correctOption,
+          activity.correctOption,
+        );
+        if (activity.kind === 'MULTIPLE_CHOICE') {
+          assert.equal(new Set(activity.choiceOptions).size, 4);
+          assert.ok(
+            activity.correctOption !== null &&
+              activity.correctOption >= 0 &&
+              activity.correctOption < 4,
+          );
+        }
+      }
+    }
+    const draftActivity = expansionTracks[0].activities[0];
+    await client.activity.update({
+      where: { id: draftActivity.id },
+      data: { content: 'Revisão editorial preservada', published: false },
+    });
+    execFileSync('npm', ['run', 'db:seed', '-w', '@codeclass/api'], {
+      cwd: root,
+      env,
+      stdio: 'pipe',
+    });
+    assert.equal(
+      (
+        await client.activity.findUniqueOrThrow({
+          where: { id: draftActivity.id },
+        })
+      ).content,
+      'Revisão editorial preservada',
+    );
+    assert.equal(
+      (
+        await client.activity.findUniqueOrThrow({
+          where: { id: draftActivity.id },
+        })
+      ).published,
+      false,
     );
     const pilot = activities.find((item) => item.slug === 'ola-mundo')!;
     await client.activity.update({

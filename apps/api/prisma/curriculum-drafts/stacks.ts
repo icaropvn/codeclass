@@ -1,0 +1,128 @@
+import { lesson, type DraftTrack } from './types';
+
+export const stacksTrack: DraftTrack = {
+  slug: 'pilhas-e-filas-em-c',
+  title: 'Pilhas e filas em C',
+  description:
+    'Pratique a ordem de inserção e remoção em pilhas e filas com vetores em C.',
+  difficulty: 'INTERMEDIATE',
+  lessons: [
+    lesson(
+      'Inserção em pilha',
+      'Uma pilha segue LIFO: o último elemento inserido é o primeiro removido. Com vetor, tamanho pode indicar a próxima posição livre.',
+      'int v[3], tamanho = 0; v[tamanho++] = 4; v[tamanho++] = 7; printf("%d", v[tamanho - 1]);',
+      '7',
+      ['4', '0', 'Não compila'],
+      'O elemento no topo é o último valor inserido, 7.',
+      [
+        'O topo é sempre o primeiro valor inserido.',
+        'tamanho é o índice do último elemento ocupado.',
+        'A pilha remove um valor automaticamente na inserção.',
+      ],
+    ),
+    lesson(
+      'Remoção em pilha',
+      'Para remover de uma pilha não vazia representada por vetor, decremente tamanho e leia a posição correspondente.',
+      'int v[] = {4, 7}, tamanho = 2; int topo = v[--tamanho]; printf("%d", topo);',
+      '7',
+      ['4', '2', 'Não compila'],
+      'O decremento leva tamanho a 1 antes do acesso.',
+      [
+        'A remoção começa pela posição zero.',
+        'O decremento acessa v[2] primeiro.',
+        'A pilha segue ordem FIFO.',
+      ],
+    ),
+    lesson(
+      'Pilha vazia',
+      'Uma pilha com tamanho zero está vazia. Verifique essa condição antes de consultar ou remover o topo.',
+      'int tamanho = 0; printf("%d", tamanho == 0);',
+      '1',
+      ['0', '2', 'Não compila'],
+      'A expressão é verdadeira porque tamanho vale zero.',
+      [
+        'Uma pilha vazia tem tamanho um.',
+        'A expressão decrementa tamanho.',
+        'É seguro ler o topo sem testar o tamanho.',
+      ],
+    ),
+    lesson(
+      'Capacidade da pilha',
+      'Antes de inserir em um vetor usado como pilha, compare tamanho com a capacidade para evitar escrita fora dos limites.',
+      'int capacidade = 3, tamanho = 3; printf("%d", tamanho == capacidade);',
+      '1',
+      ['0', '3', 'Não compila'],
+      'A pilha está cheia porque tamanho e capacidade são iguais.',
+      [
+        'Ainda há uma posição livre.',
+        'O próximo índice válido é 3.',
+        'A comparação insere um elemento.',
+      ],
+    ),
+    lesson(
+      'Ordem de uma fila',
+      'Uma fila segue FIFO: o primeiro elemento inserido é o primeiro removido. Os índices de início e fim podem delimitar os elementos ativos.',
+      'int v[] = {4, 7}, inicio = 0; printf("%d", v[inicio]);',
+      '4',
+      ['7', '0', 'Não compila'],
+      'O início da fila aponta para o valor inserido primeiro.',
+      [
+        'O início aponta sempre para o último inserido.',
+        'Uma fila segue ordem LIFO.',
+        'inicio precisa começar em 1.',
+      ],
+    ),
+    lesson(
+      'Remoção em fila',
+      'Numa fila linear, remover pode ler v[inicio] e depois avançar inicio. Antes disso é preciso verificar se existem elementos.',
+      'int v[] = {4, 7}, inicio = 0; int removido = v[inicio++]; printf("%d %d", removido, inicio);',
+      '4 1',
+      ['7 1', '4 0', 'Não compila'],
+      'O valor 4 é lido antes de inicio passar a 1.',
+      [
+        'O incremento ocorre antes da leitura.',
+        'O valor removido é sempre o último.',
+        'inicio permanece zero.',
+      ],
+    ),
+    lesson(
+      'Fila vazia',
+      'Em uma representação linear simples, a fila está vazia quando início e fim são iguais. As operações devem respeitar os limites disponíveis.',
+      'int inicio = 2, fim = 2; printf("%d", inicio == fim);',
+      '1',
+      ['0', '2', 'Não compila'],
+      'Os índices iguais indicam fila vazia nessa representação.',
+      [
+        'A comparação altera os índices.',
+        'Índices iguais indicam sempre fila cheia em qualquer implementação.',
+        'Uma fila vazia precisa ter índices zero.',
+      ],
+    ),
+    lesson(
+      'Índice circular',
+      'Em uma fila circular de capacidade positiva, o próximo índice pode ser calculado com (índice + 1) % capacidade. Assim, após o último índice, volta-se ao zero.',
+      'int fim = 2, capacidade = 3; fim = (fim + 1) % capacidade; printf("%d", fim);',
+      '0',
+      ['3', '2', 'Não compila'],
+      'O resto de 3 por 3 é zero, retornando ao início.',
+      [
+        'O índice seguinte é 3.',
+        'O operador % calcula porcentagem.',
+        'A expressão aumenta a capacidade.',
+      ],
+    ),
+    lesson(
+      'Quantidade em fila circular',
+      'Uma fila circular pode manter uma variável quantidade para distinguir cheia de vazia, mesmo quando os índices coincidem.',
+      'int capacidade = 3, quantidade = 2; quantidade++; printf("%d", quantidade == capacidade);',
+      '1',
+      ['0', '2', 'Não compila'],
+      'Após o incremento, quantidade é igual à capacidade.',
+      [
+        'A fila está vazia após o incremento.',
+        'A quantidade é um endereço de memória.',
+        'A comparação remove um item.',
+      ],
+    ),
+  ],
+};

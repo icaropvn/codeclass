@@ -6,6 +6,7 @@ import { furtherReviewedCActivities } from './further-reviewed-c-activities';
 import { fundamentalsCActivities } from './fundamentals-c-activities';
 import { algorithmCActivities } from './algorithm-c-activities';
 import { subjectCTracks } from './subject-c-tracks';
+import { curriculumDrafts, draftActivities } from './curriculum-drafts';
 
 const prisma = new PrismaClient({
   adapter: new PrismaPg({ connectionString: readEnvironment().databaseUrl }),
@@ -297,6 +298,73 @@ async function seed() {
         });
       }
     });
+  }
+
+  // Approved content is created without overwriting existing editorial changes.
+  for (const draft of curriculumDrafts) {
+    await prisma.$transaction(
+      async (tx) => {
+        const existing = await tx.learningTrack.findUnique({
+          where: { slug: draft.slug },
+          select: { id: true },
+        });
+        const target =
+          existing ??
+          (await tx.learningTrack.create({
+            data: {
+              slug: draft.slug,
+              title: draft.title,
+              description: draft.description,
+              topic: draft.title,
+              difficulty: draft.difficulty,
+              position:
+                ((
+                  await tx.learningTrack.aggregate({ _max: { position: true } })
+                )._max.position ?? 0) + 1,
+              published: true,
+            },
+            select: { id: true },
+          }));
+        let position =
+          (
+            await tx.activity.aggregate({
+              where: { trackId: target.id },
+              _max: { position: true },
+            })
+          )._max.position ?? 0;
+        for (const activity of draftActivities(draft)) {
+          const found = await tx.activity.findUnique({
+            where: {
+              trackId_slug: { trackId: target.id, slug: activity.slug },
+            },
+            select: { id: true },
+          });
+          if (found) continue;
+          await tx.activity.create({
+            data: {
+              ...activity,
+              trackId: target.id,
+              position: ++position,
+              published: true,
+              versions: {
+                create: {
+                  number: 1,
+                  change: 'BASELINE',
+                  title: activity.title,
+                  content: activity.content,
+                  starterCode: null,
+                  gradingRevision: null,
+                  choiceOptions: activity.choiceOptions,
+                  correctOption: activity.correctOption,
+                  testCases: [],
+                },
+              },
+            },
+          });
+        }
+      },
+      { timeout: 30_000 },
+    );
   }
 
   // Only attach the pilot case to the unchanged seeded exercise. Existing

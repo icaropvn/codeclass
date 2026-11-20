@@ -32,9 +32,34 @@ aparece novamente em destaque no terminal, abaixo dos logs.
 - Caixa de e-mails de teste: <http://127.0.0.1:8025>
 
 Para experimentar, crie uma conta na aplicação, abra o e-mail de confirmação no
-Mailpit e siga o link. Depois entre, carregue uma trilha e abra uma atividade. Para
-experimentar turmas, ative o plano de teste na própria aplicação; ele não faz
-cobranças. Convites e mensagens de recuperação também chegam ao Mailpit.
+Mailpit e siga o link. Depois entre, carregue uma trilha e abra uma atividade.
+Convites e mensagens de recuperação também chegam ao Mailpit.
+
+### Acesso ao catálogo durante testes
+
+Com `BILLING_MODE=disabled`, o plano Entusiasta oferece uma prévia das três
+primeiras atividades da trilha de introdução. Para testar o catálogo completo,
+entre na conta, abra **Planos**, escolha **Estudante** em “Plano de aprendizagem
+de teste” e clique em **Selecionar plano de teste**. Para testar a gestão de
+turmas, escolha **Acadêmico**. Esses planos locais não fazem cobranças.
+
+Se a instância principal estiver usando Stripe sandbox e você quiser manter essa
+configuração, inicie uma instância separada sem cobrança. Primeiro execute
+`npm run build -w @codeclass/api`; depois, em dois terminais separados:
+
+```sh
+API_PORT=3101 FRONTEND_ORIGIN=http://127.0.0.1:5175 BILLING_MODE=disabled node --env-file-if-exists=.env apps/api/dist/main.js
+```
+
+```sh
+API_PORT=3101 WEB_PORT=5175 npm run dev -w @codeclass/web
+```
+
+Acesse <http://127.0.0.1:5175> e selecione o plano de teste nessa instância. Ela
+usa o mesmo banco de desenvolvimento configurado no `.env`: tentativas e progresso
+realizados ali são salvos nesse banco. A instância principal mantém a configuração
+Stripe; a correção de código continua exigindo o processador e o executor descritos
+abaixo.
 
 ### Correção de exercícios em C
 
