@@ -22,21 +22,39 @@ export interface CodeExecutor {
     sourceCode: string;
     stdin: string;
   }): Promise<string>;
-  status(id: string, expectedOutput: string): Promise<ExecutionStatus>;
+  status(
+    id: string,
+    expectedOutput: string,
+    captureOutput?: (output: Buffer) => void,
+  ): Promise<ExecutionStatus>;
 }
 
 export interface SynchronousCodeExecutor {
   verifyConfiguration(): Promise<void>;
-  executeCase(input: {
-    sourceCode: string;
-    stdin: string;
-    expectedOutput: string;
-  }): Promise<ExecutionStatus>;
+  executeCase(
+    input: { sourceCode: string; stdin: string; expectedOutput: string },
+    captureOutput?: (output: Buffer) => void,
+  ): Promise<ExecutionStatus>;
 }
 
 const leaseMs = 90_000;
 const pollMs = 1_000;
 const unavailableMs = 5_000;
+const feedbackLimit = 16_384;
+
+function wrongAnswerFeedback(input: string, expected: string, actual: Buffer) {
+  function bounded(value: Buffer) {
+    return {
+      base64: value.subarray(0, feedbackLimit).toString('base64'),
+      truncated: value.length > feedbackLimit,
+    };
+  }
+  return {
+    input: bounded(Buffer.from(input, 'utf8')),
+    expected: bounded(Buffer.from(expected, 'utf8')),
+    actual: bounded(actual),
+  };
+}
 const terminalStatuses: Partial<Record<ExecutionStatus, SubmissionStatus>> = {
   wrong_answer: 'WRONG_ANSWER',
   time_limit: 'TIME_LIMIT',
@@ -102,6 +120,7 @@ export class GradingWorker {
     owner: string,
     status: SubmissionStatus,
     delayMs = 0,
+    feedback?: Prisma.InputJsonValue,
   ) {
     await this.prisma.$transaction(async (tx) => {
       await this.owned(tx, id, owner, {
@@ -110,6 +129,7 @@ export class GradingWorker {
         leaseUntil: null,
         // Terminal executor failures use this instant for operational alerts.
         nextCheckAt: new Date(this.now().getTime() + delayMs),
+        ...(feedback === undefined ? {} : { feedback }),
       });
     });
   }
@@ -239,12 +259,18 @@ export class GradingWorker {
           }
           await this.markSending(id, owner, current.id);
           let result: ExecutionStatus;
+          let actualOutput: Buffer | undefined;
           try {
-            result = await this.executor.executeCase({
-              sourceCode: submission.sourceCode,
-              stdin: current.stdin,
-              expectedOutput: current.expectedOutput,
-            });
+            result = await this.executor.executeCase(
+              {
+                sourceCode: submission.sourceCode,
+                stdin: current.stdin,
+                expectedOutput: current.expectedOutput,
+              },
+              (output) => {
+                actualOutput = output;
+              },
+            );
           } catch {
             await this.release(id, owner, 'UNKNOWN');
             return true;
@@ -269,6 +295,16 @@ export class GradingWorker {
               id,
               owner,
               terminalStatuses[result] ?? 'EXECUTOR_ERROR',
+              0,
+              result === 'wrong_answer' &&
+                submission.rewardEligible &&
+                actualOutput !== undefined
+                ? wrongAnswerFeedback(
+                    current.stdin,
+                    current.expectedOutput,
+                    actualOutput,
+                  )
+                : undefined,
             );
           }
           return true;
@@ -307,6 +343,7 @@ export class GradingWorker {
       const expired =
         this.now().getTime() - current.sentAt.getTime() >= 5 * 60_000;
       let result: ExecutionStatus;
+      let actualOutput: Buffer | undefined;
       try {
         if ('executeCase' in this.executor) {
           // A Judge0 token cannot be queried by another executor. Preserve it
@@ -317,6 +354,9 @@ export class GradingWorker {
         result = await this.executor.status(
           current.executorToken,
           current.expectedOutput,
+          (output) => {
+            actualOutput = output;
+          },
         );
       } catch {
         await this.release(
@@ -353,6 +393,16 @@ export class GradingWorker {
           id,
           owner,
           terminalStatuses[result] ?? 'EXECUTOR_ERROR',
+          0,
+          result === 'wrong_answer' &&
+            submission.rewardEligible &&
+            actualOutput !== undefined
+            ? wrongAnswerFeedback(
+                current.stdin,
+                current.expectedOutput,
+                actualOutput,
+              )
+            : undefined,
         );
       }
       return true;

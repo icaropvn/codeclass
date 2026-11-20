@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { api } from '../../shared/api/client';
+import { Icon } from '../../shared/ui/Icon';
 import type { components } from '../../shared/api/schema';
 
 type Assessment = components['schemas']['AssessmentSummaryDto'];
@@ -146,7 +147,7 @@ export function AssessmentsPanel({
           <p>Consulte as provas disponíveis e acompanhe seu resultado.</p>
         </div>
         <span className="panel-icon" aria-hidden="true">
-          ✓
+          <Icon name="check" />
         </span>
       </div>
       {error && (
@@ -217,7 +218,7 @@ export function AssessmentsPanel({
                 ) : (
                   <>
                     {item.starterCode && (
-                      <details>
+                      <details open>
                         <summary>Código inicial</summary>
                         <pre>
                           <code>{item.starterCode}</code>

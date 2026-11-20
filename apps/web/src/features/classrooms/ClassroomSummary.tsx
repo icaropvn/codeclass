@@ -1,11 +1,18 @@
 import { useState } from 'react';
 import { api } from '../../shared/api/client';
+import { useVisibleLoad } from '../../shared/ui/useVisibleLoad';
 import type { components } from '../../shared/api/schema';
 import { ClassroomInsights } from './ClassroomInsights';
 
 type Summary = components['schemas']['ClassroomCollectiveDto'];
 type Accuracy = components['schemas']['ClassroomAccuracyDto'];
-export function ClassroomSummary({ classroomId }: { classroomId: string }) {
+export function ClassroomSummary({
+  classroomId,
+  revision = 0,
+}: {
+  classroomId: string;
+  revision?: number;
+}) {
   const [items, setItems] = useState<Summary[] | null>(null);
   const [accuracy, setAccuracy] = useState<Accuracy | null>(null);
   const [busy, setBusy] = useState(false);
@@ -39,11 +46,17 @@ export function ClassroomSummary({ classroomId }: { classroomId: string }) {
       setBusy(false);
     }
   }
+  const { ref, refresh } = useVisibleLoad<HTMLDivElement>(
+    () => load(),
+    true,
+    revision,
+  );
   return (
-    <div>
-      <button disabled={busy} onClick={() => void load()}>
+    <div ref={ref} aria-busy={busy}>
+      <button disabled={busy} onClick={() => void refresh()}>
         Consultar resumo da turma
       </button>
+      {!accuracy && !error && <p>Carregando resumo da turma...</p>}
       {accuracy && (
         <p>
           {accuracy.accuracyPercent === null
@@ -76,7 +89,7 @@ export function ClassroomSummary({ classroomId }: { classroomId: string }) {
           ))}
         </ul>
       )}
-      <ClassroomInsights classroomId={classroomId} />
+      <ClassroomInsights classroomId={classroomId} revision={revision} />
       {error && (
         <p role="alert">
           Não foi possível consultar o resumo. Tente novamente.

@@ -6,8 +6,9 @@
     BlinkMacSystemFont,
     'Segoe UI',
     sans-serif;
-  color: #16213b;
-  background: #eee;
+  --font-heading: 'IBM Plex Mono', Consolas, ui-monospace, monospace;
+  color: #202525;
+  background: #f8f8f4;
   font-synthesis: none;
   line-height: 1.5;
 }
@@ -62,7 +63,7 @@ a {
   display: flex;
   flex-direction: column;
   padding: 2rem 1rem;
-  border-radius: 0 18px 18px 0;
+  border-radius: 0;
   background: #1838c9;
   color: white;
 }
@@ -83,7 +84,7 @@ a {
   place-items: center;
   width: 40px;
   height: 40px;
-  border-radius: 11px;
+  border-radius: 9px 9px 9px 2px;
   background: white;
   color: #1838c9;
   font-size: 1rem;
@@ -151,10 +152,9 @@ a {
 .panel,
 .feature-panels > section {
   padding: 1.4rem;
-  border: 1px solid #dce1eb;
-  border-radius: 14px;
+  border: 1px solid #d5d9d4;
+  border-radius: 10px;
   background: white;
-  box-shadow: 0 2px 4px #22375c08;
   min-width: 0;
 }
 .feature-panels {
@@ -232,7 +232,7 @@ textarea {
 }
 .track-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
   gap: 1rem;
   padding: 0;
   list-style: none;
@@ -242,21 +242,9 @@ textarea {
   gap: 1rem;
   align-items: flex-start;
   padding: 1.25rem;
-  border: 1px solid #dce1eb;
-  border-radius: 14px;
+  border: 1px solid #d5d9d4;
+  border-radius: 10px;
   background: white;
-}
-.track-symbol {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 64px;
-  height: 64px;
-  border-radius: 12px;
-  background: #eaf0ff;
-  color: #1838c9;
-  font-size: 1.7rem;
-  font-weight: 800;
 }
 .track-copy {
   min-width: 0;
@@ -309,7 +297,7 @@ meter {
     position: static;
     height: auto;
     padding: 1rem;
-    border-radius: 0 0 14px 14px;
+    border-radius: 0;
   }
   .navigation {
     display: flex;
@@ -379,9 +367,9 @@ meter {
 .info-card {
   min-width: 0;
   padding: 1.1rem;
-  border: 1px solid #dce1eb;
-  border-radius: 12px;
-  background: #f9faff;
+  border: 1px solid #d5d9d4;
+  border-radius: 10px;
+  background: #fff;
 }
 .info-card h3,
 .info-card h4 {
@@ -562,8 +550,8 @@ meter {
   display: none !important;
 }
 .navigation a[aria-current='page'] {
-  background: #284ae6;
-  color: #fff;
+  background: #fff;
+  color: #1838c9;
 }
 .page-link {
   display: inline-flex;
@@ -578,4 +566,123 @@ meter {
 }
 .page-link:hover {
   background: #102ba8;
+}
+
+/* Tipografia e superfícies adaptadas da referência visual. */
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-heading);
+  font-weight: 550;
+  letter-spacing: -0.045em;
+}
+
+.welcome {
+  padding-bottom: 1.5rem;
+  border-bottom: 1px solid #9da6a0;
+}
+
+.welcome h1 {
+  font-size: clamp(2.6rem, 4.3vw, 4.2rem);
+  line-height: 1.05;
+  overflow-wrap: anywhere;
+}
+
+.section-heading h2 {
+  font-size: clamp(1.55rem, 2vw, 2rem);
+}
+
+.sidebar-user {
+  padding-top: 1rem;
+  border-top: 1px solid #7789e9;
+}
+
+button,
+.page-link {
+  border-radius: 6px;
+}
+
+.account-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1fr);
+  gap: clamp(1.5rem, 3vw, 3rem);
+  align-items: start;
+}
+
+.account-panel::before {
+  content: '';
+  display: block;
+  min-height: 340px;
+  height: 100%;
+  border-radius: 8px;
+  background: #1838c9 url('./assets/oficina-c.webp') center / cover no-repeat;
+}
+
+.account-panel > section {
+  min-width: 0;
+}
+
+.account-panel form input {
+  min-height: 48px;
+  border-color: #aab2ac;
+  color: #202525;
+}
+
+@media (max-width: 760px) {
+  .account-panel {
+    grid-template-columns: 1fr;
+  }
+
+  .account-panel::before {
+    min-height: 160px;
+    height: clamp(160px, 42vw, 240px);
+  }
+}
+
+.icon {
+  display: inline-block;
+  width: 1.2em;
+  height: 1.2em;
+  flex: none;
+  vertical-align: middle;
+}
+.navigation a {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.panel-icon .icon {
+  width: 24px;
+  height: 24px;
+}
+.track-card {
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+.track-cover {
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 1;
+  object-fit: cover;
+}
+.track-copy {
+  padding: 0 1.25rem 1.25rem;
+}
+.plan-artwork {
+  display: block;
+  width: 112px;
+  height: 112px;
+  object-fit: cover;
+  border-radius: 10px;
+  margin: 1rem 0;
+}
+.plan-button-art {
+  width: 40px;
+  height: 40px;
+  border-radius: 6px;
+  object-fit: cover;
+  vertical-align: middle;
+  margin-right: 0.5rem;
 }

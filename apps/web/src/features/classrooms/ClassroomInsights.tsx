@@ -1,12 +1,19 @@
 import { useState } from 'react';
-import { api } from '../../shared/api/client';
+import { api, isAccessFailure } from '../../shared/api/client';
+import { useVisibleLoad } from '../../shared/ui/useVisibleLoad';
 import type { components } from '../../shared/api/schema';
 
 type Results = components['schemas']['ClassroomActivityResultsDto'][];
 type Weekly = components['schemas']['ClassroomWeeklyProgressDto'];
 type Xp = components['schemas']['ClassroomAssignedXpDto'];
 
-export function ClassroomInsights({ classroomId }: { classroomId: string }) {
+export function ClassroomInsights({
+  classroomId,
+  revision = 0,
+}: {
+  classroomId: string;
+  revision?: number;
+}) {
   const [results, setResults] = useState<Results | null>(null);
   const [weekly, setWeekly] = useState<Weekly | null>(null);
   const [xp, setXp] = useState<Xp | null>(null);
@@ -33,6 +40,11 @@ export function ClassroomInsights({ classroomId }: { classroomId: string }) {
           params: { path },
         }),
       ]);
+      if ([a.response, b.response, c.response].some(isAccessFailure)) {
+        setResults(null);
+        setWeekly(null);
+        setXp(null);
+      }
       if (
         !a.response.ok ||
         !a.data ||
@@ -51,11 +63,17 @@ export function ClassroomInsights({ classroomId }: { classroomId: string }) {
       setBusy(false);
     }
   }
+  const { ref, refresh } = useVisibleLoad<HTMLDivElement>(
+    () => load(),
+    true,
+    revision,
+  );
   return (
-    <div className="insights">
-      <button disabled={busy} onClick={() => void load()}>
+    <div ref={ref} aria-busy={busy} className="insights">
+      <button disabled={busy} onClick={() => void refresh()}>
         Consultar indicadores da turma
       </button>
+      {!results && !error && <p>Carregando indicadores da turma...</p>}
       {error && (
         <p role="alert">
           Não foi possível carregar os indicadores. Tente novamente.

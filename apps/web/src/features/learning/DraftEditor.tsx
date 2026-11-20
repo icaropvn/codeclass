@@ -13,6 +13,7 @@ import { api } from '../../shared/api/client';
 import type { components } from '../../shared/api/schema';
 import { useActiveTime } from './useActiveTime';
 import { submissionMessages } from './submission-status';
+import SubmissionFeedback from './SubmissionFeedback';
 
 self.MonacoEnvironment = { getWorker: () => new EditorWorker() };
 loader.config({ monaco });
@@ -47,11 +48,18 @@ export default function DraftEditor({
   const [draftVersionWarning, setDraftVersionWarning] = useState('');
   const [submission, setSubmission] = useState<Submission | null>(null);
   const [submissionError, setSubmissionError] = useState('');
+  const [historyChecked, setHistoryChecked] = useState(false);
+  const [historyError, setHistoryError] = useState(false);
+  const [historyRetry, setHistoryRetry] = useState(0);
+  const [delayedSubmissionId, setDelayedSubmissionId] = useState<string | null>(
+    null,
+  );
   const [submitting, setSubmitting] = useState(false);
   const pendingRequest = useRef<{ key: string; code: string } | null>(null);
   const submittingRef = useRef(false);
   const submissionId = submission?.id;
   const submissionStatus = submission?.status;
+  const submissionCreatedAt = submission?.createdAt;
   const activeTime = useActiveTime(
     activity.trackId,
     activity.id,
@@ -71,16 +79,40 @@ export default function DraftEditor({
       })
       .then(({ data, response }) => {
         if (!response.ok || !data) throw new Error('Tentativas indisponíveis');
-        if (active) setSubmission((current) => current ?? data[0] ?? null);
+        if (active) {
+          setSubmission((current) => current ?? data[0] ?? null);
+          setHistoryError(false);
+        }
       })
       .catch(() => {
-        if (active)
-          setSubmissionError('Não foi possível carregar a última tentativa.');
+        if (active) setHistoryError(true);
+      })
+      .finally(() => {
+        if (active) setHistoryChecked(true);
       });
     return () => {
       active = false;
     };
-  }, [activity.id, activity.trackId]);
+  }, [activity.id, activity.trackId, historyRetry]);
+
+  useEffect(() => {
+    if (
+      !submissionId ||
+      !submissionStatus ||
+      !submissionCreatedAt ||
+      !['QUEUED', 'RUNNING'].includes(submissionStatus)
+    )
+      return;
+    const createdAt = Date.parse(submissionCreatedAt);
+    const delay = Number.isFinite(createdAt)
+      ? Math.min(30_000, Math.max(0, 30_000 - (Date.now() - createdAt)))
+      : 30_000;
+    const timer = window.setTimeout(
+      () => setDelayedSubmissionId(submissionId),
+      delay,
+    );
+    return () => window.clearTimeout(timer);
+  }, [submissionId, submissionStatus, submissionCreatedAt]);
 
   useEffect(() => {
     if (
@@ -280,6 +312,7 @@ export default function DraftEditor({
       }
       if (!recorded.response.ok || !recorded.data)
         throw new Error('Registro indisponível');
+      setSubmission(recorded.data);
       const queued = await api.POST(
         '/api/tracks/{trackId}/activities/{activityId}/submissions/{submissionId}/queue',
         {
@@ -300,7 +333,7 @@ export default function DraftEditor({
     } catch {
       activeTime.resume();
       setSubmissionError(
-        'Não foi possível enviar para correção. Tente novamente.',
+        'Não foi possível confirmar o envio para correção. Confira o estado da tentativa e tente novamente.',
       );
     } finally {
       submittingRef.current = false;
@@ -361,7 +394,7 @@ export default function DraftEditor({
         }
         onClick={() => void save()}
       >
-        Salvar rascunho
+        {saving ? 'Salvando rascunho...' : 'Salvar rascunho'}
       </button>
       {code !== savedCode && <p>Alterações não salvas.</p>}
       {message && <p role="status">{message}</p>}
@@ -386,17 +419,69 @@ export default function DraftEditor({
           saving ||
           submitting ||
           disabled ||
+          !historyChecked ||
+          historyError ||
           submission?.status === 'QUEUED' ||
           submission?.status === 'RUNNING'
         }
         onClick={() => void submit()}
       >
-        Enviar para correção
+        {submitting ? 'Enviando para correção...' : 'Enviar para correção'}
       </button>
-      {submission && (
-        <p role="status">{submissionMessages[submission.status]}</p>
-      )}
-      {submissionError && <p role="alert">{submissionError}</p>}
+      <div className="grading-feedback" aria-label="Estado da correção">
+        <p role="status">
+          {!historyChecked
+            ? 'Consultando suas tentativas...'
+            : historyError
+              ? 'Estado da correção indisponível.'
+              : submitting
+                ? 'Enviando sua tentativa para correção. Aguarde.'
+                : submission
+                  ? submissionMessages[submission.status]
+                  : 'Pronto para enviar seu código para correção.'}
+        </p>
+        {(submitting ||
+          submission?.status === 'QUEUED' ||
+          submission?.status === 'RUNNING') && (
+          <progress aria-label="Aguardando correção" />
+        )}
+        {!submitting &&
+          submission &&
+          delayedSubmissionId === submission.id &&
+          ['QUEUED', 'RUNNING'].includes(submission.status) && (
+            <p>
+              A tentativa foi enviada há algum tempo. A correção pode estar
+              indisponível ou demorada; continuaremos consultando o resultado
+              automaticamente.
+            </p>
+          )}
+        {!submitting &&
+          submission?.status === 'WRONG_ANSWER' &&
+          (submission.feedback ? (
+            <SubmissionFeedback feedback={submission.feedback} />
+          ) : (
+            <p>
+              Detalhes não disponíveis nesta tentativa. Envie novamente para ver
+              a comparação.
+            </p>
+          ))}
+        {historyError && (
+          <p role="alert">
+            Não foi possível consultar suas tentativas.{' '}
+            <button
+              type="button"
+              onClick={() => {
+                setHistoryChecked(false);
+                setHistoryError(false);
+                setHistoryRetry((value) => value + 1);
+              }}
+            >
+              Tentar novamente
+            </button>
+          </p>
+        )}
+        {submissionError && <p role="alert">{submissionError}</p>}
+      </div>
     </section>
   );
 }

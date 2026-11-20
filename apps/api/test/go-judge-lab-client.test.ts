@@ -122,14 +122,17 @@ test('compara bytes reais da saída e remove arquivos temporários', async () =>
   );
   assert.deepEqual(deleted, ['/file/Output1', '/file/Binary1']);
   const invalid = fakeExecutor(Buffer.from([0xff]));
+  let captured: Buffer | undefined;
   assert.equal(
-    await invalid.client.executeCase({
-      sourceCode: 'código',
-      stdin: '',
-      expectedOutput: '\ufffd',
-    }),
+    await invalid.client.executeCase(
+      { sourceCode: 'código', stdin: '', expectedOutput: '\ufffd' },
+      (output) => {
+        captured = output;
+      },
+    ),
     'wrong_answer',
   );
+  assert.deepEqual(captured, Buffer.from([0xff]));
   assert.deepEqual(invalid.deleted, ['/file/Output1', '/file/Binary1']);
 });
 

@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { api } from '../../shared/api/client';
+import { api, isAccessFailure } from '../../shared/api/client';
+import { useVisibleLoad } from '../../shared/ui/useVisibleLoad';
 import type { components } from '../../shared/api/schema';
 import { StudentAttempts } from './StudentAttempts';
 import { StudentTrackAccuracy } from './StudentTrackAccuracy';
@@ -10,9 +11,11 @@ type ActiveTime = components['schemas']['ClassroomStudentActiveTimeDto'];
 
 export function StudentPerformance({
   classroomId,
+  revision = 0,
   studentId,
 }: {
   classroomId: string;
+  revision?: number;
   studentId: string;
 }) {
   const [items, setItems] = useState<Assignment[] | null>(null);
@@ -33,6 +36,10 @@ export function StudentPerformance({
           { params: { path: { classroomId, studentId } } },
         ),
       ]);
+      if ([performance.response, timing.response].some(isAccessFailure)) {
+        setItems(null);
+        setActiveTime(null);
+      }
       if (
         !performance.response.ok ||
         !performance.data ||
@@ -48,13 +55,27 @@ export function StudentPerformance({
       setBusy(false);
     }
   }
+  const { ref, refresh } = useVisibleLoad<HTMLDivElement>(
+    () => load(),
+    true,
+    revision,
+  );
   return (
-    <div>
-      <button disabled={busy} onClick={() => void load()}>
+    <div ref={ref} aria-busy={busy}>
+      <button disabled={busy} onClick={() => void refresh()}>
         Consultar desempenho
       </button>
-      <StudentTrackAccuracy classroomId={classroomId} studentId={studentId} />
-      <StudentInsights classroomId={classroomId} studentId={studentId} />
+      {!items && !error && <p>Carregando desempenho...</p>}
+      <StudentTrackAccuracy
+        classroomId={classroomId}
+        studentId={studentId}
+        revision={revision}
+      />
+      <StudentInsights
+        classroomId={classroomId}
+        studentId={studentId}
+        revision={revision}
+      />
       {activeTime && (
         <p>
           Tempo ativo médio estimado nas atividades atribuídas:{' '}
@@ -86,6 +107,7 @@ export function StudentPerformance({
                 classroomId={classroomId}
                 studentId={studentId}
                 assignmentId={item.id}
+                revision={revision}
               />
             </li>
           ))}

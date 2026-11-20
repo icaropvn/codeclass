@@ -17,6 +17,13 @@ export function ClassroomsPanel() {
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(0);
+  const [revisions, setRevisions] = useState<Record<string, number>>({});
+  function changed(classroomId: string) {
+    setRevisions((current) => ({
+      ...current,
+      [classroomId]: (current[classroomId] ?? 0) + 1,
+    }));
+  }
 
   useEffect(() => {
     let active = true;
@@ -78,11 +85,13 @@ export function ClassroomsPanel() {
       {items === null && !error && <p>Carregando turmas...</p>}
       {items?.length === 0 && <p>Nenhuma turma criada.</p>}
       {items && items.length > 0 && (
-        <ul>
+        <ul className="classroom-list managed-rooms">
           {items.map((item) => (
             <li key={item.id}>
-              {item.name}
-              {item.archivedAt && ' (Arquivada)'}
+              <strong className="classroom-name">
+                {item.name}
+                {item.archivedAt && ' (Arquivada)'}
+              </strong>
               {!item.archivedAt && (
                 <RenameClassroom
                   classroom={item}
@@ -98,14 +107,15 @@ export function ClassroomsPanel() {
               )}
               <ClassroomActions
                 classroom={item}
-                onChanged={(updated) =>
+                onChanged={(updated) => {
                   setItems(
                     (current) =>
                       current?.map((classroom) =>
                         classroom.id === updated.id ? updated : classroom,
                       ) ?? null,
-                  )
-                }
+                  );
+                  changed(item.id);
+                }}
                 onRemoved={() =>
                   setItems(
                     (current) =>
@@ -119,10 +129,24 @@ export function ClassroomsPanel() {
               <ClassroomMembers
                 classroomId={item.id}
                 archived={Boolean(item.archivedAt)}
+                revision={revisions[item.id] ?? 0}
+                onMemberRemoved={() => changed(item.id)}
               />
-              {!item.archivedAt && <AssignActivity classroomId={item.id} />}
-              <AssignedActivities classroomId={item.id} student={false} />
-              <ClassroomSummary classroomId={item.id} />
+              {!item.archivedAt && (
+                <AssignActivity
+                  classroomId={item.id}
+                  onAssigned={() => changed(item.id)}
+                />
+              )}
+              <AssignedActivities
+                classroomId={item.id}
+                student={false}
+                revision={revisions[item.id] ?? 0}
+              />
+              <ClassroomSummary
+                classroomId={item.id}
+                revision={revisions[item.id] ?? 0}
+              />
             </li>
           ))}
         </ul>

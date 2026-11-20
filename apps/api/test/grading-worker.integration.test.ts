@@ -27,7 +27,8 @@ class FakeExecutor implements CodeExecutor {
   sends = 0;
   lookups = 0;
   send: () => Promise<string> = async () => 'executor-id';
-  lookup: () => Promise<ExecutionStatus> = async () => 'accepted';
+  lookup: (capture?: (output: Buffer) => void) => Promise<ExecutionStatus> =
+    async () => 'accepted';
   async findCLanguageId() {
     return 50;
   }
@@ -35,9 +36,13 @@ class FakeExecutor implements CodeExecutor {
     this.sends++;
     return this.send();
   }
-  async status() {
+  async status(
+    _id: string,
+    _expected: string,
+    capture?: (output: Buffer) => void,
+  ) {
     this.lookups++;
-    return this.lookup();
+    return this.lookup(capture);
   }
 }
 
@@ -429,6 +434,52 @@ test('só concede recompensa se todos os casos de uma tentativa forem aceitos', 
   );
   assert.equal(executor.sends, 2);
   assert.equal(await prisma.activityCompletion.count({ where: { userId } }), 0);
+});
+
+test('guarda apenas o caso divergente com saída limitada; provas não recebem detalhes', async () => {
+  const item = await submission();
+  const executor = new FakeExecutor();
+  executor.lookup = async (capture) => {
+    capture?.(Buffer.from('x'.repeat(16_385)));
+    return 'wrong_answer';
+  };
+  const worker = new GradingWorker(prisma, executor, now);
+  await worker.processOnce();
+  advance(1000);
+  await worker.processOnce();
+  const saved = await prisma.submission.findUniqueOrThrow({
+    where: { id: item.id },
+  });
+  assert.equal(saved.status, 'WRONG_ANSWER');
+  assert.deepEqual(saved.feedback, {
+    input: {
+      base64: Buffer.from('privado').toString('base64'),
+      truncated: false,
+    },
+    expected: {
+      base64: Buffer.from('resposta\n').toString('base64'),
+      truncated: false,
+    },
+    actual: {
+      base64: Buffer.from('x'.repeat(16_384)).toString('base64'),
+      truncated: true,
+    },
+  });
+  assert.equal(await prisma.activityCompletion.count({ where: { userId } }), 0);
+
+  const assessment = await submission();
+  await prisma.submission.update({
+    where: { id: assessment.id },
+    data: { rewardEligible: false },
+  });
+  await worker.processOnce();
+  advance(1000);
+  await worker.processOnce();
+  const protectedResult = await prisma.submission.findUniqueOrThrow({
+    where: { id: assessment.id },
+  });
+  assert.equal(protectedResult.status, 'WRONG_ANSWER');
+  assert.equal(protectedResult.feedback, null);
 });
 
 test('recompensa após o último caso correto', async () => {

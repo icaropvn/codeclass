@@ -627,6 +627,52 @@ test('somente o aluno dono pode acessar suas tentativas e cada aluno tem suas pr
   assert.equal(stored._count.testCases, 0);
 });
 
+test('detalhes do caso divergente são acessíveis somente ao dono da tentativa', async () => {
+  const created = await prisma.submission.create({
+    data: {
+      userId: users[0],
+      activityId,
+      requestKey: randomUUID(),
+      sourceCode: 'fixture feedback',
+      activityTitle: 'Código',
+      trackTitle: 'Trilha',
+    },
+  });
+  assert.equal(
+    (
+      (await (await get(cookies[0], `/${created.id}`)).json()) as {
+        feedback: unknown;
+      }
+    ).feedback,
+    null,
+  );
+  const feedback = {
+    input: {
+      base64: Buffer.from('entrada').toString('base64'),
+      truncated: false,
+    },
+    expected: {
+      base64: Buffer.from('esperado').toString('base64'),
+      truncated: false,
+    },
+    actual: {
+      base64: Buffer.from('obtido').toString('base64'),
+      truncated: false,
+    },
+  };
+  await prisma.submission.update({
+    where: { id: created.id },
+    data: { status: 'WRONG_ANSWER', feedback },
+  });
+  const own = await get(cookies[0], `/${created.id}`);
+  assert.equal(own.status, 200);
+  assert.deepEqual(
+    ((await own.json()) as { feedback: unknown }).feedback,
+    feedback,
+  );
+  assert.equal((await get(cookies[1], `/${created.id}`)).status, 404);
+});
+
 test('preserva o código inicial e recusa nova tentativa com versão desatualizada', async () => {
   const requestKey = randomUUID();
   const sourceCode = 'solução do aluno';

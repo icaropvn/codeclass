@@ -114,7 +114,14 @@ test('aluno cria conta, entra, sai e recupera senha', async ({
     await classroom
       .getByRole('button', { name: 'Confirmar atribuição' })
       .click();
-    await expect(classroom.getByText('Atividade atribuída.')).toBeVisible();
+    await expect(
+      classroom.getByText('Atividade atribuída.', { exact: true }),
+    ).toBeVisible();
+    const assignments = classroom.getByRole('region', {
+      name: 'Atividades atribuídas',
+    });
+    await assignments.scrollIntoViewIfNeeded();
+    await expect(assignments).toContainText('Estrutura de um programa');
     await classroom.getByLabel('E-mail do aluno').fill(studentEmail);
     await classroom.getByRole('button', { name: 'Convidar aluno' }).click();
     await expect(classroom.getByText('Convite enviado.')).toBeVisible();
@@ -153,9 +160,6 @@ test('aluno cria conta, entra, sai e recupera senha', async ({
     const studentClasses = page.getByRole('region', {
       name: 'Turmas como aluno',
     });
-    await studentClasses
-      .getByRole('button', { name: 'Consultar atividades da turma' })
-      .click();
     await expect(studentClasses).toContainText('Pendente');
     await studentClasses
       .getByRole('button', { name: 'Abrir atividade' })
@@ -165,9 +169,6 @@ test('aluno cria conta, entra, sai e recupera senha', async ({
       page.getByRole('region', { name: 'Conclusão da atividade' }),
     ).toContainText('Atividade concluída.');
     await page.getByRole('link', { name: 'Turmas', exact: true }).click();
-    await studentClasses
-      .getByRole('button', { name: 'Consultar atividades da turma' })
-      .click();
     await expect(studentClasses).toContainText('Concluída');
     await page.reload();
     await expect(

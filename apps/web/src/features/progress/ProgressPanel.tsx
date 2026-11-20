@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../shared/api/client';
+import { Icon } from '../../shared/ui/Icon';
 import type { components } from '../../shared/api/schema';
 import { ProgressHistory } from './ProgressHistory';
 import { TrackAccuracy } from './TrackAccuracy';
@@ -41,7 +42,7 @@ export function ProgressPanel({
   }, [revision, attempt]);
 
   return (
-    <section aria-labelledby="progress-title">
+    <section className="progress-panel" aria-labelledby="progress-title">
       <div className="panel-heading">
         <div>
           <p className="panel-kicker">Sua evolução</p>
@@ -49,7 +50,7 @@ export function ProgressPanel({
           <p>Acompanhe suas atividades e seus estudos.</p>
         </div>
         <span className="panel-icon" aria-hidden="true">
-          ◆
+          <Icon name="chart" />
         </span>
       </div>
       {summary && (
@@ -68,9 +69,8 @@ export function ProgressPanel({
           </div>
           <div className="info-card">
             <span>Atividades</span>
-            <strong>
-              {summary.completedActivityCount} atividades concluídas
-            </strong>
+            <strong>{summary.completedActivityCount}</strong>{' '}
+            <small>atividades concluídas</small>
           </div>
         </div>
       )}

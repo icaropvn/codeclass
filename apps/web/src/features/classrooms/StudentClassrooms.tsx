@@ -111,11 +111,13 @@ export function StudentClassrooms({
         <p>Você ainda não participa de turmas.</p>
       )}
       {signedIn && items && items.length > 0 && (
-        <ul>
+        <ul className="classroom-list student-rooms">
           {items.map((item) => (
             <li key={item.id}>
-              {item.name}
-              {item.archivedAt && ' (Arquivada)'}
+              <strong className="classroom-name">
+                {item.name}
+                {item.archivedAt && ' (Arquivada)'}
+              </strong>
               <AssignedActivities
                 classroomId={item.id}
                 student

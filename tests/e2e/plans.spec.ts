@@ -33,7 +33,6 @@ test('troca planos de teste e atualiza a prévia de atividades', async ({
     const plan = page.getByRole('region', { name: 'Plano Acadêmico de teste' });
     await expect(plan).toContainText('Plano de aprendizagem atual: ENTUSIASTA');
     await page.getByRole('link', { name: 'Trilhas', exact: true }).click();
-    await page.getByRole('button', { name: 'Carregar trilhas' }).click();
     await page
       .getByRole('button', { name: 'Introdução à linguagem C' })
       .click();
@@ -49,7 +48,6 @@ test('troca planos de teste e atualiza a prévia de atividades', async ({
       .click();
     await expect(plan).toContainText('Plano de aprendizagem atual: ESTUDANTE');
     await page.getByRole('link', { name: 'Trilhas', exact: true }).click();
-    await page.getByRole('button', { name: 'Carregar trilhas' }).click();
     await page
       .getByRole('button', { name: 'Introdução à linguagem C' })
       .click();
@@ -85,7 +83,6 @@ test('troca planos de teste e atualiza a prévia de atividades', async ({
     await expect(historicalItem).toContainText('Atividade indisponível.');
     await expect(page.getByRole('article')).toHaveCount(0);
     await page.getByRole('link', { name: 'Trilhas', exact: true }).click();
-    await page.getByRole('button', { name: 'Carregar trilhas' }).click();
     await page
       .getByRole('button', { name: 'Introdução à linguagem C' })
       .click();

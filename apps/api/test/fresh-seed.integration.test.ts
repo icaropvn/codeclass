@@ -108,6 +108,66 @@ test('instalação nova preserva versões iniciais do conteúdo publicado', asyn
           slug,
         );
     }
+    const subjectTracks = await client.learningTrack.findMany({
+      where: { slug: { in: ['memoria-dinamica-em-c', 'pilhas-e-filas-em-c'] } },
+      include: {
+        activities: {
+          where: { published: true },
+          orderBy: { position: 'asc' },
+          include: {
+            versions: true,
+            testCases: { orderBy: { position: 'asc' } },
+          },
+        },
+      },
+      orderBy: { position: 'asc' },
+    });
+    assert.equal(subjectTracks.length, 2);
+    for (const subject of subjectTracks) {
+      assert.equal(subject.published, true);
+      assert.equal(subject.activities.length, 4);
+      for (const activity of subject.activities) {
+        assert.equal(activity.published, true);
+        assert.equal(activity.versions.length, 1);
+        assert.equal(activity.versions[0].content, activity.content);
+        assert.equal(
+          activity.testCases.length,
+          activity.kind === 'CODING' ? 4 : 0,
+        );
+        assert.deepEqual(
+          activity.versions[0].testCases,
+          activity.testCases.map(({ position, stdin, expectedOutput }) => ({
+            position,
+            stdin,
+            expectedOutput,
+          })),
+        );
+      }
+    }
+    const editedSubject = subjectTracks[0].activities[0];
+    await client.activity.update({
+      where: { id: editedSubject.id },
+      data: { content: 'Edição preservada' },
+    });
+    execFileSync('npm', ['run', 'db:seed', '-w', '@codeclass/api'], {
+      cwd: root,
+      env,
+      stdio: 'pipe',
+    });
+    assert.equal(
+      (
+        await client.activity.findUniqueOrThrow({
+          where: { id: editedSubject.id },
+        })
+      ).content,
+      'Edição preservada',
+    );
+    assert.equal(
+      await client.activity.count({
+        where: { trackId: subjectTracks[0].id, published: true },
+      }),
+      4,
+    );
     const pilot = activities.find((item) => item.slug === 'ola-mundo')!;
     await client.activity.update({
       where: { id: pilot.id },

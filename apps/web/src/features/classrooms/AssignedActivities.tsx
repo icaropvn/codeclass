@@ -1,14 +1,17 @@
 import { useState } from 'react';
-import { api } from '../../shared/api/client';
+import { api, isAccessFailure } from '../../shared/api/client';
+import { useVisibleLoad } from '../../shared/ui/useVisibleLoad';
 import type { components } from '../../shared/api/schema';
 
 type Assignment = components['schemas']['ClassroomAssignmentDto'];
 export function AssignedActivities({
   classroomId,
+  revision = 0,
   student,
   onOpenActivity,
 }: {
   classroomId: string;
+  revision?: number;
   student: boolean;
   onOpenActivity?: (trackId: string, activityId: string) => void;
 }) {
@@ -23,7 +26,10 @@ export function AssignedActivities({
         '/api/classrooms/{classroomId}/assignments',
         { params: { path: { classroomId } } },
       );
-      if (!response.ok || !data) throw new Error();
+      if (!response.ok || !data) {
+        if (isAccessFailure(response)) setItems(null);
+        throw new Error();
+      }
       setItems(data);
     } catch {
       setError(true);
@@ -40,7 +46,7 @@ export function AssignedActivities({
         { params: { path: { classroomId } } },
       );
       if (!response.ok || !data) {
-        if (response.status === 403 || response.status === 404) setItems(null);
+        if (isAccessFailure(response)) setItems(null);
         throw new Error();
       }
       setItems(data);
@@ -53,11 +59,18 @@ export function AssignedActivities({
       setBusy(false);
     }
   }
+  const { ref, refresh } = useVisibleLoad<HTMLElement>(
+    () => load(),
+    true,
+    revision,
+  );
   return (
-    <div>
-      <button disabled={busy} onClick={() => void load()}>
+    <section ref={ref} aria-busy={busy} aria-label="Atividades atribuídas">
+      <h3>Atividades atribuídas</h3>
+      <button disabled={busy} onClick={() => void refresh()}>
         Consultar atividades da turma
       </button>
+      {!items && !error && <p>Carregando atividades da turma...</p>}
       {items?.length === 0 && <p>Nenhuma atividade atribuída.</p>}
       {items && items.length > 0 && (
         <ul>
@@ -96,6 +109,6 @@ export function AssignedActivities({
           Não foi possível consultar as atividades. Tente novamente.
         </p>
       )}
-    </div>
+    </section>
   );
 }

@@ -69,7 +69,6 @@ test('responde atividade e prova de múltipla escolha com resultados do servidor
     await expect(page.locator('.sidebar-user')).toContainText(
       'Aluna de avaliações',
     );
-    await page.getByRole('button', { name: 'Carregar trilhas' }).click();
     await page
       .getByRole('button', { name: 'Trilha de múltipla escolha' })
       .click();

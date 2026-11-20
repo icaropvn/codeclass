@@ -25,8 +25,11 @@ const executor = {
     );
     return id;
   },
-  async status(id) {
-    return results.get(id) ?? 'executor_error';
+  async status(id, _expected, captureOutput) {
+    const result = results.get(id) ?? 'executor_error';
+    if (result === 'wrong_answer')
+      captureOutput?.(Buffer.from('Olá, Mundo!\n'));
+    return result;
   },
 };
 let stopping = false;

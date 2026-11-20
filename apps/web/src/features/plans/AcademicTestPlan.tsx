@@ -2,6 +2,15 @@ import { useEffect, useState } from 'react';
 import { api } from '../../shared/api/client';
 import type { components } from '../../shared/api/schema';
 import { ClassroomsPanel } from '../classrooms/ClassroomsPanel';
+import entusiasta from '../../assets/plano-entusiasta.webp';
+import estudante from '../../assets/plano-estudante.webp';
+import academico from '../../assets/plano-academico.webp';
+
+const planArt = {
+  ENTUSIASTA: entusiasta,
+  ESTUDANTE: estudante,
+  ACADEMICO: academico,
+};
 
 type Plan = components['schemas']['PlanStatusDto'];
 type LearningPlan = components['schemas']['LearningPlanDto'];
@@ -96,6 +105,7 @@ export function AcademicTestPlan({
         <h2>Plano Acadêmico de teste</h2>
         {plan?.available && learning?.available && (
           <>
+            <img className="plan-artwork" src={planArt[selected]} alt="" />
             <p>{plan.active ? 'Ativo' : 'Inativo'} · Sem cobrança</p>
             {learning && <p>Plano de aprendizagem atual: {learning.plan}.</p>}
             <label>

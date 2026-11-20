@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { api } from '../../shared/api/client';
+import { api, isAccessFailure } from '../../shared/api/client';
+import { useVisibleLoad } from '../../shared/ui/useVisibleLoad';
 import type { components } from '../../shared/api/schema';
 import { StudentPerformance } from './StudentPerformance';
 
@@ -7,10 +8,14 @@ type Member = components['schemas']['ClassroomMemberDto'];
 
 export function ClassroomMembers({
   classroomId,
+  revision = 0,
   archived,
+  onMemberRemoved,
 }: {
   classroomId: string;
+  revision?: number;
   archived: boolean;
+  onMemberRemoved?: () => void;
 }) {
   const [members, setMembers] = useState<Member[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -23,7 +28,10 @@ export function ClassroomMembers({
         '/api/classrooms/{classroomId}/members',
         { params: { path: { classroomId } } },
       );
-      if (!response.ok || !data) throw new Error();
+      if (!response.ok || !data) {
+        if (isAccessFailure(response)) setMembers(null);
+        throw new Error();
+      }
       setMembers(data);
     } catch {
       setError(true);
@@ -49,17 +57,24 @@ export function ClassroomMembers({
       setMembers(
         (current) => current?.filter((item) => item.id !== member.id) ?? null,
       );
+      onMemberRemoved?.();
     } catch {
       setError(true);
     } finally {
       setBusy(false);
     }
   }
+  const { ref, refresh } = useVisibleLoad<HTMLDivElement>(
+    () => load(),
+    true,
+    revision,
+  );
   return (
-    <div>
-      <button disabled={busy} onClick={() => void load()}>
+    <div ref={ref} aria-busy={busy}>
+      <button disabled={busy} onClick={() => void refresh()}>
         Consultar alunos
       </button>
+      {!members && !error && <p>Carregando alunos...</p>}
       {members?.length === 0 && <p>Nenhum aluno vinculado.</p>}
       {members && members.length > 0 && (
         <ul>
@@ -74,6 +89,7 @@ export function ClassroomMembers({
               <StudentPerformance
                 classroomId={classroomId}
                 studentId={member.id}
+                revision={revision}
               />
             </li>
           ))}

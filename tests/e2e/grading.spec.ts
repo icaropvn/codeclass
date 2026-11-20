@@ -119,7 +119,6 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
     });
     await expect(accuracyMeter).toHaveCount(0);
     await page.getByRole('link', { name: 'Trilhas', exact: true }).click();
-    await page.getByRole('button', { name: 'Carregar trilhas' }).click();
     await page
       .getByRole('button', { name: 'Introdução à linguagem C' })
       .click();
@@ -162,7 +161,7 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
     await editor.click({ position: { x: 80, y: 12 } });
     await page.keyboard.press('ControlOrMeta+A');
     await page.keyboard.insertText(
-      'int main(void) { return 0; } // E2E_INCORRETO',
+      '#include <stdio.h>\nint main(void) { printf("Olá, Mundo!\\n"); return 0; } // E2E_INCORRETO',
     );
     await expect
       .poll(
@@ -182,6 +181,15 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
         .getByRole('region', { name: 'Rascunho de código' })
         .getByText('A saída não corresponde ao resultado esperado.'),
     ).toBeVisible({ timeout: 60_000 });
+    const comparison = page.getByRole('region', {
+      name: 'Comparação da saída',
+    });
+    await expect(comparison.getByLabel('Sua saída')).toHaveText(
+      'Olá,·Mundo!↵\n',
+    );
+    await expect(comparison.getByLabel('Saída esperada')).toHaveText(
+      'Olá,·mundo!↵\n',
+    );
     page.once('dialog', (dialog) => dialog.dismiss());
     await page.getByRole('link', { name: 'Desempenho', exact: true }).click();
     await expect(editor).toBeVisible();

@@ -86,7 +86,6 @@ test('administrador edita, recupera conflito e restaura versões de rascunho', a
     await expect(page.getByLabel('Título da atividade')).toHaveValue(
       'Edição concorrente',
     );
-    await page.getByText('Versão 1 — BASELINE', { exact: false }).click();
     page.once('dialog', (dialog) => dialog.accept());
     await page.getByRole('button', { name: 'Restaurar versão 1' }).click();
     await expect(page.getByRole('status')).toContainText(

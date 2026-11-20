@@ -1,0 +1,159 @@
+import { useEffect, useState } from 'react';
+import { api } from '../../shared/api/client';
+import type { components } from '../../shared/api/schema';
+import { artForTrack } from '../learning/track-art';
+
+type Track = components['schemas']['TrackSummaryDto'];
+type Challenge = components['schemas']['ChallengeResultDto'];
+
+export function HomeDashboard({
+  signedIn,
+  revision,
+  onOpenTrack,
+  onOpenChallenges,
+  onOpenTracks,
+}: {
+  signedIn: boolean;
+  revision: number;
+  onOpenTrack: (id: string) => void;
+  onOpenChallenges: () => void;
+  onOpenTracks: () => void;
+}) {
+  const [tracks, setTracks] = useState<Track[] | null>(null);
+  const [challenges, setChallenges] = useState<Challenge[] | null>(null);
+  const [tracksError, setTracksError] = useState(false);
+  const [challengeError, setChallengeError] = useState(false);
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    void api
+      .GET('/api/tracks')
+      .then(({ data, response }) => {
+        if (!response.ok || !data) throw new Error();
+        if (active) {
+          setTracks(data);
+          setTracksError(false);
+        }
+      })
+      .catch(() => {
+        if (active) setTracksError(true);
+      });
+    if (signedIn) {
+      void api
+        .GET('/api/challenges')
+        .then(({ data, response }) => {
+          if (!response.ok || !data) throw new Error();
+          if (active) {
+            setChallenges(data);
+            setChallengeError(false);
+          }
+        })
+        .catch(() => {
+          if (active) setChallengeError(true);
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, [signedIn, revision, retry]);
+
+  return (
+    <div className="home-dashboard">
+      <section className="home-section" aria-labelledby="home-tracks-title">
+        <div className="section-heading">
+          <h2 id="home-tracks-title">Trilhas para estudar</h2>
+          <button className="text-action" onClick={onOpenTracks}>
+            Ver trilhas
+          </button>
+        </div>
+        {tracksError ? (
+          <p role="alert">
+            Não foi possível carregar as trilhas.{' '}
+            <button onClick={() => setRetry((n) => n + 1)}>
+              Tentar novamente
+            </button>
+          </p>
+        ) : !tracks ? (
+          <p role="status">Carregando trilhas...</p>
+        ) : tracks.length === 0 ? (
+          <p>Nenhuma trilha disponível no momento.</p>
+        ) : (
+          <div className="home-track-grid">
+            {tracks.slice(0, 2).map((track, index) => (
+              <article
+                className={`home-track${index === 0 ? ' featured' : ''}`}
+                key={track.id}
+              >
+                <div>
+                  <p className="home-track-kicker">Trilha</p>
+                  <h3>{track.title}</h3>
+                  <p>{track.description}</p>
+                  <small>
+                    {track.activityCount}{' '}
+                    {track.activityCount === 1
+                      ? 'atividade disponível'
+                      : 'atividades disponíveis'}
+                  </small>
+                  <button onClick={() => onOpenTrack(track.id)}>
+                    Ver trilha
+                  </button>
+                </div>
+                <img src={artForTrack(track.topic)} alt="" />
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+      {signedIn && (
+        <section
+          className="home-section"
+          aria-labelledby="home-challenges-title"
+        >
+          <div className="section-heading">
+            <h2 id="home-challenges-title">Desafios</h2>
+            <button className="text-action" onClick={onOpenChallenges}>
+              Ver desafios
+            </button>
+          </div>
+          {challengeError ? (
+            <p role="alert">
+              Não foi possível carregar os desafios.{' '}
+              <button onClick={() => setRetry((n) => n + 1)}>
+                Tentar novamente
+              </button>
+            </p>
+          ) : !challenges ? (
+            <p role="status">Carregando desafios...</p>
+          ) : challenges.length === 0 ? (
+            <p>Nenhum desafio disponível no momento.</p>
+          ) : (
+            <div className="home-challenges">
+              {challenges.slice(0, 3).map((challenge) => (
+                <article className="home-challenge" key={challenge.id}>
+                  <div>
+                    <h3>{challenge.title}</h3>
+                    <p>
+                      Até {new Date(challenge.endsAt).toLocaleString('pt-BR')}
+                    </p>
+                  </div>
+                  <div>
+                    <span>
+                      {challenge.completed} de {challenge.activityIds.length}{' '}
+                      atividades concluídas
+                    </span>
+                    <progress
+                      value={challenge.completed}
+                      max={challenge.activityIds.length || 1}
+                      aria-label={`Progresso em ${challenge.title}`}
+                    />
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}

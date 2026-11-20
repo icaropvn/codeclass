@@ -5,6 +5,7 @@ import { reviewedCActivities } from './reviewed-c-activities';
 import { furtherReviewedCActivities } from './further-reviewed-c-activities';
 import { fundamentalsCActivities } from './fundamentals-c-activities';
 import { algorithmCActivities } from './algorithm-c-activities';
+import { subjectCTracks } from './subject-c-tracks';
 
 const prisma = new PrismaClient({
   adapter: new PrismaPg({ connectionString: readEnvironment().databaseUrl }),
@@ -246,6 +247,55 @@ async function seed() {
           : {}),
       },
       update: {},
+    });
+  }
+
+  // Add new subject tracks without changing existing editorial content or positions.
+  for (const { activities: subjectActivities, ...subject } of subjectCTracks) {
+    await prisma.$transaction(async (tx) => {
+      const existing = await tx.learningTrack.findUnique({
+        where: { slug: subject.slug },
+        select: { id: true },
+      });
+      const subjectTrack =
+        existing ??
+        (await tx.learningTrack.create({
+          data: {
+            ...subject,
+            position:
+              ((await tx.learningTrack.aggregate({ _max: { position: true } }))
+                ._max.position ?? 0) + 1,
+            published: true,
+          },
+          select: { id: true },
+        }));
+      for (const { cases: readonlyCases, ...activity } of subjectActivities) {
+        const cases = [...readonlyCases];
+        await tx.activity.upsert({
+          where: {
+            trackId_slug: { trackId: subjectTrack.id, slug: activity.slug },
+          },
+          create: {
+            ...activity,
+            trackId: subjectTrack.id,
+            published: true,
+            versions: initialVersion(activity, cases),
+            ...(activity.kind === 'CODING'
+              ? {
+                  gradingRevision: 1,
+                  testCases: {
+                    create: cases.map((item, index) => ({
+                      ...item,
+                      revision: 1,
+                      position: index + 1,
+                    })),
+                  },
+                }
+              : {}),
+          },
+          update: {},
+        });
+      }
     });
   }
 

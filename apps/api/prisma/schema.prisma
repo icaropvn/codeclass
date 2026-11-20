@@ -250,6 +250,7 @@ model Submission {
   activeTimeMsSnapshot Int?
   trackTitle String @db.VarChar(100)
   status     SubmissionStatus @default(RECORDED)
+  feedback   Json?
   gradingRevision Int?
   testCases SubmissionTestCase[]
   createdAt  DateTime         @default(now())

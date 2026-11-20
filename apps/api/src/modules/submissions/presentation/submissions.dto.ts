@@ -8,6 +8,7 @@ import {
   MaxLength,
 } from 'class-validator';
 import { SubmissionStatus } from '../../../generated/prisma/enums';
+import type { Prisma } from '../../../generated/prisma/client';
 
 export class RecordSubmissionDto {
   @ApiProperty({
@@ -37,6 +38,27 @@ export class RecordSubmissionDto {
   contentVersion!: string;
 }
 
+export class FeedbackTextDto {
+  @ApiProperty({
+    description: 'Trecho em Base64 dos bytes da entrada ou saída.',
+  })
+  base64!: string;
+
+  @ApiProperty({ description: 'Indica que o trecho foi limitado em tamanho.' })
+  truncated!: boolean;
+}
+
+export class SubmissionFeedbackDto {
+  @ApiProperty({ type: FeedbackTextDto })
+  input!: FeedbackTextDto;
+
+  @ApiProperty({ type: FeedbackTextDto })
+  expected!: FeedbackTextDto;
+
+  @ApiProperty({ type: FeedbackTextDto })
+  actual!: FeedbackTextDto;
+}
+
 export class SubmissionDto {
   @ApiProperty({ format: 'uuid' })
   id!: string;
@@ -52,6 +74,9 @@ export class SubmissionDto {
     description: 'Estado da tentativa de correção.',
   })
   status!: SubmissionStatus;
+
+  @ApiProperty({ type: SubmissionFeedbackDto, nullable: true })
+  feedback!: Prisma.JsonValue;
 
   @ApiProperty({ type: String, format: 'date-time' })
   createdAt!: Date;

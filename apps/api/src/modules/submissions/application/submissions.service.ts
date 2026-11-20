@@ -21,6 +21,7 @@ const responseFields = {
   requestKey: true,
   sourceCode: true,
   status: true,
+  feedback: true,
   createdAt: true,
 } as const;
 
@@ -111,6 +112,7 @@ export class SubmissionsService {
       requestKey: existing.requestKey,
       sourceCode: existing.sourceCode,
       status: existing.status,
+      feedback: existing.feedback,
       createdAt: existing.createdAt,
     };
   }

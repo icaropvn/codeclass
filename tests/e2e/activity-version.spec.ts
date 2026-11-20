@@ -50,7 +50,6 @@ test('avisa sobre enunciado alterado e preserva o código ao reabrir a atividade
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
     await expect(page.locator('.sidebar-user')).toContainText('Aluno de teste');
     await page.getByRole('link', { name: 'Trilhas', exact: true }).click();
-    await page.getByRole('button', { name: 'Carregar trilhas' }).click();
     await page.getByRole('button', { name: 'Trilha de versão' }).click();
     await page.getByRole('button', { name: 'Atividade de versão' }).click();
     await expect(page.getByRole('article')).toContainText('Enunciado original');

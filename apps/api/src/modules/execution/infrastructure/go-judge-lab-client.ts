@@ -162,11 +162,10 @@ export class GoJudgeLabClient {
     }
   }
 
-  async executeCase(input: {
-    sourceCode: string;
-    stdin: string;
-    expectedOutput: string;
-  }): Promise<ExecutionStatus> {
+  async executeCase(
+    input: { sourceCode: string; stdin: string; expectedOutput: string },
+    captureOutput?: (output: Buffer) => void,
+  ): Promise<ExecutionStatus> {
     let binary: string | undefined;
     let stdout: string | undefined;
     try {
@@ -239,9 +238,10 @@ export class GoJudgeLabClient {
         return 'runtime_error';
       if (result.status !== 'Accepted' || !stdout) return 'executor_error';
       const actual = await this.bytes(`/file/${stdout}`, { limit: maxOutput });
-      return actual.equals(Buffer.from(input.expectedOutput, 'utf8'))
-        ? 'accepted'
-        : 'wrong_answer';
+      if (actual.equals(Buffer.from(input.expectedOutput, 'utf8')))
+        return 'accepted';
+      captureOutput?.(actual);
+      return 'wrong_answer';
     } catch {
       // The request may have reached the executor; do not resubmit automatically.
       throw new ExecutionRequestError('unknown');

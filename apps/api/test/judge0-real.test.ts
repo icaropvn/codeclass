@@ -113,6 +113,22 @@ test(
         time += 1000;
       }
       assert.equal(status, example.expected);
+      if (example.expected === 'WRONG_ANSWER') {
+        const saved = await prisma.submission.findUniqueOrThrow({
+          where: { id: submission.id },
+        });
+        assert.deepEqual(saved.feedback, {
+          input: { base64: '', truncated: false },
+          actual: {
+            base64: Buffer.from('Olá, mundo!').toString('base64'),
+            truncated: false,
+          },
+          expected: {
+            base64: Buffer.from('Olá, mundo!\n').toString('base64'),
+            truncated: false,
+          },
+        });
+      }
     }
     const completions = await prisma.activityCompletion.findMany({
       where: { userId, activityId },

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../shared/api/client';
+import { Icon } from '../../shared/ui/Icon';
 import type { components } from '../../shared/api/schema';
 
 type Challenge = components['schemas']['ChallengeResultDto'];
@@ -39,7 +40,7 @@ export function ChallengesPanel({ revision }: { revision: number }) {
     };
   }, [revision, retry]);
   return (
-    <section aria-labelledby="challenges-heading">
+    <section className="challenges-panel" aria-labelledby="challenges-heading">
       <div className="panel-heading">
         <div>
           <p className="panel-kicker">Sua jornada</p>
@@ -47,7 +48,7 @@ export function ChallengesPanel({ revision }: { revision: number }) {
           <p>Acompanhe suas metas e o que você já conquistou.</p>
         </div>
         <span className="panel-icon" aria-hidden="true">
-          ★
+          <Icon name="medal" />
         </span>
       </div>
       {error && (
@@ -65,7 +66,7 @@ export function ChallengesPanel({ revision }: { revision: number }) {
           {challenges.length === 0 ? (
             <p>Nenhum desafio disponível no momento.</p>
           ) : (
-            <div className="cards-grid">
+            <div className="cards-grid challenge-grid">
               {challenges.map((item) => (
                 <div className="info-card" key={item.id}>
                   <h4>{item.title}</h4>

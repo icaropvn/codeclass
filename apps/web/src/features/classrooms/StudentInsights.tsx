@@ -1,13 +1,16 @@
 import { useState } from 'react';
-import { api } from '../../shared/api/client';
+import { api, isAccessFailure } from '../../shared/api/client';
+import { useVisibleLoad } from '../../shared/ui/useVisibleLoad';
 import type { components } from '../../shared/api/schema';
 type Results = components['schemas']['ClassroomStudentActivityResultsDto'][];
 type Xp = components['schemas']['ClassroomStudentAssignedXpDto'];
 export function StudentInsights({
   classroomId,
+  revision = 0,
   studentId,
 }: {
   classroomId: string;
+  revision?: number;
   studentId: string;
 }) {
   const [results, setResults] = useState<Results | null>(null);
@@ -29,6 +32,10 @@ export function StudentInsights({
           { params: { path } },
         ),
       ]);
+      if ([a.response, b.response].some(isAccessFailure)) {
+        setResults(null);
+        setXp(null);
+      }
       if (!a.response.ok || !a.data || !b.response.ok || !b.data)
         throw new Error();
       setResults(a.data);
@@ -39,11 +46,17 @@ export function StudentInsights({
       setBusy(false);
     }
   }
+  const { ref, refresh } = useVisibleLoad<HTMLDivElement>(
+    () => load(),
+    true,
+    revision,
+  );
   return (
-    <div className="insights">
-      <button disabled={busy} onClick={() => void load()}>
+    <div ref={ref} aria-busy={busy} className="insights">
+      <button disabled={busy} onClick={() => void refresh()}>
         Consultar indicadores do aluno
       </button>
+      {!results && !error && <p>Carregando indicadores do aluno...</p>}
       {error && (
         <p role="alert">
           Não foi possível consultar os indicadores. Tente novamente.

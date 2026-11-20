@@ -1,5 +1,10 @@
 import { useRef, useState } from 'react';
-import { api } from '../../shared/api/client';
+import { api, isAccessFailure } from '../../shared/api/client';
+import { Icon } from '../../shared/ui/Icon';
+import { useVisibleLoad } from '../../shared/ui/useVisibleLoad';
+import entusiasta from '../../assets/plano-entusiasta.webp';
+import estudante from '../../assets/plano-estudante.webp';
+import academico from '../../assets/plano-academico.webp';
 import type { components } from '../../shared/api/schema';
 type Status = components['schemas']['BillingStatusDto'];
 type Plan = 'ESTUDANTE' | 'ACADEMICO';
@@ -18,7 +23,10 @@ export function SubscriptionPanel({
     setError('');
     try {
       const { data, response } = await api.GET('/api/billing/subscription');
-      if (!response.ok || !data) throw new Error();
+      if (!response.ok || !data) {
+        if (isAccessFailure(response)) setStatus(null);
+        throw new Error();
+      }
       setStatus(data);
     } catch {
       setError(
@@ -75,8 +83,9 @@ export function SubscriptionPanel({
       setBusy(false);
     }
   }
+  const { ref, refresh } = useVisibleLoad<HTMLElement>(load, true);
   return (
-    <section aria-labelledby="subscription-heading">
+    <section ref={ref} aria-busy={busy} aria-labelledby="subscription-heading">
       <div className="panel-heading">
         <div>
           <p className="panel-kicker">Sua conta</p>
@@ -84,12 +93,52 @@ export function SubscriptionPanel({
           <p>Consulte sua assinatura e acesse o ambiente de testes.</p>
         </div>
         <span className="panel-icon" aria-hidden="true">
-          ◇
+          <Icon name="bolt" />
         </span>
       </div>
-      <button disabled={busy} onClick={() => void load()}>
+      <div className="plan-cards">
+        <article className="plan-card">
+          <div className="plan-cover">
+            <img src={entusiasta} alt="" />
+          </div>
+          <div>
+            <h3>Entusiasta</h3>
+            <p>Primeiros passos na programação.</p>
+            <ul>
+              <li>Prévia das três primeiras atividades de introdução a C</li>
+            </ul>
+          </div>
+        </article>
+        <article className="plan-card">
+          <div className="plan-cover">
+            <img src={estudante} alt="" />
+          </div>
+          <div>
+            <h3>Estudante</h3>
+            <p>Continue estudando no seu ritmo.</p>
+            <ul>
+              <li>Acesso ao catálogo completo</li>
+            </ul>
+          </div>
+        </article>
+        <article className="plan-card">
+          <div className="plan-cover">
+            <img src={academico} alt="" />
+          </div>
+          <div>
+            <h3>Acadêmico</h3>
+            <p>Estude e acompanhe suas turmas.</p>
+            <ul>
+              <li>Acesso ao catálogo completo</li>
+              <li>Gestão de turmas</li>
+            </ul>
+          </div>
+        </article>
+      </div>
+      <button disabled={busy} onClick={() => void refresh()}>
         Consultar assinatura
       </button>
+      {!status && !error && <p>Carregando assinatura...</p>}
       {status && (
         <>
           <div className="info-card subscription-status">
@@ -113,12 +162,14 @@ export function SubscriptionPanel({
                 disabled={busy}
                 onClick={() => void checkout('ESTUDANTE')}
               >
+                <img className="plan-button-art" src={estudante} alt="" />
                 Checkout Estudante
               </button>
               <button
                 disabled={busy}
                 onClick={() => void checkout('ACADEMICO')}
               >
+                <img className="plan-button-art" src={academico} alt="" />
                 Checkout Acadêmico
               </button>
             </div>

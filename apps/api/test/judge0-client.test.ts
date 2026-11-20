@@ -181,6 +181,29 @@ test('compara os bytes da saída exatamente, inclusive espaços e quebras de lin
   assert.equal(await invalidUtf8.status('id-123', '\uFFFD'), 'wrong_answer');
 });
 
+test('disponibiliza os bytes reais apenas quando a saída diverge', async () => {
+  const output = Buffer.from('Olá, Mundo!\n');
+  const client = new Judge0Client(origin, token, async () =>
+    Response.json({ status: { id: 3 }, stdout: output.toString('base64') }),
+  );
+  let captured: Buffer | undefined;
+  assert.equal(
+    await client.status('id-123', 'Olá, mundo!\n', (value) => {
+      captured = value;
+    }),
+    'wrong_answer',
+  );
+  assert.deepEqual(captured, output);
+  captured = undefined;
+  assert.equal(
+    await client.status('id-123', output.toString(), (value) => {
+      captured = value;
+    }),
+    'accepted',
+  );
+  assert.equal(captured, undefined);
+});
+
 test('não aceita saída ausente ou base64 inválido como resultado correto', async () => {
   for (const result of [
     { status: { id: 3 } },

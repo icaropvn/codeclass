@@ -219,7 +219,11 @@ export class Judge0Client {
     return result.token;
   }
 
-  async status(id: string, expectedOutput: string): Promise<ExecutionStatus> {
+  async status(
+    id: string,
+    expectedOutput: string,
+    captureOutput?: (output: Buffer) => void,
+  ): Promise<ExecutionStatus> {
     if (!/^[a-zA-Z0-9-]{1,128}$/.test(id))
       throw new Error('Identificador do executor inválido.');
     const result = await this.request(`/submissions/${id}?base64_encoded=true`);
@@ -256,9 +260,10 @@ export class Judge0Client {
         const stdout = Buffer.from(encoded, 'base64');
         if (stdout.toString('base64') !== encoded)
           throw new ExecutionRequestError('unavailable');
-        return stdout.equals(Buffer.from(expectedOutput, 'utf8'))
-          ? 'accepted'
-          : 'wrong_answer';
+        if (stdout.equals(Buffer.from(expectedOutput, 'utf8')))
+          return 'accepted';
+        captureOutput?.(stdout);
+        return 'wrong_answer';
       }
       case 4:
         return 'wrong_answer';

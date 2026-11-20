@@ -1,15 +1,18 @@
 import { useState } from 'react';
-import { api } from '../../shared/api/client';
+import { api, isAccessFailure } from '../../shared/api/client';
+import { useVisibleLoad } from '../../shared/ui/useVisibleLoad';
 import type { components } from '../../shared/api/schema';
 import { submissionMessages } from '../learning/submission-status';
 
 type Page = components['schemas']['ClassroomAttemptPageDto'];
 export function StudentAttempts({
   classroomId,
+  revision = 0,
   studentId,
   assignmentId,
 }: {
   classroomId: string;
+  revision?: number;
   studentId: string;
   assignmentId: string;
 }) {
@@ -29,7 +32,10 @@ export function StudentAttempts({
           },
         },
       );
-      if (!response.ok || !data) throw new Error();
+      if (!response.ok || !data) {
+        if (isAccessFailure(response)) setPage(null);
+        throw new Error();
+      }
       setPage((current) =>
         cursor && current
           ? {
@@ -44,11 +50,17 @@ export function StudentAttempts({
       setBusy(false);
     }
   }
+  const { ref, refresh } = useVisibleLoad<HTMLDivElement>(
+    () => load(),
+    true,
+    revision,
+  );
   return (
-    <div>
-      <button disabled={busy} onClick={() => void load()}>
+    <div ref={ref} aria-busy={busy}>
+      <button disabled={busy} onClick={() => void refresh()}>
         Consultar tentativas
       </button>
+      {!page && !error && <p>Carregando tentativas...</p>}
       {page?.items.length === 0 && (
         <p>Nenhuma tentativa registrada após a entrada e atribuição.</p>
       )}

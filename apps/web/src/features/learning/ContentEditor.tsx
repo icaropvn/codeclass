@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useState, type FormEvent } from 'react';
 import { api } from '../../shared/api/client';
+import { useVisibleLoad } from '../../shared/ui/useVisibleLoad';
 import type { components } from '../../shared/api/schema';
 
 type Track = components['schemas']['ContentTrackDto'];
@@ -195,7 +196,7 @@ export function ContentEditor({
     }
   }
   function loadList() {
-    void run(list);
+    return run(list);
   }
   function selectActivity(id: string) {
     if (!allowDiscard()) return;
@@ -304,10 +305,11 @@ export function ContentEditor({
       await refreshAfterMutation(result.data.id, 'Rascunho criado.');
     });
   }
+  const { ref, refresh } = useVisibleLoad<HTMLElement>(loadList);
   return (
-    <section aria-labelledby="content-editor-title">
+    <section ref={ref} aria-busy={busy} aria-labelledby="content-editor-title">
       <h2 id="content-editor-title">Administração de conteúdo</h2>
-      <button type="button" disabled={busy} onClick={loadList}>
+      <button type="button" disabled={busy} onClick={() => void refresh()}>
         Carregar atividades administrativas
       </button>
       {busy && <p role="status">Processando...</p>}
@@ -577,7 +579,7 @@ export function ContentEditor({
             <ol>
               {versions.map((version) => (
                 <li key={version.id}>
-                  <details>
+                  <details open>
                     <summary>
                       Versão {version.number} — {version.change} —{' '}
                       {new Date(version.createdAt).toLocaleString()}

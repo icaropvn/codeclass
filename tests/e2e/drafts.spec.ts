@@ -35,7 +35,6 @@ test('aluno edita, salva e recupera o rascunho sem perder alterações por engan
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
     await expect(page.locator('.sidebar-user')).toContainText('Aluno rascunho');
     await page.getByRole('link', { name: 'Trilhas', exact: true }).click();
-    await page.getByRole('button', { name: 'Carregar trilhas' }).click();
     await page
       .getByRole('button', { name: 'Introdução à linguagem C' })
       .click();
@@ -57,7 +56,9 @@ test('aluno edita, salva e recupera o rascunho sem perder alterações por engan
     await expect(page).toHaveURL(activityUrl);
     await expect(editor).toContainText('E2E_DRAFT');
     await page.getByRole('button', { name: 'Salvar rascunho' }).click();
-    await expect(page.getByRole('status')).toContainText('Rascunho salvo.');
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Rascunho salvo.' }),
+    ).toBeVisible();
     await page.reload();
     await expect(page.locator('.sidebar-user')).toContainText('Aluno rascunho');
     await expect(page.locator('.monaco-editor')).toContainText('E2E_DRAFT', {
@@ -76,7 +77,9 @@ test('aluno edita, salva e recupera o rascunho sem perder alterações por engan
       'int main(void) { return 7; } // OUTRA_ABA',
     );
     await otherTab.getByRole('button', { name: 'Salvar rascunho' }).click();
-    await expect(otherTab.getByRole('status')).toContainText('Rascunho salvo.');
+    await expect(
+      otherTab.getByRole('status').filter({ hasText: 'Rascunho salvo.' }),
+    ).toBeVisible();
     await editor.click({ position: { x: 80, y: 12 } });
     await page.keyboard.press('End');
     await page.keyboard.insertText(' // alteração');

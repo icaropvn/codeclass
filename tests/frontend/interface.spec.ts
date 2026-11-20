@@ -117,7 +117,6 @@ test('resposta de múltipla escolha mantém a chave ao tentar novamente', async 
     },
   );
   await page.goto('/trilhas');
-  await page.getByRole('button', { name: 'Carregar trilhas' }).click();
   await page.getByRole('button', { name: 'Fundamentos C' }).click();
   await page.getByRole('button', { name: 'Uma questão' }).click();
   await page.getByLabel('Segunda').check();
@@ -307,7 +306,6 @@ test('prova permite usar o código inicial e salva o texto editado', async ({
   await page.goto('/provas');
   page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Iniciar ou retomar' }).click();
-  await page.getByText('Código inicial', { exact: true }).click();
   await page.getByRole('button', { name: 'Usar código inicial' }).click();
   const input = page.getByLabel('Sua resposta em C');
   await expect(input).toHaveValue('int main(void) { return 0; }');
@@ -333,7 +331,6 @@ test('visitante navega em páginas separadas e recarrega uma atividade', async (
   await expect(
     page.getByRole('heading', { name: 'Entrar', exact: true }),
   ).toHaveCount(0);
-  await page.getByRole('button', { name: 'Carregar trilhas' }).click();
   await page.getByRole('button', { name: 'Fundamentos C' }).click();
   await expect(page).toHaveURL(new RegExp(`/trilhas/${trackId}$`));
   await page.getByRole('button', { name: 'Uma questão' }).click();
@@ -403,4 +400,363 @@ test('assinatura ativa mantém gestão de turmas sem oferecer seleção de plano
   await expect(
     page.getByRole('region', { name: 'Minhas turmas' }),
   ).toBeVisible();
+});
+
+test('busca e filtro usam os dados de progresso das trilhas', async ({
+  page,
+}) => {
+  await mockApi(page);
+  await page.route('**/api/progress/tracks/completion', (route) =>
+    route.fulfill({
+      status: 200,
+      json: [
+        {
+          trackId,
+          trackTitle: track.title,
+          total: 1,
+          completed: 1,
+          completionPercent: 100,
+        },
+      ],
+    }),
+  );
+  await page.goto('/trilhas');
+  await expect(
+    page.getByText('1 de 1 atividades publicadas concluídas'),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Concluídas' }).click();
+  await expect(
+    page.getByRole('button', { name: 'Ver trilha Fundamentos C' }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Em andamento' }).click();
+  await expect(page.getByText('Nenhuma trilha encontrada.')).toBeVisible();
+  await page.getByRole('button', { name: 'Todas', exact: true }).click();
+  await page
+    .getByRole('searchbox', { name: 'Buscar por trilha ou assunto' })
+    .fill('inexistente');
+  await expect(page.getByText('Nenhuma trilha encontrada.')).toBeVisible();
+});
+
+test('menu móvel permite navegar e fechar com Escape', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockApi(page);
+  await page.goto('/trilhas');
+  const menu = page.getByRole('button', { name: 'Abrir menu' });
+  await menu.click();
+  await expect(
+    page.getByRole('button', { name: 'Fechar menu' }),
+  ).toHaveAttribute('aria-expanded', 'true');
+  await page.getByRole('link', { name: 'Desafios', exact: true }).focus();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeFocused();
+  await menu.click();
+  await page.getByRole('link', { name: 'Desafios', exact: true }).click();
+  await expect(page).toHaveURL(/\/desafios$/);
+  await expect(
+    page.getByRole('button', { name: 'Abrir menu' }),
+  ).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('assinatura é carregada ao entrar na tela e não em páginas ocultas', async ({
+  page,
+}) => {
+  await mockApi(page);
+  let requests = 0;
+  await page.route('**/api/billing/subscription', (route) => {
+    requests += 1;
+    return route.fulfill({
+      json: {
+        plan: 'ESTUDANTE',
+        status: 'active',
+        validUntil: null,
+        cancelAtPeriodEnd: false,
+      },
+    });
+  });
+  await page.goto('/');
+  await expect(
+    page.getByRole('heading', { name: /Olá, Aluna Exemplo/ }),
+  ).toBeVisible();
+  expect(requests).toBe(0);
+  await page.getByRole('link', { name: 'Planos', exact: true }).click();
+  await expect(page.getByText('Situação: active')).toBeVisible();
+  expect(requests).toBe(1);
+});
+
+test('atividades atribuídas aparecem automaticamente e permitem recuperação de erro', async ({
+  page,
+}) => {
+  await mockApi(page);
+  let attempts = 0;
+  await page.route('**/api/classrooms/enrolled', (route) =>
+    route.fulfill({
+      json: [
+        {
+          id: trackId,
+          name: 'Turma de teste',
+          createdAt: '2026-01-01T00:00:00Z',
+          archivedAt: null,
+        },
+      ],
+    }),
+  );
+  await page.route(`**/api/classrooms/${trackId}/assignments`, (route) => {
+    attempts += 1;
+    if (attempts === 3) return route.fulfill({ status: 403, json: {} });
+    return attempts === 1
+      ? route.fulfill({ status: 503, json: {} })
+      : route.fulfill({
+          json: [
+            {
+              id: runId,
+              activityTitle: 'Atividade atribuída',
+              trackTitle: 'Fundamentos C',
+              activityId,
+              trackId,
+              dueAt: null,
+              completedAt: null,
+              late: false,
+            },
+          ],
+        });
+  });
+  await page.goto('/');
+  await expect(
+    page.getByRole('heading', { name: /Olá, Aluna Exemplo/ }),
+  ).toBeVisible();
+  expect(attempts).toBe(0);
+  await page.getByRole('link', { name: 'Turmas', exact: true }).click();
+  const panel = page.getByRole('region', { name: 'Turmas como aluno' });
+  await expect(panel.getByRole('alert')).toContainText(
+    'Não foi possível consultar as atividades',
+  );
+  await panel
+    .getByRole('button', { name: 'Consultar atividades da turma' })
+    .click();
+  await expect(
+    panel.getByText('Atividade atribuída', { exact: false }),
+  ).toBeVisible();
+  await expect(
+    panel.getByRole('button', { name: 'Abrir atividade' }),
+  ).toBeVisible();
+  expect(attempts).toBe(2);
+  await page.getByRole('link', { name: 'Início', exact: true }).click();
+  await page.getByRole('link', { name: 'Turmas', exact: true }).click();
+  await expect(panel.getByRole('alert')).toBeVisible();
+  await expect(
+    panel.getByText('Atividade atribuída', { exact: false }),
+  ).toHaveCount(0);
+});
+
+async function mockCodingExercise(page: Page) {
+  await mockApi(page);
+  const coding = {
+    ...activity,
+    kind: 'CODING',
+    starterCode: 'int main(void) { return 0; }',
+    choiceOptions: [],
+  };
+  await page.route(
+    `**/api/tracks/${trackId}/activities/${activityId}`,
+    (route) => route.fulfill({ json: coding }),
+  );
+  await page.route(
+    `**/api/tracks/${trackId}/activities/${activityId}/draft`,
+    (route) =>
+      route.fulfill({
+        json: { sourceCode: null, version: null, contentVersion: null },
+      }),
+  );
+  await page.route(
+    `**/api/tracks/${trackId}/activities/${activityId}/active-time`,
+    (route) => route.fulfill({ json: {} }),
+  );
+}
+
+test('mostra envio imediato, espera prolongada e resultado da correção', async ({
+  page,
+}) => {
+  await mockCodingExercise(page);
+  let releaseRecord!: () => void;
+  let releaseResult!: () => void;
+  const recordGate = new Promise<void>((resolve) => {
+    releaseRecord = resolve;
+  });
+  const resultGate = new Promise<void>((resolve) => {
+    releaseResult = resolve;
+  });
+  const submission = {
+    id: runId,
+    requestKey: itemId,
+    sourceCode: 'int main(void) { return 0; }',
+    status: 'RECORDED',
+    createdAt: '2020-01-01T00:00:00Z',
+  };
+  await page.route(
+    `**/api/tracks/${trackId}/activities/${activityId}/submissions`,
+    async (route) => {
+      if (route.request().method() === 'GET')
+        return route.fulfill({ json: [] });
+      await recordGate;
+      await route.fulfill({ status: 201, json: submission });
+    },
+  );
+  await page.route(
+    `**/api/tracks/${trackId}/activities/${activityId}/submissions/${runId}/queue`,
+    (route) =>
+      route.fulfill({ status: 201, json: { ...submission, status: 'QUEUED' } }),
+  );
+  await page.route(
+    `**/api/tracks/${trackId}/activities/${activityId}/submissions/${runId}`,
+    async (route) => {
+      await resultGate;
+      await route.fulfill({ json: { ...submission, status: 'ACCEPTED' } });
+    },
+  );
+  try {
+    await page.goto(`/trilhas/${trackId}/atividades/${activityId}`);
+    await expect(
+      page.getByText('Pronto para enviar seu código para correção.'),
+    ).toBeVisible();
+    await page
+      .getByRole('button', { name: 'Enviar para correção', exact: true })
+      .click();
+    await expect(
+      page.getByText('Enviando sua tentativa para correção. Aguarde.'),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('progressbar', { name: 'Aguardando correção' }),
+    ).toBeVisible();
+    releaseRecord();
+    await expect(
+      page.getByText('Tentativa na fila, aguardando correção.'),
+    ).toBeVisible();
+    await expect(
+      page.getByText(/A correção pode estar indisponível ou demorada/),
+    ).toBeVisible();
+    releaseResult();
+    await expect(
+      page.getByText('Resposta correta. Atividade concluída!'),
+    ).toBeVisible({ timeout: 10000 });
+    await expect(
+      page.getByRole('progressbar', { name: 'Aguardando correção' }),
+    ).toHaveCount(0);
+  } finally {
+    releaseRecord();
+    releaseResult();
+  }
+});
+
+test('compara a saída incorreta preservando espaços e quebras de linha visíveis', async ({
+  page,
+}) => {
+  await mockCodingExercise(page);
+  const encode = (text: string) => Buffer.from(text).toString('base64');
+  const part = (text: string) => ({ base64: encode(text), truncated: false });
+  await page.route(
+    `**/api/tracks/${trackId}/activities/${activityId}/submissions`,
+    (route) =>
+      route.fulfill({
+        json: [
+          {
+            id: runId,
+            requestKey: itemId,
+            sourceCode: 'int main(void) { return 0; }',
+            status: 'WRONG_ANSWER',
+            feedback: {
+              input: part(''),
+              actual: part('Olá, Mundo!\n'),
+              expected: part('Olá, mundo!\n'),
+            },
+            createdAt: new Date().toISOString(),
+          },
+        ],
+      }),
+  );
+  await page.goto(`/trilhas/${trackId}/atividades/${activityId}`);
+  const comparison = page.getByRole('region', { name: 'Comparação da saída' });
+  await expect(comparison).toBeVisible();
+  await expect(comparison.getByLabel('Entrada')).toHaveText('(vazia)');
+  await expect(comparison.getByLabel('Sua saída')).toHaveText('Olá,·Mundo!↵\n');
+  await expect(comparison.getByLabel('Saída esperada')).toHaveText(
+    'Olá,·mundo!↵\n',
+  );
+  await expect(comparison).toContainText(
+    'A comparação diferencia maiúsculas e minúsculas',
+  );
+});
+
+test('recupera consulta e reenvia a mesma tentativa quando a fila falha', async ({
+  page,
+}) => {
+  await mockCodingExercise(page);
+  let historyAvailable = false;
+  let queueCalls = 0;
+  const keys: string[] = [];
+  const submission = {
+    id: runId,
+    requestKey: itemId,
+    sourceCode: 'int main(void) { return 0; }',
+    status: 'RECORDED',
+    createdAt: new Date().toISOString(),
+  };
+  await page.route(
+    `**/api/tracks/${trackId}/activities/${activityId}/submissions`,
+    async (route) => {
+      if (route.request().method() === 'GET') {
+        return route.fulfill(
+          historyAvailable ? { json: [] } : { status: 503, json: {} },
+        );
+      }
+      keys.push(route.request().postDataJSON().requestKey);
+      return route.fulfill({ status: 201, json: submission });
+    },
+  );
+  await page.route(
+    `**/api/tracks/${trackId}/activities/${activityId}/submissions/${runId}/queue`,
+    (route) => {
+      queueCalls += 1;
+      return route.fulfill(
+        queueCalls === 1
+          ? { status: 503, json: {} }
+          : { status: 201, json: { ...submission, status: 'QUEUED' } },
+      );
+    },
+  );
+  await page.goto(`/trilhas/${trackId}/atividades/${activityId}`);
+  await expect(
+    page.getByText('Não foi possível consultar suas tentativas.', {
+      exact: false,
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Enviar para correção', exact: true }),
+  ).toBeDisabled();
+  historyAvailable = true;
+  await page
+    .getByRole('alert')
+    .getByRole('button', { name: 'Tentar novamente' })
+    .click();
+  await expect(
+    page.getByText('Pronto para enviar seu código para correção.'),
+  ).toBeVisible();
+  await page
+    .getByRole('button', { name: 'Enviar para correção', exact: true })
+    .click();
+  await expect(
+    page.getByText('Tentativa registrada, ainda não enviada para correção.'),
+  ).toBeVisible();
+  await expect(
+    page.getByText('Não foi possível confirmar o envio para correção.', {
+      exact: false,
+    }),
+  ).toBeVisible();
+  await page
+    .getByRole('button', { name: 'Enviar para correção', exact: true })
+    .click();
+  await expect(
+    page.getByText('Tentativa na fila, aguardando correção.'),
+  ).toBeVisible();
+  expect(keys).toHaveLength(2);
+  expect(keys[0]).toBe(keys[1]);
 });

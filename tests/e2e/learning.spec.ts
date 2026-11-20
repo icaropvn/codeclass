@@ -4,7 +4,6 @@ test('consulta trilha e enunciado atraves da interface simples', async ({
   page,
 }) => {
   await page.goto('/trilhas');
-  await page.getByRole('button', { name: 'Carregar trilhas' }).click();
   await page.getByRole('button', { name: 'Introdução à linguagem C' }).click();
   await page.getByRole('button', { name: 'Olá, mundo!' }).click();
   await expect(page.getByRole('article')).toContainText('Use a função printf');
@@ -14,10 +13,12 @@ test('consulta trilha e enunciado atraves da interface simples', async ({
 test('permite tentar novamente depois de falha na consulta', async ({
   page,
 }) => {
-  await page.route('**/api/tracks', (route) => route.abort(), { times: 1 });
+  const failCatalog = (route: import('@playwright/test').Route) =>
+    route.abort();
+  await page.route('**/api/tracks', failCatalog);
   await page.goto('/trilhas');
-  await page.getByRole('button', { name: 'Carregar trilhas' }).click();
   await expect(page.getByRole('alert')).toContainText('Tente novamente');
+  await page.unroute('**/api/tracks', failCatalog);
   await page.getByRole('button', { name: 'Carregar trilhas' }).click();
   await expect(
     page.getByRole('button', { name: 'Introdução à linguagem C' }),
@@ -40,7 +41,6 @@ test('preserva quebras e indentação de exemplos no conteúdo', async ({
     });
   });
   await page.goto('/trilhas');
-  await page.getByRole('button', { name: 'Carregar trilhas' }).click();
   await page.getByRole('button', { name: 'Introdução à linguagem C' }).click();
   await page.getByRole('button', { name: 'Estrutura de um programa' }).click();
   const content = page.getByRole('article').locator('p').first();

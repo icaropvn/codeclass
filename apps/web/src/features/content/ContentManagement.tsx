@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useState, type FormEvent } from 'react';
 import { api } from '../../shared/api/client';
+import { Icon } from '../../shared/ui/Icon';
+import { useVisibleLoad } from '../../shared/ui/useVisibleLoad';
 import type { components } from '../../shared/api/schema';
 
 type Track = components['schemas']['ManagedTrackDto'];
@@ -173,8 +175,13 @@ export function ContentManagement({
       setBusy(false);
     }
   }
+  const { ref, refresh } = useVisibleLoad<HTMLElement>(load);
   return (
-    <section aria-labelledby="content-management-title">
+    <section
+      ref={ref}
+      aria-busy={busy}
+      aria-labelledby="content-management-title"
+    >
       <div className="panel-heading">
         <div>
           <p className="panel-kicker">Conteúdo oficial</p>
@@ -182,10 +189,10 @@ export function ContentManagement({
           <p>Organize trilhas, desafios e provas.</p>
         </div>
         <span className="panel-icon" aria-hidden="true">
-          ✎
+          <Icon name="edit" />
         </span>
       </div>
-      <button disabled={busy} onClick={() => void load()}>
+      <button disabled={busy} onClick={() => void refresh()}>
         Carregar gestão editorial
       </button>
       {error && <p role="alert">{error}</p>}

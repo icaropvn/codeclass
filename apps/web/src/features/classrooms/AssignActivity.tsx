@@ -22,7 +22,13 @@ function endOfLocalDay(date: string) {
   return `${date}T23:59:59.999${sign}${hours}:${minutes}`;
 }
 
-export function AssignActivity({ classroomId }: { classroomId: string }) {
+export function AssignActivity({
+  classroomId,
+  onAssigned,
+}: {
+  classroomId: string;
+  onAssigned: () => void;
+}) {
   const [tracks, setTracks] = useState<Track[] | null>(null);
   const [track, setTrack] = useState<Detail | null>(null);
   const [trackId, setTrackId] = useState('');
@@ -80,6 +86,7 @@ export function AssignActivity({ classroomId }: { classroomId: string }) {
       }
       if (!response.ok) throw new Error();
       setMessage('Atividade atribuída.');
+      onAssigned();
     } catch {
       setMessage('Não foi possível atribuir a atividade. Tente novamente.');
     } finally {

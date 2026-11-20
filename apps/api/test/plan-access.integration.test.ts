@@ -158,6 +158,30 @@ after(async () => {
   if (app) await app.close();
 });
 
+test('novas trilhas respeitam plano e não expõem casos privados', async () => {
+  for (const slug of ['memoria-dinamica-em-c', 'pilhas-e-filas-em-c']) {
+    const track = await prisma.learningTrack.findUniqueOrThrow({
+      where: { slug },
+      include: {
+        activities: { where: { kind: 'CODING' }, orderBy: { position: 'asc' } },
+      },
+    });
+    const path = `/api/tracks/${track.id}/activities/${track.activities[0].id}`;
+    assert.equal((await request(path)).status, 404);
+    assert.equal((await request(path, cookies[1])).status, 404);
+    const response = await request(path, cookies[2]);
+    assert.equal(response.status, 200);
+    const body = (await response.json()) as Record<string, unknown>;
+    assert.equal('testCases' in body, false);
+    assert.equal('expectedOutput' in body, false);
+    const preview = await request(`/api/tracks/${track.id}`);
+    assert.deepEqual(
+      ((await preview.json()) as { activities: unknown[] }).activities,
+      [],
+    );
+  }
+});
+
 test('aplica limites pessoais, acesso por atribuição e revogação preservando histórico', async () => {
   const track = await request(`/api/tracks/${preview[0].trackId}`);
   assert.equal(track.status, 200);
