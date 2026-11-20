@@ -4,12 +4,30 @@ import structuresCover from '../../assets/capa-trilha-estruturas-de-dados.webp';
 import trackArt from '../../assets/trilha-fundamentos-c.webp';
 import memoryArt from '../../assets/trilha-ponteiros-e-memoria.webp';
 import structuresArt from '../../assets/trilha-estruturas-de-dados.webp';
+import filesArt from '../../assets/trilha-arquivos-c.png';
+import algorithmsArt from '../../assets/trilha-busca-ordenacao-c.png';
+import functionsArt from '../../assets/trilha-funcoes-modularizacao-c.png';
+import pointersArt from '../../assets/trilha-ponteiros-c.png';
+import stringsArt from '../../assets/trilha-strings-em-c.png';
+import structsArt from '../../assets/trilha-struct-registros-c.png';
+import arraysArt from '../../assets/trilha-vetores-matrizes-c.png';
 
+const subjectArt: Record<string, string> = {
+  'arquivos em c': filesArt,
+  'busca e ordenação em c': algorithmsArt,
+  'funções e modularização em c': functionsArt,
+  'ponteiros em c': pointersArt,
+  'strings em c': stringsArt,
+  'structs e registros em c': structsArt,
+  'vetores e matrizes em c': arraysArt,
+};
 const covers: Record<string, string> = {
+  ...subjectArt,
   'memória dinâmica em c': memoryCover,
   'pilhas e filas em c': structuresCover,
 };
 const illustrations: Record<string, string> = {
+  ...subjectArt,
   'memória dinâmica em c': memoryArt,
   'pilhas e filas em c': structuresArt,
 };

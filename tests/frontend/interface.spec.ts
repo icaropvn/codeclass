@@ -96,6 +96,90 @@ async function mockApi(page: Page) {
   });
 }
 
+test('imagens dos temas aparecem no catálogo, na trilha e no início', async ({
+  page,
+}) => {
+  const subjects = [
+    ['Arquivos em C', 'trilha-arquivos-c.png'],
+    ['Busca e ordenação em C', 'trilha-busca-ordenacao-c.png'],
+    ['Funções e modularização em C', 'trilha-funcoes-modularizacao-c.png'],
+    ['Ponteiros em C', 'trilha-ponteiros-c.png'],
+    ['Strings em C', 'trilha-strings-em-c.png'],
+    ['Structs e registros em C', 'trilha-struct-registros-c.png'],
+    ['Vetores e matrizes em C', 'trilha-vetores-matrizes-c.png'],
+  ];
+  await mockApi(page);
+  await page.route('**/api/tracks', (route) =>
+    route.fulfill({
+      json: subjects.map(([topic], index) => ({
+        ...track,
+        id: `track-${index}`,
+        title: topic,
+        topic,
+      })),
+    }),
+  );
+  await page.route('**/api/tracks/track-0', (route) =>
+    route.fulfill({
+      json: { ...track, id: 'track-0', topic: subjects[0][0], activities: [] },
+    }),
+  );
+  await page.goto('/trilhas');
+  for (const [topic, filename] of subjects) {
+    const image = page
+      .locator('.track-card')
+      .filter({ hasText: topic })
+      .locator('img');
+    await expect(image).toHaveAttribute(
+      'src',
+      new RegExp(filename.replace('.', '\\.')),
+    );
+    await expect
+      .poll(() =>
+        image.evaluate((element: HTMLImageElement) => element.naturalWidth),
+      )
+      .toBeGreaterThan(0);
+  }
+  await page.getByRole('button', { name: 'Ver trilha Arquivos em C' }).click();
+  await expect(page.locator('.track-detail-header img')).toHaveAttribute(
+    'src',
+    /trilha-arquivos-c\.png/,
+  );
+  await page.goto('/');
+  await expect(page.locator('.home-track img').first()).toHaveAttribute(
+    'src',
+    /trilha-arquivos-c\.png/,
+  );
+});
+
+test('trilha diferencia leitura, código e múltipla escolha', async ({
+  page,
+}) => {
+  await mockApi(page);
+  await page.route(`**/api/tracks/${trackId}`, (route) =>
+    route.fulfill({
+      json: {
+        ...track,
+        activities: [
+          { ...activity, id: 'teoria', title: 'Leitura', kind: 'THEORY' },
+          { ...activity, id: 'codigo', title: 'Código', kind: 'CODING' },
+          activity,
+        ],
+      },
+    }),
+  );
+  await page.goto(`/trilhas/${trackId}`);
+  const items = page.locator('.track-activities > li');
+  await expect(items).toHaveCount(3);
+  await expect(items.nth(0)).toContainText('Teoria');
+  await expect(items.nth(1)).toContainText('Exercício de código');
+  await expect(items.nth(2)).toContainText('Múltipla escolha');
+  const icons = await items
+    .locator('svg')
+    .evaluateAll((elements) => elements.map((element) => element.innerHTML));
+  expect(new Set(icons).size).toBe(3);
+});
+
 test('resposta de múltipla escolha mantém a chave ao tentar novamente', async ({
   page,
 }) => {

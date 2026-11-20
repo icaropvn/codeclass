@@ -744,7 +744,15 @@ export function LearningScreen() {
                   {track.activities.map((item) => (
                     <li key={item.id}>
                       <span className="activity-symbol">
-                        <Icon name="book" />
+                        <Icon
+                          name={
+                            item.kind === 'THEORY'
+                              ? 'book'
+                              : item.kind === 'CODING'
+                                ? 'code'
+                                : 'choices'
+                          }
+                        />
                       </span>
                       <span className="activity-name">
                         {item.title}
