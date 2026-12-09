@@ -800,11 +800,16 @@ test('recupera consulta e reenvia a mesma tentativa quando a fila falha', async 
     `**/api/tracks/${trackId}/activities/${activityId}/submissions/${runId}/queue`,
     (route) => {
       queueCalls += 1;
-      return route.fulfill(
-        queueCalls === 1
-          ? { status: 503, json: {} }
-          : { status: 201, json: { ...submission, status: 'QUEUED' } },
-      );
+      if (queueCalls === 1) return route.fulfill({ status: 503, json: {} });
+      if (queueCalls === 2)
+        return route.fulfill({
+          status: 503,
+          json: { code: 'GRADING_QUEUE_FULL' },
+        });
+      return route.fulfill({
+        status: 201,
+        json: { ...submission, status: 'QUEUED' },
+      });
     },
   );
   await page.goto(`/trilhas/${trackId}/atividades/${activityId}`);
@@ -839,8 +844,14 @@ test('recupera consulta e reenvia a mesma tentativa quando a fila falha', async 
     .getByRole('button', { name: 'Enviar para correção', exact: true })
     .click();
   await expect(
+    page.getByText('A fila de correção está ocupada.', { exact: false }),
+  ).toBeVisible();
+  await page
+    .getByRole('button', { name: 'Enviar para correção', exact: true })
+    .click();
+  await expect(
     page.getByText('Tentativa na fila, aguardando correção.'),
   ).toBeVisible();
-  expect(keys).toHaveLength(2);
-  expect(keys[0]).toBe(keys[1]);
+  expect(keys).toHaveLength(3);
+  expect(new Set(keys).size).toBe(1);
 });

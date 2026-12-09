@@ -325,6 +325,13 @@ export default function DraftEditor({
           },
         },
       );
+      if (queued.error?.code === 'GRADING_QUEUE_FULL') {
+        activeTime.resume();
+        setSubmissionError(
+          'A fila de correção está ocupada. Aguarde um pouco e tente enviar novamente.',
+        );
+        return;
+      }
       if (!queued.response.ok || !queued.data)
         throw new Error('Fila indisponível');
       setSubmission(queued.data);

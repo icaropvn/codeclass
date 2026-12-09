@@ -81,3 +81,8 @@ export class SubmissionDto {
   @ApiProperty({ type: String, format: 'date-time' })
   createdAt!: Date;
 }
+
+export class GradingAdmissionErrorDto {
+  @ApiPropertyOptional({ enum: ['GRADING_QUEUE_FULL'] })
+  code?: 'GRADING_QUEUE_FULL';
+}

@@ -13,9 +13,13 @@ import {
   type AuthenticatedRequest,
 } from '../../modules/auth/presentation/session.guard';
 import { ContentEditorService } from '../../modules/learning/application/content-editor.service';
+import { gradingQueue } from './grading-queue';
+
 class OperationsDto {
   @ApiProperty() queued!: number;
   @ApiProperty() running!: number;
+  @ApiProperty() deferredAssessments!: number;
+  @ApiProperty({ type: Date, nullable: true }) oldestPendingAt!: Date | null;
   @ApiProperty({ type: Date, nullable: true }) oldestQueuedAt!: Date | null;
   @ApiProperty({ type: Date, nullable: true }) workerUpdatedAt!: Date | null;
   @ApiProperty() workerHealthy!: boolean;
@@ -37,22 +41,12 @@ export class OperationsController {
         userId: req.auth.user.id,
         sessionId: req.auth.sessionId,
       });
-      const queued = await tx.submission.count({ where: { status: 'QUEUED' } });
-      const running = await tx.submission.count({
-        where: { status: 'RUNNING' },
-      });
-      const oldest = await tx.submission.findFirst({
-        where: { status: 'QUEUED' },
-        orderBy: { createdAt: 'asc' },
-        select: { createdAt: true },
-      });
+      const queue = await gradingQueue(tx);
       const heartbeat = await tx.workerHeartbeat.findUnique({
         where: { name: 'grading' },
       });
       return {
-        queued,
-        running,
-        oldestQueuedAt: oldest?.createdAt ?? null,
+        ...queue,
         workerUpdatedAt: heartbeat?.updatedAt ?? null,
         workerHealthy:
           !!heartbeat && Date.now() - heartbeat.updatedAt.getTime() < 120000,

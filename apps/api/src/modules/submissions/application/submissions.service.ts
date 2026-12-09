@@ -4,6 +4,8 @@ import {
   Injectable,
   NotFoundException,
   ServiceUnavailableException,
+  HttpException,
+  HttpStatus,
 } from '@nestjs/common';
 import { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../platform/database/prisma.service';
@@ -16,6 +18,13 @@ import {
 import { activeTimeSnapshot } from '../../progress/application/active-time.service';
 import { ContentAccessService } from '../../plans/application/content-access.service';
 
+import {
+  deferredAssessmentGrading,
+  gradingCapacity,
+  gradingOccupancy,
+  saturatedGradingUsers,
+} from '../../execution/application/queue-admission';
+
 const responseFields = {
   id: true,
   requestKey: true,
@@ -27,6 +36,7 @@ const responseFields = {
 
 @Injectable()
 export class SubmissionsService {
+  private readonly capacity = gradingCapacity();
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(ContentAccessService) private readonly access: ContentAccessService,
@@ -267,6 +277,39 @@ export class SubmissionsService {
             throw new ConflictException(
               'Esta tentativa não possui casos de avaliação.',
             );
+          const occupancy = await gradingOccupancy(tx);
+          if ((occupancy.byUser.get(userId) ?? 0) >= this.capacity.perUser)
+            throw new HttpException(
+              {
+                code: 'GRADING_QUEUE_FULL',
+                message: 'Aguarde a correção de uma tentativa da sua conta.',
+              },
+              HttpStatus.TOO_MANY_REQUESTS,
+            );
+          if (
+            occupancy.total >= this.capacity.total ||
+            (await tx.submission.findFirst({
+              where: {
+                ...deferredAssessmentGrading,
+                // Reserve the last slot for an eligible assessment.
+                userId:
+                  occupancy.total === this.capacity.total - 1
+                    ? {
+                        notIn: saturatedGradingUsers(
+                          occupancy.byUser,
+                          this.capacity.perUser,
+                        ),
+                      }
+                    : userId,
+              },
+              select: { id: true },
+            }))
+          )
+            throw new ServiceUnavailableException({
+              code: 'GRADING_QUEUE_FULL',
+              message:
+                'A fila de correção está ocupada. Tente novamente em instantes.',
+            });
           await tx.submission.updateMany({
             where: {
               id,

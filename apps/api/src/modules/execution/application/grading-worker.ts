@@ -15,6 +15,13 @@ import {
   type ExecutionStatus,
 } from '../infrastructure/judge0-client';
 
+import {
+  deferredAssessmentGrading,
+  gradingCapacity,
+  gradingOccupancy,
+  saturatedGradingUsers,
+} from './queue-admission';
+
 export interface CodeExecutor {
   findCLanguageId(): Promise<number>;
   submit(input: {
@@ -66,11 +73,45 @@ const terminalStatuses: Partial<Record<ExecutionStatus, SubmissionStatus>> = {
 class LeaseLostError extends Error {}
 
 export class GradingWorker {
+  private readonly capacity = gradingCapacity();
   constructor(
     private readonly prisma: PrismaService,
     private readonly executor: CodeExecutor | SynchronousCodeExecutor,
     private readonly now: () => Date = () => new Date(),
   ) {}
+
+  private async admitAssessment() {
+    const waiting = await this.prisma.submission.findFirst({
+      where: deferredAssessmentGrading,
+      select: { id: true },
+    });
+    if (!waiting) return;
+
+    await this.prisma.$transaction(
+      async (tx) => {
+        const occupancy = await gradingOccupancy(tx);
+        if (occupancy.total >= this.capacity.total) return;
+        const saturatedUsers = saturatedGradingUsers(
+          occupancy.byUser,
+          this.capacity.perUser,
+        );
+        const candidate = await tx.submission.findFirst({
+          where: {
+            ...deferredAssessmentGrading,
+            userId: { notIn: saturatedUsers },
+          },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          select: { id: true },
+        });
+        if (!candidate) return;
+        await tx.submission.updateMany({
+          where: { id: candidate.id, ...deferredAssessmentGrading },
+          data: { status: 'QUEUED', nextCheckAt: this.now() },
+        });
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    );
+  }
 
   private async claim() {
     const now = this.now();
@@ -210,6 +251,7 @@ export class GradingWorker {
   }
 
   async processOnce(): Promise<boolean> {
+    await this.admitAssessment();
     const claim = await this.claim();
     if (!claim) return false;
     const { id, owner } = claim;

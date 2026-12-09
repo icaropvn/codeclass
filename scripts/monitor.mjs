@@ -1,27 +1,32 @@
 import { PrismaService } from '../apps/api/dist/platform/database/prisma.service.js';
 import { countRecentExecutorFailures } from '../apps/api/dist/platform/health/executor-alerts.js';
+import {
+  gradingQueue,
+  recentGradingResults,
+} from '../apps/api/dist/platform/health/grading-queue.js';
 const prisma = new PrismaService();
 try {
   await prisma.$connect();
   const heartbeat = await prisma.workerHeartbeat.findUnique({
     where: { name: 'grading' },
   });
-  const oldest = await prisma.submission.findFirst({
-    where: { status: { in: ['QUEUED', 'RUNNING'] } },
-    orderBy: { createdAt: 'asc' },
-    select: { createdAt: true },
-  });
-  const recentErrors = await countRecentExecutorFailures(prisma, new Date());
+  const now = new Date();
+  const queue = await gradingQueue(prisma);
+  const recentResults = await recentGradingResults(prisma, now);
+  const recentErrors = await countRecentExecutorFailures(prisma, now);
   const failed =
     !heartbeat ||
     Date.now() - heartbeat.updatedAt.getTime() > 120000 ||
-    (!!oldest && Date.now() - oldest.createdAt.getTime() > 10 * 60000) ||
+    (!!queue.oldestPendingAt &&
+      now.getTime() - queue.oldestPendingAt.getTime() > 10 * 60000) ||
     recentErrors > 0;
   console.log(
     JSON.stringify({
       event: failed ? 'operations_alert' : 'operations_ok',
       workerUpdatedAt: heartbeat?.updatedAt ?? null,
-      oldestAttemptAt: oldest?.createdAt ?? null,
+      ...queue,
+      oldestAttemptAt: queue.oldestPendingAt,
+      recentResults,
       recentErrors,
     }),
   );

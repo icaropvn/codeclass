@@ -221,7 +221,7 @@ export class AssessmentsService implements OnModuleInit, OnModuleDestroy {
             gradingRevision: s.gradingRevision,
             status:
               s.kind === 'CODING'
-                ? 'QUEUED'
+                ? 'RECORDED'
                 : Number(item.answer) === s.correctOption
                   ? 'ACCEPTED'
                   : 'WRONG_ANSWER',

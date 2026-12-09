@@ -16,6 +16,15 @@ WORKDIR /app/apps/api
 USER node
 CMD ["node", "../../node_modules/prisma/build/index.js", "migrate", "deploy"]
 
+FROM build AS web-build
+COPY apps/web apps/web
+# Schema generation only. No deployment database, mail settings or credentials.
+RUN DATABASE_URL=postgresql://localhost/codeclass npm run contract:generate && npm run build -w @codeclass/web
+
+FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 AS proxy
+COPY infra/production/Caddyfile /etc/caddy/Caddyfile
+COPY --from=web-build /app/apps/web/dist /srv
+
 FROM build AS production-dependencies
 RUN npm prune --omit=dev
 

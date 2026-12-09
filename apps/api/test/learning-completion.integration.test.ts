@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
+import { HttpException } from '@nestjs/common';
+import { GradingWorker } from '../src/modules/execution/application/grading-worker';
+import { SubmissionsService } from '../src/modules/submissions/application/submissions.service';
+import {
+  gradingQueue,
+  recentGradingResults,
+} from '../src/platform/health/grading-queue';
 import { createApp } from '../src/create-app';
 import { PrismaService } from '../src/platform/database/prisma.service';
 let app: Awaited<ReturnType<typeof createApp>>;
@@ -30,6 +37,8 @@ async function request(
 before(async () => {
   assert.ok(new URL(process.env.DATABASE_URL ?? '').pathname.endsWith('_test'));
   process.env.FRONTEND_ORIGIN = origin;
+  process.env.GRADING_MAX_PENDING = '3';
+  process.env.GRADING_MAX_PENDING_PER_USER = '2';
   app = await createApp();
   await app.listen(0, '127.0.0.1');
   base = await app.getUrl();
@@ -784,5 +793,126 @@ test('conclusões simultâneas concedem a primeira trilha sem depender de consul
     });
     await prisma.activity.deleteMany({ where: { trackId: track.id } });
     await prisma.learningTrack.delete({ where: { id: track.id } });
+  }
+});
+
+test('controla admissões concorrentes e retoma provas e exercícios após indisponibilidade', async () => {
+  const coding = await prisma.activity.findFirstOrThrow({
+    where: { trackId, slug: 'codigo-prova' },
+  });
+  const submissions = app.get(SubmissionsService);
+  const activityPath = `tracks/${trackId}/activities/${coding.id}`;
+  const detail = await (await request(activityPath, 1)).json();
+  const sourceCode = 'int main(void) { return 0; }';
+  async function record(userId: string) {
+    return submissions.record(
+      userId,
+      trackId,
+      coding.id,
+      randomUUID(),
+      sourceCode,
+      detail.contentVersion,
+      false,
+    );
+  }
+  const jobs = await Promise.all(
+    users.flatMap((userId) =>
+      Array.from({ length: 3 }, async () => ({
+        userId,
+        id: (await record(userId)).id,
+      })),
+    ),
+  );
+  const queue = ({ userId, id }: (typeof jobs)[number]) =>
+    submissions.queue(userId, trackId, coding.id, id);
+  const assessmentResponse = await request('content/assessments', 0, 'POST', {
+    title: 'Prova sob carga',
+    activityIds: [coding.id],
+    published: true,
+    durationSeconds: 60,
+  });
+  assert.equal(assessmentResponse.status, 201);
+  const assessment = await assessmentResponse.json();
+  try {
+    const admissions = await Promise.allSettled(jobs.map(queue));
+    const admitted = jobs.filter(
+      (_, i) => admissions[i].status === 'fulfilled',
+    );
+    assert.equal(admitted.length, 3);
+    for (const userId of users)
+      assert.ok(admitted.filter((job) => job.userId === userId).length <= 2);
+    const rejected = admissions.filter((r) => r.status === 'rejected');
+    const codes = rejected.map((r) => {
+      assert.ok(r.reason instanceof HttpException);
+      return r.reason.getStatus();
+    });
+    assert.ok(codes.includes(429));
+    assert.ok(codes.includes(503));
+    assert.equal((await queue(admitted[0])).status, 'QUEUED');
+
+    const run = await (
+      await request(`assessments/${assessment.id}/runs`, 1, 'POST')
+    ).json();
+    assert.equal(
+      (
+        await request(
+          `assessment-runs/${run.id}/items/${run.items[0].id}`,
+          1,
+          'PUT',
+          { answer: sourceCode },
+        )
+      ).status,
+      200,
+    );
+    const finished = await (
+      await request(`assessment-runs/${run.id}/finish`, 1, 'POST')
+    ).json();
+    assert.equal(finished.status, 'GRADING');
+    assert.equal((await gradingQueue(prisma)).deferredAssessments, 1);
+
+    let now = new Date();
+    let available = false;
+    const worker = new GradingWorker(
+      prisma,
+      {
+        verifyConfiguration: async () => {
+          if (!available) throw new Error('Executor fictício indisponível.');
+        },
+        executeCase: async () => 'accepted',
+      },
+      () => now,
+    );
+    await worker.processOnce();
+    const unavailable = await gradingQueue(prisma);
+    assert.equal(unavailable.queued, 3);
+    assert.equal(unavailable.deferredAssessments, 1);
+    assert.ok(unavailable.oldestPendingAt);
+
+    available = true;
+    now = new Date(now.getTime() + 6000);
+    for (let i = 0; i < 40 && (await worker.processOnce()); i++) {
+      const pending = await gradingQueue(prisma);
+      assert.ok(pending.queued + pending.running <= 3);
+    }
+    const result = await (await request(`assessment-runs/${run.id}`, 1)).json();
+    assert.equal(result.scorePercent, 100);
+    assert.equal((await gradingQueue(prisma)).deferredAssessments, 0);
+    assert.ok(
+      (await recentGradingResults(prisma, now)).some(
+        (entry) => entry.status === 'ACCEPTED' && entry.averageResultMs >= 0,
+      ),
+    );
+    const retry = jobs.find((job) => !admitted.includes(job));
+    assert.ok(retry);
+    assert.equal((await queue(retry)).id, retry.id);
+    assert.equal((await queue(retry)).status, 'QUEUED');
+  } finally {
+    await prisma.assessmentRun.deleteMany({
+      where: { assessmentId: assessment.id },
+    });
+    await prisma.assessmentItem.deleteMany({
+      where: { assessmentId: assessment.id },
+    });
+    await prisma.assessment.delete({ where: { id: assessment.id } });
   }
 });

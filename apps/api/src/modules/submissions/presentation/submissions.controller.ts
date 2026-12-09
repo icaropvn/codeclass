@@ -19,12 +19,18 @@ import {
   ApiOperation,
   ApiTags,
   ApiUnauthorizedResponse,
+  ApiTooManyRequestsResponse,
+  ApiServiceUnavailableResponse,
 } from '@nestjs/swagger';
 import { OriginGuard } from '../../auth/presentation/auth.guards';
 import { SessionGuard } from '../../auth/presentation/session.guard';
 import type { AuthenticatedRequest } from '../../auth/presentation/session.guard';
 import { SubmissionsService } from '../application/submissions.service';
-import { RecordSubmissionDto, SubmissionDto } from './submissions.dto';
+import {
+  GradingAdmissionErrorDto,
+  RecordSubmissionDto,
+  SubmissionDto,
+} from './submissions.dto';
 import { SubmissionRateGuard } from './submissions.guard';
 
 @ApiTags('submissions')
@@ -74,6 +80,8 @@ export class SubmissionsController {
   @ApiUnauthorizedResponse()
   @ApiNotFoundResponse()
   @ApiConflictResponse()
+  @ApiTooManyRequestsResponse({ type: GradingAdmissionErrorDto })
+  @ApiServiceUnavailableResponse({ type: GradingAdmissionErrorDto })
   queue(
     @Req() req: AuthenticatedRequest,
     @Param('trackId', new ParseUUIDPipe({ version: '4' })) trackId: string,
