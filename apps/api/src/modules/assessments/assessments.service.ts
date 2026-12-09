@@ -49,12 +49,57 @@ export class AssessmentsService implements OnModuleInit, OnModuleDestroy {
     if (this.busy) return;
     this.busy = true;
     try {
+      const now = new Date();
       const rows = await this.prisma.assessmentRun.findMany({
-        where: { finishedAt: null, expiresAt: { lte: new Date() } },
-        select: { id: true, userId: true },
+        where: {
+          finishedAt: null,
+          expiresAt: { lte: now },
+          OR: [{ sweepRetryAt: null }, { sweepRetryAt: { lte: now } }],
+        },
+        orderBy: [{ expiresAt: 'asc' }, { id: 'asc' }],
+        select: {
+          id: true,
+          userId: true,
+          expiresAt: true,
+          sweepFailures: true,
+        },
         take: 100,
       });
-      for (const row of rows) await this.finish(row.userId, row.id, true);
+      for (const row of rows) {
+        try {
+          await this.finish(row.userId, row.id, true);
+        } catch {
+          const failedAt = Date.now();
+          const delay = Math.min(
+            60_000 * 2 ** Math.min(row.sweepFailures, 4),
+            15 * 60_000,
+          );
+          const retryAt = new Date(failedAt + delay);
+          try {
+            const updated = await this.prisma.assessmentRun.updateMany({
+              where: {
+                id: row.id,
+                finishedAt: null,
+                sweepFailures: row.sweepFailures,
+              },
+              data: { sweepFailures: { increment: 1 }, sweepRetryAt: retryAt },
+            });
+            if (updated.count)
+              this.logger.warn({
+                event: 'assessment_finish_retry',
+                runId: row.id,
+                failureCount: row.sweepFailures + 1,
+                overdueMs: failedAt - row.expiresAt.getTime(),
+                retryAt,
+              });
+          } catch {
+            this.logger.error({
+              event: 'assessment_retry_store_failed',
+              runId: row.id,
+            });
+          }
+        }
+      }
     } finally {
       this.busy = false;
     }
@@ -200,6 +245,7 @@ export class AssessmentsService implements OnModuleInit, OnModuleDestroy {
         where: { id },
         data: {
           finishedAt: run.expiresAt < clock.now ? run.expiresAt : clock.now,
+          sweepRetryAt: null,
         },
       });
       for (const item of run.items) {

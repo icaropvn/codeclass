@@ -57,6 +57,7 @@ export function LearningScreen() {
   const [editorBusy, setEditorBusy] = useState(false);
   const [draftBusy, setDraftBusy] = useState(false);
   const [assessmentDirty, setAssessmentDirty] = useState(false);
+  const [assessmentCopyAvailable, setAssessmentCopyAvailable] = useState(false);
   const [assessmentBusy, setAssessmentBusy] = useState(false);
   const [managementDirty, setManagementDirty] = useState(false);
   const [managementBusy, setManagementBusy] = useState(false);
@@ -100,9 +101,11 @@ export function LearningScreen() {
     )
       return false;
     if (
-      assessmentDirty &&
+      (assessmentDirty || assessmentCopyAvailable) &&
       !window.confirm(
-        'Descartar respostas da prova que ainda não foram salvas?',
+        assessmentDirty
+          ? 'Descartar respostas da prova que ainda não foram salvas?'
+          : 'Sair e descartar a cópia local das respostas da prova encerrada?',
       )
     )
       return false;
@@ -164,14 +167,26 @@ export function LearningScreen() {
   }
 
   useEffect(() => {
-    if (!draftDirty && !editorDirty && !assessmentDirty && !managementDirty)
+    if (
+      !draftDirty &&
+      !editorDirty &&
+      !assessmentDirty &&
+      !assessmentCopyAvailable &&
+      !managementDirty
+    )
       return;
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault();
     };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [draftDirty, editorDirty, assessmentDirty, managementDirty]);
+  }, [
+    draftDirty,
+    editorDirty,
+    assessmentDirty,
+    assessmentCopyAvailable,
+    managementDirty,
+  ]);
 
   useEffect(() => {
     if (path !== '/trilhas') return;
@@ -913,6 +928,7 @@ export function LearningScreen() {
             <AssessmentsPanel
               key={`assessments:${user.id}`}
               onDirtyChange={setAssessmentDirty}
+              onCopyAvailableChange={setAssessmentCopyAvailable}
               onBusyChange={setAssessmentBusy}
             />
           </div>

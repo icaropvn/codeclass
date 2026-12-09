@@ -383,6 +383,8 @@ model AssessmentRun {
   startedAt DateTime @default(now())
   expiresAt DateTime
   finishedAt DateTime?
+  sweepFailures Int @default(0)
+  sweepRetryAt DateTime?
   items AssessmentRunItem[]
   @@unique([userId, assessmentId])
   @@index([finishedAt, expiresAt])

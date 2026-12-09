@@ -14,11 +14,23 @@ try {
   const queue = await gradingQueue(prisma);
   const recentResults = await recentGradingResults(prisma, now);
   const recentErrors = await countRecentExecutorFailures(prisma, now);
+  const expiredWhere = { expiresAt: { lte: now }, finishedAt: null };
+  const expired = await prisma.assessmentRun.aggregate({
+    where: expiredWhere,
+    _count: { _all: true },
+    _min: { expiresAt: true },
+  });
+  const assessmentsAwaitingRetry = await prisma.assessmentRun.count({
+    where: { ...expiredWhere, sweepRetryAt: { gt: now } },
+  });
+  const oldestExpiredAssessmentAt = expired._min.expiresAt;
   const failed =
     !heartbeat ||
     Date.now() - heartbeat.updatedAt.getTime() > 120000 ||
     (!!queue.oldestPendingAt &&
       now.getTime() - queue.oldestPendingAt.getTime() > 10 * 60000) ||
+    (!!oldestExpiredAssessmentAt &&
+      now.getTime() - oldestExpiredAssessmentAt.getTime() > 10 * 60000) ||
     recentErrors > 0;
   console.log(
     JSON.stringify({
@@ -26,6 +38,9 @@ try {
       workerUpdatedAt: heartbeat?.updatedAt ?? null,
       ...queue,
       oldestAttemptAt: queue.oldestPendingAt,
+      expiredAssessments: expired._count._all,
+      assessmentsAwaitingRetry,
+      oldestExpiredAssessmentAt,
       recentResults,
       recentErrors,
     }),

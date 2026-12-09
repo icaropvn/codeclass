@@ -8,9 +8,11 @@ type Run = components['schemas']['RunResultDto'];
 
 export function AssessmentsPanel({
   onDirtyChange,
+  onCopyAvailableChange,
   onBusyChange,
 }: {
   onDirtyChange: (dirty: boolean) => void;
+  onCopyAvailableChange: (available: boolean) => void;
   onBusyChange: (busy: boolean) => void;
 }) {
   const [items, setItems] = useState<Assessment[] | null>(null);
@@ -27,9 +29,13 @@ export function AssessmentsPanel({
     run?.items.filter((item) => answers[item.id] !== saved[item.id]) ?? [];
   const dirty = localChanges.length > 0;
   useLayoutEffect(() => {
-    onDirtyChange(dirty);
-    return () => onDirtyChange(false);
-  }, [dirty, onDirtyChange]);
+    onDirtyChange(canEdit && dirty);
+    onCopyAvailableChange(!canEdit && dirty);
+    return () => {
+      onDirtyChange(false);
+      onCopyAvailableChange(false);
+    };
+  }, [canEdit, dirty, onDirtyChange, onCopyAvailableChange]);
   useEffect(() => {
     onBusyChange(busy);
     return () => onBusyChange(false);
