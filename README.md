@@ -4,6 +4,9 @@ Plataforma web para aprendizagem de programação em C. O projeto reúne trilhas
 atividades, progresso e turmas em um monorepositório com React, NestJS e PostgreSQL.
 A interface atual é voltada à validação das funcionalidades.
 
+Para hospedar a aplicação no Cloudflare Pages, Render e Neon, siga o
+[guia de deploy](infra/production/managed-deploy.md).
+
 ## Pré-requisitos
 
 - Node.js 22.23.0 e npm 10.9.8. A versão do Node também está em `.nvmrc`.

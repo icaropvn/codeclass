@@ -13,6 +13,19 @@ test('aceita configuracao PostgreSQL e padroes locais', () => {
   });
 });
 
+test('usa a porta e a interface pública do serviço Render', () => {
+  const env = { DATABASE_URL: databaseUrl, PORT: '10000' };
+  assert.deepEqual(readEnvironment(env), {
+    databaseUrl,
+    host: '0.0.0.0',
+    port: 10000,
+  });
+  assert.deepEqual(
+    readEnvironment({ ...env, API_HOST: '127.0.0.1', API_PORT: '3001' }),
+    { databaseUrl, host: '127.0.0.1', port: 3001 },
+  );
+});
+
 test('rejeita URLs ausentes ou de outros protocolos sem revelar credenciais', () => {
   for (const url of [
     undefined,

@@ -43,6 +43,7 @@
     "test:e2e:gojudge": "node --env-file-if-exists=.env --env-file-if-exists=.local/codeclass/gojudge-lab/client.env scripts/test-e2e.mjs --gojudge",
     "test:gojudge:integration": "node --env-file-if-exists=.local/codeclass/gojudge-lab/client.env scripts/test-gojudge-integration.mjs",
     "build": "npm run build --workspaces",
+    "build:pages": "NODE_ENV=development DATABASE_URL=postgresql://localhost/codeclass npm run generate && npm run build -w @codeclass/web",
     "check": "npm run generate && npm run format:check && npm run lint && npm run typecheck && npm test && npm run build",
     "content:cases": "node --env-file-if-exists=.env scripts/content-cases.mjs",
     "worker": "node --env-file-if-exists=.env apps/api/dist/grading-worker.js",

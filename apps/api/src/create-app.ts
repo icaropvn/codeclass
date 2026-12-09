@@ -6,8 +6,10 @@ import helmet from 'helmet';
 import { ConsoleLogger, ValidationPipe } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 import { AppModule } from './app.module';
+import { pagesProxy } from './platform/http/pages-proxy';
 
 export async function createApp() {
+  const proxy = pagesProxy();
   const app = await NestFactory.create(AppModule, {
     rawBody: true,
     ...(process.env.NODE_ENV === 'production'
@@ -43,6 +45,7 @@ export async function createApp() {
     res.setHeader('Cache-Control', 'no-store');
     next();
   });
+  if (proxy) app.use(proxy);
   app.useGlobalPipes(
     new ValidationPipe({
       transform: true,
