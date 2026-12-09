@@ -48,6 +48,7 @@ export default function DraftEditor({
   const [draftVersionWarning, setDraftVersionWarning] = useState('');
   const [submission, setSubmission] = useState<Submission | null>(null);
   const [submissionError, setSubmissionError] = useState('');
+  const [unresumableId, setUnresumableId] = useState<string | null>(null);
   const [historyChecked, setHistoryChecked] = useState(false);
   const [historyError, setHistoryError] = useState(false);
   const [historyRetry, setHistoryRetry] = useState(0);
@@ -278,65 +279,94 @@ export default function DraftEditor({
     };
   }, [save, saveRef]);
 
-  async function submit() {
-    if (submittingRef.current) return;
+  const recordedSubmission =
+    submission?.status === 'RECORDED' && submission.id !== unresumableId
+      ? submission
+      : null;
+  const codeChanged =
+    recordedSubmission !== null && recordedSubmission.sourceCode !== code;
+  const submitDisabled =
+    saving ||
+    submitting ||
+    disabled ||
+    !historyChecked ||
+    historyError ||
+    submissionStatus === 'QUEUED' ||
+    submissionStatus === 'RUNNING';
+
+  async function submit(resume?: Submission) {
+    if (submitDisabled || submittingRef.current) return;
     submittingRef.current = true;
     setSubmitting(true);
     onBusyChange(true);
     setSubmissionError('');
     try {
-      const activeTimeReliable = await activeTime.stopForSubmission();
-      if (!pendingRequest.current || pendingRequest.current.code !== code)
-        pendingRequest.current = { key: crypto.randomUUID(), code };
-      const recorded = await api.POST(
-        '/api/tracks/{trackId}/activities/{activityId}/submissions',
-        {
-          params: {
-            path: { trackId: activity.trackId, activityId: activity.id },
-          },
-          body: {
-            requestKey: pendingRequest.current.key,
-            sourceCode: pendingRequest.current.code,
-            contentVersion: activity.contentVersion,
-            activeTimeReliable,
-          },
-        },
-      );
-      if (recorded.response.status === 409) {
-        pendingRequest.current = null;
-        activeTime.resume();
-        setSubmissionError(
-          'A atividade pode ter sido alterada. Salve seu código e abra a atividade novamente antes de enviar.',
-        );
-        return;
-      }
-      if (!recorded.response.ok || !recorded.data)
-        throw new Error('Registro indisponível');
-      setSubmission(recorded.data);
-      const queued = await api.POST(
-        '/api/tracks/{trackId}/activities/{activityId}/submissions/{submissionId}/queue',
-        {
-          params: {
-            path: {
-              trackId: activity.trackId,
-              activityId: activity.id,
-              submissionId: recorded.data.id,
+      let recorded = resume;
+      if (!recorded) {
+        const activeTimeReliable = await activeTime.stopForSubmission();
+        if (!pendingRequest.current || pendingRequest.current.code !== code)
+          pendingRequest.current = { key: crypto.randomUUID(), code };
+        const result = await api.POST(
+          '/api/tracks/{trackId}/activities/{activityId}/submissions',
+          {
+            params: {
+              path: { trackId: activity.trackId, activityId: activity.id },
+            },
+            body: {
+              requestKey: pendingRequest.current.key,
+              sourceCode: pendingRequest.current.code,
+              contentVersion: activity.contentVersion,
+              activeTimeReliable,
             },
           },
-        },
-      );
-      if (queued.error?.code === 'GRADING_QUEUE_FULL') {
-        activeTime.resume();
-        setSubmissionError(
-          'A fila de correção está ocupada. Aguarde um pouco e tente enviar novamente.',
         );
-        return;
+        if (result.response.status === 409) {
+          pendingRequest.current = null;
+          activeTime.resume();
+          setSubmissionError(
+            'A atividade pode ter sido alterada. Salve seu código e abra a atividade novamente antes de enviar.',
+          );
+          return;
+        }
+        if (!result.response.ok || !result.data)
+          throw new Error('Registro indisponível');
+        recorded = result.data;
+        pendingRequest.current = null;
+        setSubmission(recorded);
       }
-      if (!queued.response.ok || !queued.data)
-        throw new Error('Fila indisponível');
-      setSubmission(queued.data);
+      if (recorded.status === 'RECORDED') {
+        const queued = await api.POST(
+          '/api/tracks/{trackId}/activities/{activityId}/submissions/{submissionId}/queue',
+          {
+            params: {
+              path: {
+                trackId: activity.trackId,
+                activityId: activity.id,
+                submissionId: recorded.id,
+              },
+            },
+          },
+        );
+        if (queued.error?.code === 'GRADING_QUEUE_FULL') {
+          activeTime.resume();
+          setSubmissionError(
+            'A fila de correção está ocupada. Aguarde um pouco e tente enviar novamente.',
+          );
+          return;
+        }
+        if (queued.response.status === 409) {
+          setUnresumableId(recorded.id);
+          activeTime.resume();
+          setSubmissionError(
+            'Esta tentativa não pode ser retomada. Envie uma nova tentativa com o código atual.',
+          );
+          return;
+        }
+        if (!queued.response.ok || !queued.data)
+          throw new Error('Fila indisponível');
+        setSubmission(queued.data);
+      }
       onProgressChanged();
-      pendingRequest.current = null;
     } catch {
       activeTime.resume();
       setSubmissionError(
@@ -421,20 +451,31 @@ export default function DraftEditor({
           Descartar alterações locais
         </button>
       )}
-      <button
-        disabled={
-          saving ||
-          submitting ||
-          disabled ||
-          !historyChecked ||
-          historyError ||
-          submission?.status === 'QUEUED' ||
-          submission?.status === 'RUNNING'
-        }
-        onClick={() => void submit()}
-      >
-        {submitting ? 'Enviando para correção...' : 'Enviar para correção'}
-      </button>
+      {recordedSubmission && (
+        <button
+          disabled={submitDisabled}
+          onClick={() => void submit(recordedSubmission)}
+        >
+          Retomar envio
+        </button>
+      )}
+      {(!recordedSubmission || codeChanged) && (
+        <button disabled={submitDisabled} onClick={() => void submit()}>
+          {submitting
+            ? 'Enviando para correção...'
+            : submissionStatus === 'RECORDED'
+              ? 'Enviar nova tentativa'
+              : 'Enviar para correção'}
+        </button>
+      )}
+      {codeChanged && (
+        <details>
+          <summary>Código da tentativa registrada</summary>
+          <pre>
+            <code>{recordedSubmission.sourceCode}</code>
+          </pre>
+        </details>
+      )}
       <div className="grading-feedback" aria-label="Estado da correção">
         <p role="status">
           {!historyChecked

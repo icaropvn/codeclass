@@ -199,13 +199,43 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
     await page.keyboard.insertText(
       '#include <stdio.h>\nint main(void) { printf("Olá, mundo!\\n"); return 0; } // E2E_CORRETO',
     );
+    await page.getByRole('button', { name: 'Salvar rascunho' }).click();
+    await expect(page.getByText('Rascunho salvo.')).toBeVisible();
+    await page.route(
+      '**/submissions/*/queue',
+      (route) => route.fulfill({ status: 503, json: {} }),
+      { times: 1 },
+    );
     await page.getByRole('button', { name: 'Enviar para correção' }).click();
+    await expect(
+      page.getByRole('alert').filter({
+        hasText: 'Não foi possível confirmar o envio para correção.',
+      }),
+    ).toBeVisible();
+    const recorded = await client.query(
+      'SELECT s.id FROM "Submission" s JOIN "User" u ON u.id = s."userId" WHERE u.email = $1 AND s.status = $2',
+      [email, 'RECORDED'],
+    );
+    expect(recorded.rowCount).toBe(1);
+    const resumedId = recorded.rows[0].id as string;
+    await page.reload();
+    const resumed = page.waitForResponse(
+      (response) =>
+        response.url().endsWith(`/${resumedId}/queue`) &&
+        response.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: 'Retomar envio' }).click();
+    expect((await resumed).status()).toBe(201);
     await expect(
       page
         .getByRole('region', { name: 'Rascunho de código' })
         .getByText('Resposta correta. Atividade concluída!'),
     ).toBeVisible({ timeout: 60_000 });
-    page.once('dialog', (dialog) => dialog.accept());
+    const completed = await client.query(
+      'SELECT s.id, s.status FROM "Submission" s JOIN "User" u ON u.id=s."userId" WHERE u.email=$1 AND s."sourceCode" LIKE $2',
+      [email, '%E2E_CORRETO'],
+    );
+    expect(completed.rows).toEqual([{ id: resumedId, status: 'ACCEPTED' }]);
     await page.getByRole('link', { name: 'Desempenho', exact: true }).click();
     await expect(progress).toContainText('20 XP');
     await expect(progress).toContainText('20 pontos');

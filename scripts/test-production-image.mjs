@@ -10,9 +10,9 @@ const proxyImage = `${name}:proxy`;
 const maintenanceImage = `${name}:maintenance`;
 const directory = mkdtempSync(join(tmpdir(), 'codeclass-image-test-'));
 const password = randomBytes(24).toString('hex');
-const containers = [];
 const images = [];
-let network = false;
+let compose;
+let mailStarted = false;
 function run(label, args, optional = false) {
   try {
     return {
@@ -180,7 +180,7 @@ try {
   );
   writeFileSync(
     appEnv,
-    `NODE_ENV=production\nDATABASE_URL=postgresql://codeclass:${password}@${name}-db:5432/codeclass_validation\nAPI_HOST=0.0.0.0\nAPI_PORT=3000\nFRONTEND_ORIGIN=https://localhost\nSMTP_HOST=mail\nSMTP_PORT=2525\nNODE_EXTRA_CA_CERTS=/smtp/trust.crt\nSMTP_FROM=CodeClass <no-reply@example.test>\nSMTP_USER=fixture\nSMTP_PASSWORD=fixture\nBILLING_MODE=disabled\n`,
+    `NODE_ENV=production\nDATABASE_URL=postgresql://codeclass:${password}@postgres:5432/codeclass_validation\nAPI_HOST=0.0.0.0\nAPI_PORT=3000\nFRONTEND_ORIGIN=https://localhost\nSMTP_HOST=mail\nSMTP_PORT=2525\nNODE_EXTRA_CA_CERTS=/smtp/trust.crt\nSMTP_FROM=CodeClass <no-reply@example.test>\nSMTP_USER=fixture\nSMTP_PASSWORD=fixture\nBILLING_MODE=disabled\n`,
     { mode: 0o600 },
   );
   run('build API', [
@@ -220,80 +220,43 @@ try {
     `APP_IMAGE=${appImage}\nMAINTENANCE_IMAGE=${maintenanceImage}\nPROXY_IMAGE=${proxyImage}\nAPP_ENV_FILE=${appEnv}\nPOSTGRES_ENV_FILE=${dbEnv}\nAPI_DOMAIN=localhost\n`,
     { mode: 0o600 },
   );
-  run('configuração Compose', [
+  const override = join(directory, 'compose.test.yaml');
+  writeFileSync(
+    override,
+    `services:
+  api:
+    volumes:
+      - type: bind
+        source: ${JSON.stringify(smtpCert)}
+        target: /smtp/trust.crt
+        read_only: true
+  proxy:
+    ports: !reset []
+`,
+    { mode: 0o600 },
+  );
+  compose = [
     'compose',
+    '-p',
+    name,
     '--env-file',
     composeEnv,
     '-f',
     'infra/production/compose.yaml',
-    'config',
-    '--quiet',
-  ]);
-  run('rede isolada', ['network', 'create', name]);
-  network = true;
-  run('banco temporário', [
-    'run',
-    '-d',
-    '--name',
-    `${name}-db`,
-    '--network',
-    name,
-    '--env-file',
-    dbEnv,
-    '--tmpfs',
-    '/var/lib/postgresql/data',
-    'postgres:16-alpine@sha256:aa6cb33cf4c19c765cefcf48d96176258800870a9a1e930ad126200f9d825139',
-  ]);
-  containers.push(`${name}-db`);
-  let ready = false;
-  for (let i = 0; i < 60; i++) {
-    if (
-      run(
-        'saúde banco',
-        [
-          'exec',
-          `${name}-db`,
-          'pg_isready',
-          '-U',
-          'codeclass',
-          '-d',
-          'codeclass_validation',
-        ],
-        true,
-      ).ok
-    ) {
-      ready = true;
-      break;
-    }
-    await pause();
-  }
-  if (!ready) throw new Error('Banco temporário indisponível.');
-  const maintenance = [
-    'run',
-    '--rm',
-    '--network',
-    name,
-    '--env-file',
-    appEnv,
-    '-w',
-    '/app/apps/api',
-    maintenanceImage,
+    '-f',
+    override,
   ];
-  run('migration limpa', [
-    ...maintenance,
-    'node',
-    '../../node_modules/prisma/build/index.js',
-    'migrate',
-    'deploy',
-  ]);
-  run('seed', [...maintenance, 'node', '--import', 'tsx', 'prisma/seed.ts']);
+  run('configuração Compose', [...compose, 'config', '--quiet']);
+  run('banco temporário', [...compose, 'up', '-d', '--wait', 'postgres']);
+  run('migration limpa', [...compose, 'run', '--rm', 'migrate']);
+  run('seed', [...compose, 'run', '--rm', 'seed']);
   run('SMTP fictício com STARTTLS', [
     'run',
     '-d',
     '--name',
     `${name}-mail`,
     '--network',
-    name,
+    `${name}_default`,
     '--network-alias',
     'mail',
     '-v',
@@ -305,37 +268,15 @@ try {
     '-e',
     `(${smtpFixture.toString()})()`,
   ]);
-  containers.push(`${name}-mail`);
-  run('API protegida', [
-    'run',
-    '-d',
-    '--name',
-    `${name}-api`,
-    '--network',
-    name,
-    '--network-alias',
-    'api',
-    '-v',
-    `${smtpCert}:/smtp/trust.crt:ro`,
-    '--env-file',
-    appEnv,
-    '--read-only',
-    '--tmpfs',
-    '/tmp:noexec,nosuid,size=64m',
-    '--cap-drop',
-    'ALL',
-    '--security-opt',
-    'no-new-privileges:true',
-    appImage,
-  ]);
-  containers.push(`${name}-api`);
+  mailStarted = true;
+  run('API protegida', [...compose, 'up', '-d', 'api']);
   const check = `Promise.all(['/health/ready','/tracks'].map(p=>fetch('http://127.0.0.1:3000/api'+p))).then(async r=>{if(!r.every(x=>x.ok))process.exit(1);const t=await r[1].json();if(!t.length||t[0].activityCount!==3)process.exit(2)}).catch(()=>process.exit(1))`;
-  ready = false;
+  let ready = false;
   for (let i = 0; i < 60; i++) {
     if (
       run(
         'saúde e catálogo',
-        ['exec', `${name}-api`, 'node', '-e', check],
+        [...compose, 'exec', '-T', 'api', 'node', '-e', check],
         true,
       ).ok
     ) {
@@ -346,27 +287,16 @@ try {
   }
   if (!ready)
     throw new Error('API não passou na verificação de saúde/catálogo.');
-  run('proxy HTTPS', [
-    'run',
-    '-d',
-    '--name',
-    `${name}-proxy`,
-    '--network',
-    name,
-    '--network-alias',
-    'proxy',
-    '-e',
-    'API_DOMAIN=localhost',
-    proxyImage,
-  ]);
-  containers.push(`${name}-proxy`);
+  run('proxy HTTPS', [...compose, 'up', '-d', 'proxy']);
   let ca;
   for (let i = 0; i < 60; i++) {
     const root = run(
       'CA do laboratório',
       [
+        ...compose,
         'exec',
-        `${name}-proxy`,
+        '-T',
+        'proxy',
         'cat',
         '/data/caddy/pki/authorities/local/root.crt',
       ],
@@ -380,27 +310,19 @@ try {
   }
   if (!ca) throw new Error('O proxy não configurou HTTPS no laboratório.');
   run('frontend, HTTPS, sessão e confirmação por SMTP', [
+    ...compose,
     'exec',
+    '-T',
     '-e',
     `CODECLASS_PROXY_CA=${ca}`,
-    `${name}-api`,
+    'api',
     'node',
     '-e',
     `(${checkProxy.toString()})().catch((error) => { console.error(error.message); process.exit(1); })`,
   ]);
   const worker = run(
     'bloqueio executor',
-    [
-      'run',
-      '--rm',
-      '--network',
-      name,
-      '--env-file',
-      appEnv,
-      appImage,
-      'node',
-      'apps/api/dist/grading-worker.js',
-    ],
+    [...compose, 'run', '--rm', '--no-deps', 'worker'],
     true,
   );
   if (worker.ok)
@@ -412,9 +334,8 @@ try {
   console.error(error.message);
   process.exitCode = 1;
 } finally {
-  for (const container of containers.reverse())
-    run('limpeza contêiner', ['rm', '-f', container], true);
-  if (network) run('limpeza rede', ['network', 'rm', name], true);
+  if (mailStarted) run('limpeza SMTP', ['rm', '-f', `${name}-mail`], true);
+  if (compose) run('limpeza Compose', [...compose, 'down', '--volumes'], true);
   for (const image of images)
     run('limpeza tag temporária', ['image', 'rm', image], true);
   rmSync(directory, { recursive: true, force: true });

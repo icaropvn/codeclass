@@ -858,12 +858,13 @@ test('compara a saída incorreta preservando espaços e quebras de linha visíve
   );
 });
 
-test('recupera consulta e reenvia a mesma tentativa quando a fila falha', async ({
+test('retoma pelo mesmo ID após falha de fila e recarga da atividade', async ({
   page,
 }) => {
   await mockCodingExercise(page);
   let historyAvailable = false;
   let queueCalls = 0;
+  let registered = false;
   const keys: string[] = [];
   const submission = {
     id: runId,
@@ -877,10 +878,13 @@ test('recupera consulta e reenvia a mesma tentativa quando a fila falha', async 
     async (route) => {
       if (route.request().method() === 'GET') {
         return route.fulfill(
-          historyAvailable ? { json: [] } : { status: 503, json: {} },
+          historyAvailable
+            ? { json: registered ? [submission] : [] }
+            : { status: 503, json: {} },
         );
       }
       keys.push(route.request().postDataJSON().requestKey);
+      registered = true;
       return route.fulfill({ status: 201, json: submission });
     },
   );
@@ -928,18 +932,95 @@ test('recupera consulta e reenvia a mesma tentativa quando a fila falha', async 
       exact: false,
     }),
   ).toBeVisible();
-  await page
-    .getByRole('button', { name: 'Enviar para correção', exact: true })
-    .click();
+  const resume = page.getByRole('button', { name: 'Retomar envio' });
+  await expect(
+    page.getByRole('button', { name: 'Enviar nova tentativa' }),
+  ).toHaveCount(0);
+  await resume.click();
   await expect(
     page.getByText('A fila de correção está ocupada.', { exact: false }),
   ).toBeVisible();
-  await page
-    .getByRole('button', { name: 'Enviar para correção', exact: true })
-    .click();
+  await page.reload();
+  await expect(resume).toBeEnabled();
+  await resume.click();
   await expect(
     page.getByText('Tentativa na fila, aguardando correção.'),
   ).toBeVisible();
-  expect(keys).toHaveLength(3);
-  expect(new Set(keys).size).toBe(1);
+  expect(keys).toHaveLength(1);
+  expect(queueCalls).toBe(3);
+});
+
+test('distingue retomar o código registrado de enviar o rascunho alterado', async ({
+  page,
+}) => {
+  await mockCodingExercise(page);
+  const recordedCode = 'int main(void) { return 1; }';
+  const changedCode = 'int main(void) { return 2; }';
+  const newId = '00000000-0000-4000-8000-000000000006';
+  const oldSubmission = {
+    id: runId,
+    requestKey: itemId,
+    sourceCode: recordedCode,
+    status: 'RECORDED',
+    createdAt: new Date().toISOString(),
+  };
+  await page.route(
+    `**/api/tracks/${trackId}/activities/${activityId}/draft`,
+    (route) =>
+      route.fulfill({
+        json: { sourceCode: changedCode, version: 1, contentVersion: version },
+      }),
+  );
+  const registrations: { requestKey: string; sourceCode: string }[] = [];
+  await page.route(
+    `**/api/tracks/${trackId}/activities/${activityId}/submissions`,
+    (route) => {
+      if (route.request().method() === 'GET')
+        return route.fulfill({ json: [oldSubmission] });
+      const body = route.request().postDataJSON();
+      registrations.push(body);
+      return route.fulfill({
+        status: 201,
+        json: {
+          ...oldSubmission,
+          id: newId,
+          requestKey: body.requestKey,
+          sourceCode: body.sourceCode,
+        },
+      });
+    },
+  );
+  const enqueued: string[] = [];
+  await page.route(
+    `**/api/tracks/${trackId}/activities/${activityId}/submissions/*/queue`,
+    (route) => {
+      const id = new URL(route.request().url()).pathname.split('/').at(-2);
+      if (id) enqueued.push(id);
+      return route.fulfill({
+        status: 201,
+        json: {
+          ...oldSubmission,
+          id,
+          sourceCode: changedCode,
+          status: 'QUEUED',
+        },
+      });
+    },
+  );
+  await page.goto(`/trilhas/${trackId}/atividades/${activityId}`);
+  await expect(
+    page.getByRole('button', { name: 'Retomar envio' }),
+  ).toBeEnabled();
+  await page
+    .getByText('Código da tentativa registrada', { exact: true })
+    .click();
+  await expect(page.getByText(recordedCode, { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Enviar nova tentativa' }).click();
+  await expect(
+    page.getByText('Tentativa na fila, aguardando correção.'),
+  ).toBeVisible();
+  expect(registrations).toHaveLength(1);
+  expect(registrations[0].sourceCode).toBe(changedCode);
+  expect(registrations[0].requestKey).not.toBe(itemId);
+  expect(enqueued).toEqual([newId]);
 });

@@ -5,7 +5,7 @@ x-app: &app
   restart: unless-stopped
   init: true
   read_only: true
-  tmpfs: [/tmp:size=64m, noexec, nosuid]
+  tmpfs: ['/tmp:noexec,nosuid,size=64m']
   cap_drop: [ALL]
   security_opt: [no-new-privileges:true]
   pids_limit: 128
