@@ -17,15 +17,17 @@ export function AssessmentsPanel({
   const [run, setRun] = useState<Run | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState<Record<string, string>>({});
+  const [answeringClosed, setAnsweringClosed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [retry, setRetry] = useState(0);
-  const dirty =
-    run?.status === 'ACTIVE' &&
-    Object.keys(answers).some((id) => answers[id] !== saved[id]);
+  const canEdit = run?.status === 'ACTIVE' && !answeringClosed;
+  const localChanges =
+    run?.items.filter((item) => answers[item.id] !== saved[item.id]) ?? [];
+  const dirty = localChanges.length > 0;
   useLayoutEffect(() => {
-    onDirtyChange(Boolean(dirty));
+    onDirtyChange(dirty);
     return () => onDirtyChange(false);
   }, [dirty, onDirtyChange]);
   useEffect(() => {
@@ -52,6 +54,10 @@ export function AssessmentsPanel({
   }, [retry]);
   function showRun(data: Run) {
     setRun(data);
+    // A consulta atualiza o resultado oficial sem substituir a cópia local.
+    if (run?.id === data.id && (answeringClosed || data.status !== 'ACTIVE'))
+      return;
+    setAnsweringClosed(false);
     const values = Object.fromEntries(
       data.items.map((item) => [item.id, item.answer ?? '']),
     );
@@ -85,7 +91,7 @@ export function AssessmentsPanel({
     }
   }
   async function save(itemId: string) {
-    if (!run) return;
+    if (!run || !canEdit) return;
     setBusy(true);
     setError('');
     setMessage('');
@@ -95,6 +101,10 @@ export function AssessmentsPanel({
         '/api/assessment-runs/{id}/items/{itemId}',
         { params: { path: { id: run.id, itemId } }, body: { answer } },
       );
+      if (response.status === 409) {
+        setAnsweringClosed(true);
+        return;
+      }
       if (!response.ok) throw new Error();
       setSaved((current) => ({ ...current, [itemId]: answer }));
       setMessage('Resposta salva.');
@@ -107,8 +117,8 @@ export function AssessmentsPanel({
     }
   }
   async function refresh(finish: boolean) {
-    if (!run) return;
-    if (dirty) {
+    if (!run || (finish && !canEdit)) return;
+    if (canEdit && dirty) {
       setError('Salve as respostas alteradas antes de atualizar ou encerrar.');
       return;
     }
@@ -179,16 +189,18 @@ export function AssessmentsPanel({
         <div className="assessment-run">
           <h3>{run.title}</h3>
           <p>Prazo: {new Date(run.expiresAt).toLocaleString('pt-BR')}</p>
-          <p>
+          <p role="status">
             {run.status === 'ACTIVE'
-              ? 'Em andamento'
+              ? answeringClosed
+                ? 'Prazo encerrado. Atualize a prova para consultar o resultado.'
+                : 'Em andamento'
               : run.status === 'GRADING'
                 ? 'Correção em andamento'
                 : run.status === 'ERROR'
                   ? 'Resultado indisponível por falha na correção'
                   : `Resultado: ${run.scorePercent?.toLocaleString('pt-BR')}%`}
           </p>
-          {run.status === 'ACTIVE' &&
+          {canEdit &&
             run.items.map((item, index) => (
               <div className="info-card assessment-item" key={item.id}>
                 <h4>
@@ -280,20 +292,46 @@ export function AssessmentsPanel({
           {message && <p role="status">{message}</p>}
           <div className="button-row">
             <button
-              disabled={busy || Boolean(dirty)}
+              disabled={busy || (canEdit && dirty)}
               onClick={() => void refresh(false)}
             >
               Atualizar prova
             </button>
-            {run.status === 'ACTIVE' && (
+            {canEdit && (
               <button
-                disabled={busy || Boolean(dirty)}
+                disabled={busy || dirty}
                 onClick={() => void refresh(true)}
               >
                 Encerrar prova
               </button>
             )}
           </div>
+          {!canEdit && dirty && (
+            <section aria-labelledby="assessment-local-answers">
+              <h4 id="assessment-local-answers">Respostas não salvas</h4>
+              <p>
+                As alterações ficam disponíveis para cópia nesta tela. A nota
+                considera apenas as respostas salvas no prazo.
+              </p>
+              {localChanges.map((item) =>
+                item.kind === 'MULTIPLE_CHOICE' ? (
+                  <p key={item.id}>
+                    <strong>{item.title}</strong>{' '}
+                    {item.choiceOptions[Number(answers[item.id])]}
+                  </p>
+                ) : (
+                  <label className="stacked-field" key={item.id}>
+                    Código não salvo de {item.title}
+                    <textarea
+                      rows={8}
+                      readOnly
+                      value={answers[item.id] ?? ''}
+                    />
+                  </label>
+                ),
+              )}
+            </section>
+          )}
         </div>
       )}
     </section>

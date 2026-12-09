@@ -261,6 +261,94 @@ test('prova preserva alterações locais e impede encerramento até salvar', asy
   await expect(page.getByText('Resultado: 100%')).toBeVisible();
 });
 
+test('prova expirada libera a consulta e preserva o código não salvo até a nota chegar', async ({
+  page,
+}) => {
+  await mockApi(page);
+  const acceptedCode = 'int main(void) { return 0; }';
+  const localCode = 'int main(void) { return 1; }';
+  const codingRun = {
+    ...run,
+    items: [
+      {
+        ...run.items[0],
+        kind: 'CODING',
+        choiceOptions: [],
+        answer: acceptedCode,
+      },
+    ],
+  };
+  await page.route(`**/api/assessments/${assessmentId}/runs`, (route) =>
+    route.fulfill({ status: 201, json: codingRun }),
+  );
+
+  const saveAttempts: string[] = [];
+  await page.route(
+    `**/api/assessment-runs/${runId}/items/${itemId}`,
+    (route) => {
+      saveAttempts.push(route.request().postDataJSON().answer);
+      return saveAttempts.length === 1
+        ? route.fulfill({ status: 503, json: {} })
+        : route.fulfill({ status: 409, json: { message: 'Prazo encerrado.' } });
+    },
+  );
+  let reads = 0;
+  await page.route(`**/api/assessment-runs/${runId}`, (route) => {
+    reads++;
+    if (reads === 1) return route.fulfill({ status: 503, json: {} });
+    return route.fulfill({
+      json: {
+        ...codingRun,
+        finishedAt: codingRun.expiresAt,
+        status: reads === 2 ? 'GRADING' : 'FINISHED',
+        scorePercent: reads === 2 ? null : 75,
+      },
+    });
+  });
+
+  await page.goto('/provas');
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Iniciar ou retomar' }).click();
+  const input = page.getByRole('textbox', { name: 'Sua resposta em C' });
+  const update = page.getByRole('button', { name: 'Atualizar prova' });
+  const save = page.getByRole('button', { name: 'Salvar resposta' });
+  await expect(input).toHaveValue(acceptedCode);
+  await input.fill(localCode);
+  await expect(update).toBeDisabled();
+  await save.click();
+  await expect(page.getByRole('alert')).toContainText(
+    'Não foi possível salvar',
+  );
+  await expect(update).toBeDisabled();
+  await expect(input).toHaveValue(localCode);
+
+  await save.click();
+  await expect(page.getByRole('status')).toContainText('Prazo encerrado');
+  await expect(save).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Encerrar prova' }),
+  ).toHaveCount(0);
+  const preserved = page.getByRole('textbox', {
+    name: 'Código não salvo de Questão da prova',
+  });
+  await expect(preserved).toHaveValue(localCode);
+  await expect(preserved).not.toBeEditable();
+
+  await update.click();
+  await expect(page.getByRole('alert')).toContainText(
+    'Não foi possível atualizar',
+  );
+  await expect(preserved).toHaveValue(localCode);
+  await update.click();
+  await expect(page.getByRole('status')).toHaveText('Correção em andamento');
+  await expect(preserved).toHaveValue(localCode);
+  await update.click();
+  await expect(page.getByRole('status')).toHaveText('Resultado: 75%');
+  await expect(preserved).toHaveValue(localCode);
+  expect(saveAttempts).toEqual([localCode, localCode]);
+  expect(reads).toBe(3);
+});
+
 test('gestão editorial preserva o formulário em conflito e envia a revisão conhecida', async ({
   page,
 }) => {
