@@ -11,7 +11,12 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import {
+  ApiConflictResponse,
+  ApiCreatedResponse,
+  ApiOkResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import { OriginGuard } from '../auth/presentation/auth.guards';
 import {
   SessionGuard,
@@ -121,6 +126,7 @@ export class AssessmentsController {
     return this.assessments.read(r.auth.user.id, id);
   }
   @Put('assessment-runs/:id/items/:itemId')
+  @ApiConflictResponse({ description: 'A prova já foi encerrada.' })
   @ApiOkResponse({
     schema: { type: 'object', properties: { saved: { type: 'boolean' } } },
   })
