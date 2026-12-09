@@ -1,0 +1,3 @@
+ALTER TABLE "AssessmentRun"
+  ADD COLUMN "sweepFailures" INTEGER NOT NULL DEFAULT 0,
+  ADD COLUMN "sweepRetryAt" TIMESTAMP(3);

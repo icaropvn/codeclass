@@ -1,6 +1,12 @@
 import { execFileSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { chmodSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+  rmSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -13,13 +19,14 @@ const password = randomBytes(24).toString('hex');
 const images = [];
 let compose;
 let mailStarted = false;
-function run(label, args, optional = false) {
+function run(label, args, optional = false, input) {
   try {
     return {
       ok: true,
       output: execFileSync('docker', args, {
         encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'pipe'],
+        stdio: [input ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+        input,
       }),
     };
   } catch {
@@ -143,12 +150,104 @@ async function checkProxy() {
   const session = await get('/api/auth/me', { cookie: cookie.split(';')[0] });
   assert.equal(session.status, 200);
   assert.equal(JSON.parse(session.body).email, credentials.email);
+  assert.equal(process.env.JUDGE0_AUTH_TOKEN, undefined);
+
+  const trackPath = '/api/tracks/' + track.id;
+  const trackDetail = JSON.parse(
+    (await get(trackPath, { cookie: cookie.split(';')[0] })).body,
+  );
+  const coding = trackDetail.activities.find((item) => item.kind === 'CODING');
+  assert.ok(coding);
+  const activityPath = trackPath + '/activities/' + coding.id;
+  const headers = { cookie: cookie.split(';')[0] };
+  const detail = JSON.parse((await get(activityPath, headers)).body);
+  const original = await get(activityPath + '/submissions', {
+    ...headers,
+    body: {
+      requestKey: crypto.randomUUID(),
+      sourceCode: 'int main(void) { return 0; }',
+      contentVersion: detail.contentVersion,
+    },
+  });
+  assert.equal(original.status, 201);
+  const queued = await get(
+    activityPath + '/submissions/' + JSON.parse(original.body).id + '/queue',
+    {
+      ...headers,
+      body: {},
+    },
+  );
+  assert.equal(queued.status, 201);
+  assert.equal(JSON.parse(queued.body).status, 'QUEUED');
+}
+
+async function checkWorker() {
+  const { default: assert } = await import('node:assert/strict');
+  const { PrismaService } =
+    await import('./apps/api/dist/platform/database/prisma.service.js');
+  const { GradingWorker } =
+    await import('./apps/api/dist/modules/execution/application/grading-worker.js');
+  assert.equal(process.env.SMTP_PASSWORD, undefined);
+  assert.equal(process.env.STRIPE_SECRET_KEY, undefined);
+  assert.match(process.env.JUDGE0_AUTH_TOKEN, /^[a-f0-9]{64}$/);
+  const prisma = new PrismaService();
+  await prisma.$connect();
+  try {
+    const [role] = await prisma.$queryRaw`
+      SELECT current_user AS name,
+        has_column_privilege(current_user, 'public."User"', 'passwordHash', 'SELECT') AS "readsHash",
+        has_column_privilege(current_user, 'public."Submission"', 'sourceCode', 'UPDATE') AS "editsCode"
+    `;
+    assert.deepEqual(role, {
+      name: 'codeclass_worker',
+      readsHash: false,
+      editsCode: false,
+    });
+    const submission = await prisma.submission.findFirstOrThrow({
+      where: { status: 'QUEUED' },
+      select: { id: true },
+    });
+    const worker = new GradingWorker(prisma, {
+      verifyConfiguration: async () => {},
+      executeCase: async () => 'accepted',
+    });
+    for (let i = 0; i < 20; i++) if (!(await worker.processOnce())) break;
+    assert.equal(
+      await prisma.submission.count({
+        where: { id: submission.id, status: 'ACCEPTED' },
+      }),
+      1,
+    );
+    assert.equal(
+      await prisma.activityCompletion.count({
+        where: { submissionId: submission.id },
+      }),
+      1,
+    );
+    await prisma.workerHeartbeat.upsert({
+      where: { name: 'grading' },
+      create: { name: 'grading' },
+      update: { updatedAt: new Date() },
+    });
+  } finally {
+    await prisma.$disconnect();
+  }
 }
 
 const pause = () => new Promise((resolve) => setTimeout(resolve, 500));
 try {
   const dbEnv = join(directory, 'database.env');
-  const appEnv = join(directory, 'application.env');
+  const appEnv = join(directory, 'api.env');
+  const workerEnv = join(directory, 'worker.env');
+  const maintenanceEnv = join(directory, 'maintenance.env');
+  const monitorEnv = join(directory, 'monitor.env');
+  const roles = {
+    codeclass_api: randomBytes(24).toString('hex'),
+    codeclass_worker: randomBytes(24).toString('hex'),
+    codeclass_monitor: randomBytes(24).toString('hex'),
+  };
+  const database = (role, secret) =>
+    `DATABASE_URL=postgresql://${role}:${secret}@postgres:5432/codeclass_validation\n`;
   const smtpCert = join(directory, 'trust.crt');
   const smtpKey = join(directory, 'mail.key');
   execFileSync(
@@ -180,7 +279,21 @@ try {
   );
   writeFileSync(
     appEnv,
-    `NODE_ENV=production\nDATABASE_URL=postgresql://codeclass:${password}@postgres:5432/codeclass_validation\nAPI_HOST=0.0.0.0\nAPI_PORT=3000\nFRONTEND_ORIGIN=https://localhost\nSMTP_HOST=mail\nSMTP_PORT=2525\nNODE_EXTRA_CA_CERTS=/smtp/trust.crt\nSMTP_FROM=CodeClass <no-reply@example.test>\nSMTP_USER=fixture\nSMTP_PASSWORD=fixture\nBILLING_MODE=disabled\n`,
+    `NODE_ENV=production\n${database('codeclass_api', roles.codeclass_api)}API_HOST=0.0.0.0\nAPI_PORT=3000\nFRONTEND_ORIGIN=https://localhost\nSMTP_HOST=mail\nSMTP_PORT=2525\nNODE_EXTRA_CA_CERTS=/smtp/trust.crt\nSMTP_FROM=CodeClass <no-reply@example.test>\nSMTP_USER=fixture\nSMTP_PASSWORD=fixture\nBILLING_MODE=disabled\n`,
+    { mode: 0o600 },
+  );
+  writeFileSync(
+    workerEnv,
+    database('codeclass_worker', roles.codeclass_worker) +
+      `JUDGE0_AUTH_TOKEN=${randomBytes(32).toString('hex')}\n`,
+    { mode: 0o600 },
+  );
+  writeFileSync(maintenanceEnv, database('codeclass', password), {
+    mode: 0o600,
+  });
+  writeFileSync(
+    monitorEnv,
+    database('codeclass_monitor', roles.codeclass_monitor),
     { mode: 0o600 },
   );
   run('build API', [
@@ -217,7 +330,7 @@ try {
   const composeEnv = join(directory, 'compose.env');
   writeFileSync(
     composeEnv,
-    `APP_IMAGE=${appImage}\nMAINTENANCE_IMAGE=${maintenanceImage}\nPROXY_IMAGE=${proxyImage}\nAPP_ENV_FILE=${appEnv}\nPOSTGRES_ENV_FILE=${dbEnv}\nAPI_DOMAIN=localhost\n`,
+    `APP_IMAGE=${appImage}\nMAINTENANCE_IMAGE=${maintenanceImage}\nPROXY_IMAGE=${proxyImage}\nAPI_ENV_FILE=${appEnv}\nWORKER_ENV_FILE=${workerEnv}\nMAINTENANCE_ENV_FILE=${maintenanceEnv}\nMONITOR_ENV_FILE=${monitorEnv}\nPOSTGRES_ENV_FILE=${dbEnv}\nAPI_DOMAIN=localhost\n`,
     { mode: 0o600 },
   );
   const override = join(directory, 'compose.test.yaml');
@@ -250,6 +363,36 @@ try {
   run('banco temporário', [...compose, 'up', '-d', '--wait', 'postgres']);
   run('migration limpa', [...compose, 'run', '--rm', 'migrate']);
   run('seed', [...compose, 'run', '--rm', 'seed']);
+  const psql = [
+    ...compose,
+    'exec',
+    '-T',
+    'postgres',
+    'psql',
+    '-X',
+    '-v',
+    'ON_ERROR_STOP=1',
+    '-U',
+    'codeclass',
+    '-d',
+    'codeclass_validation',
+  ];
+  run(
+    'criação dos papéis descartáveis',
+    psql,
+    false,
+    Object.entries(roles)
+      .map(
+        ([role, secret]) => `CREATE ROLE ${role} LOGIN PASSWORD '${secret}';`,
+      )
+      .join('\n'),
+  );
+  run(
+    'privilégios dos serviços',
+    psql,
+    false,
+    readFileSync('infra/production/database-access.sql'),
+  );
   run('SMTP fictício com STARTTLS', [
     'run',
     '-d',
@@ -320,6 +463,25 @@ try {
     '-e',
     `(${checkProxy.toString()})().catch((error) => { console.error(error.message); process.exit(1); })`,
   ]);
+  run('correção com privilégios do worker', [
+    ...compose,
+    'run',
+    '--rm',
+    '--no-deps',
+    'worker',
+    'node',
+    '-e',
+    `(${checkWorker.toString()})().catch((error) => { console.error(error.message); process.exit(1); })`,
+  ]);
+  const monitor = run('monitor com papel de leitura', [
+    ...compose,
+    'run',
+    '--rm',
+    '--no-deps',
+    'monitor',
+  ]);
+  if (!monitor.output.includes('"event":"operations_ok"'))
+    throw new Error('Monitor não confirmou a saúde do laboratório.');
   const worker = run(
     'bloqueio executor',
     [...compose, 'run', '--rm', '--no-deps', 'worker'],
@@ -328,7 +490,7 @@ try {
   if (worker.ok)
     throw new Error('Worker aceitou produção sem avaliação de executor.');
   console.log(
-    'Imagens de produção: migration, catálogo, frontend, HTTPS, sessão, SMTP e bloqueio do executor conferidos.',
+    'Imagens de produção: migration, catálogo, frontend, HTTPS, sessão, SMTP, papéis de banco e bloqueio do executor conferidos.',
   );
 } catch (error) {
   console.error(error.message);

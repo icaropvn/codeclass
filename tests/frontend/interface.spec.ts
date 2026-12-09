@@ -306,6 +306,16 @@ test('prova expirada libera a consulta e preserva o código não salvo até a no
     });
   });
 
+  let academicActive = false;
+  let planUpdates = 0;
+  await page.route('**/api/plans/academic-test', (route) => {
+    if (route.request().method() === 'PUT') {
+      academicActive = route.request().postDataJSON().active;
+      planUpdates++;
+    }
+    return route.fulfill({ json: { available: true, active: academicActive } });
+  });
+
   await page.goto('/provas');
   page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Iniciar ou retomar' }).click();
@@ -347,6 +357,16 @@ test('prova expirada libera a consulta e preserva o código não salvo até a no
   await expect(preserved).toHaveValue(localCode);
   expect(saveAttempts).toEqual([localCode, localCode]);
   expect(reads).toBe(3);
+
+  await page.getByRole('link', { name: 'Planos', exact: true }).click();
+  await page.getByRole('button', { name: 'Ativar plano de teste' }).click();
+  await expect(
+    page.getByRole('button', { name: 'Desativar plano de teste' }),
+  ).toBeVisible();
+  expect(planUpdates).toBe(1);
+  await page.getByRole('link', { name: 'Provas', exact: true }).click();
+  await expect(preserved).toHaveValue(localCode);
+  await expect(page.getByText('Resultado: 75%')).toBeVisible();
 });
 
 test('gestão editorial preserva o formulário em conflito e envia a revisão conhecida', async ({

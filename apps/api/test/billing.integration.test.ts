@@ -15,20 +15,53 @@ const prisma = new PrismaService();
 let sub: StripeSubscription;
 let fail = false;
 let calls = 0;
+let pauseNextRequest: (() => Promise<void>) | undefined;
+let checkoutSession:
+  { id: string; url: string; metadata: { plan: string } } | undefined;
+let checkoutCreations = 0;
+
+function pauseStripe() {
+  let signalStarted!: () => void;
+  let release!: () => void;
+  const started = new Promise<void>((resolve) => (signalStarted = resolve));
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  pauseNextRequest = async () => {
+    signalStarted();
+    await gate;
+  };
+  return { started, release };
+}
+
+async function assertLearnerLockAvailable() {
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId}::uuid FOR UPDATE NOWAIT`;
+  });
+}
+
 const fakeFetch: typeof fetch = async (input, init) => {
   calls++;
+  const pause = pauseNextRequest;
+  pauseNextRequest = undefined;
+  if (pause) await pause();
   if (fail) return new Response('{}', { status: 503 });
   const path = String(input);
   if (path.includes('/subscriptions/sub_')) {
     if (init?.method === 'POST') sub = { ...sub, cancel_at_period_end: true };
     return Response.json(sub);
   }
-  if (path.includes('/checkout/sessions?')) return Response.json({ data: [] });
-  if (path.endsWith('/checkout/sessions'))
-    return Response.json({
-      livemode: false,
+  if (path.includes('/checkout/sessions?'))
+    return Response.json({ data: checkoutSession ? [checkoutSession] : [] });
+  if (path.endsWith('/checkout/sessions')) {
+    checkoutCreations++;
+    checkoutSession = {
+      id: 'cs_test_fixture',
       url: 'https://checkout.stripe.com/test-session',
-    });
+      metadata: {
+        plan: (init?.body as URLSearchParams).get('metadata[plan]')!,
+      },
+    };
+    return Response.json({ ...checkoutSession, livemode: false });
+  }
   throw new Error('Unexpected Stripe request');
 };
 const stripe = new StripeClient(fakeFetch);
@@ -125,11 +158,34 @@ test('webhook assinado persiste assinatura, deduplica e consulta estado atual', 
   assert.equal((await plans.learningPlan(userId)).plan, 'ENTUSIASTA');
 });
 test('checkout e cancelamento sandbox preservam vínculo e permissões de turma', async () => {
-  const result = await billing.checkout(userId, 'ACADEMICO', randomUUID());
-  assert.match(result.url, /checkout.stripe.com/);
+  const checkout = pauseStripe();
+  const first = billing.checkout(userId, 'ACADEMICO', randomUUID());
+  const second = billing.checkout(userId, 'ACADEMICO', randomUUID());
+  const results = Promise.all([first, second]);
+  try {
+    await checkout.started;
+    await assertLearnerLockAvailable();
+  } finally {
+    checkout.release();
+    await results;
+  }
+  const urls = await results;
+  assert.equal(urls[0].url, urls[1].url);
+  assert.match(urls[0].url, /checkout.stripe.com/);
+  assert.equal(checkoutCreations, 1);
+  checkoutSession = undefined;
+
   sub = { ...sub, id: 'sub_new', created: 200, status: 'active' };
   const e = event('customer.subscription.created', 'evt_fixture_new');
-  await billing.webhook(e.raw, e.signature);
+  const webhook = pauseStripe();
+  const activation = billing.webhook(e.raw, e.signature);
+  try {
+    await webhook.started;
+    await assertLearnerLockAvailable();
+  } finally {
+    webhook.release();
+    await activation;
+  }
   const mail = new MailService();
   try {
     const classrooms = new ClassroomsService(prisma, plans, mail);
@@ -138,7 +194,16 @@ test('checkout e cancelamento sandbox preservam vínculo e permissões de turma'
   } finally {
     mail.onModuleDestroy();
   }
-  assert.equal((await billing.cancel(userId)).cancelAtPeriodEnd, true);
+  const cancellation = pauseStripe();
+  const canceled = billing.cancel(userId);
+  try {
+    await cancellation.started;
+    await assertLearnerLockAvailable();
+  } finally {
+    cancellation.release();
+    await canceled;
+  }
+  assert.equal((await canceled).cancelAtPeriodEnd, true);
   assert.equal((await plans.status(userId)).active, true);
   sub = {
     ...sub,

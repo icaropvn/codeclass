@@ -916,3 +916,112 @@ test('controla admissões concorrentes e retoma provas e exercícios após indis
     await prisma.assessment.delete({ where: { id: assessment.id } });
   }
 });
+
+test('encerra as demais provas e respeita a repetição persistida quando uma tentativa falha', async (t) => {
+  const { AssessmentsService } =
+    await import('../src/modules/assessments/assessments.service.js');
+  const { ContentAccessService } =
+    await import('../src/modules/plans/application/content-access.service.js');
+  app.get(AssessmentsService).onModuleDestroy();
+  const access = app.get(ContentAccessService);
+  const firstSweep = new AssessmentsService(prisma, access);
+  const response = await request('content/assessments', 0, 'POST', {
+    title: 'Provas expiradas com falha isolada',
+    published: true,
+    activityIds: [activityId],
+    durationSeconds: 60,
+  });
+  assert.equal(response.status, 201);
+  const assessment = await response.json();
+  try {
+    const runs = [];
+    for (const index of [0, 1]) {
+      const started = await request(
+        `assessments/${assessment.id}/runs`,
+        index,
+        'POST',
+      );
+      assert.equal(started.status, 201);
+      const run = await started.json();
+      assert.equal(
+        (
+          await request(
+            `assessment-runs/${run.id}/items/${run.items[0].id}`,
+            index,
+            'PUT',
+            { answer: '0' },
+          )
+        ).status,
+        200,
+      );
+      await prisma.assessmentRun.update({
+        where: { id: run.id },
+        data: { expiresAt: new Date(Date.now() - (2 - index) * 10_000) },
+      });
+      runs.push(run.id as string);
+    }
+    const [failedId, healthyId] = runs;
+    const finish = firstSweep.finish.bind(firstSweep);
+    const attempted: string[] = [];
+    const failOne = async (
+      userId: string,
+      id: string,
+      onlyExpired?: boolean,
+    ) => {
+      attempted.push(id);
+      if (id === failedId) throw new Error('Falha fictícia persistente.');
+      await finish(userId, id, onlyExpired);
+    };
+    t.mock.method(firstSweep, 'finish', failOne);
+    await firstSweep.sweep();
+    assert.deepEqual(attempted, [failedId, healthyId]);
+
+    const failed = await prisma.assessmentRun.findUniqueOrThrow({
+      where: { id: failedId },
+    });
+    assert.equal(failed.finishedAt, null);
+    assert.equal(failed.sweepFailures, 1);
+    assert.ok(
+      failed.sweepRetryAt && failed.sweepRetryAt.getTime() > Date.now(),
+    );
+    assert.equal(
+      await prisma.submission.count({
+        where: { assessmentAnswer: { runId: healthyId } },
+      }),
+      1,
+    );
+
+    const restarted = new AssessmentsService(prisma, access);
+    t.mock.method(restarted, 'finish', failOne);
+    await restarted.sweep();
+    assert.deepEqual(attempted, [failedId, healthyId]);
+    await prisma.assessmentRun.update({
+      where: { id: failedId },
+      data: { sweepRetryAt: new Date(0) },
+    });
+    await restarted.sweep();
+    assert.deepEqual(attempted, [failedId, healthyId, failedId]);
+    assert.equal(
+      (
+        await prisma.assessmentRun.findUniqueOrThrow({
+          where: { id: failedId },
+        })
+      ).sweepFailures,
+      2,
+    );
+    assert.equal(
+      await prisma.submission.count({
+        where: { assessmentAnswer: { runId: healthyId } },
+      }),
+      1,
+    );
+  } finally {
+    await prisma.assessmentRun.deleteMany({
+      where: { assessmentId: assessment.id },
+    });
+    await prisma.assessmentItem.deleteMany({
+      where: { assessmentId: assessment.id },
+    });
+    await prisma.assessment.delete({ where: { id: assessment.id } });
+  }
+});

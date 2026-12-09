@@ -1,7 +1,6 @@
 name: codeclass-production
 x-app: &app
   image: ${APP_IMAGE:?Set immutable application image}
-  env_file: ${APP_ENV_FILE:?Set absolute application env file}
   restart: unless-stopped
   init: true
   read_only: true
@@ -15,6 +14,7 @@ x-app: &app
 services:
   api:
     <<: *app
+    env_file: ${API_ENV_FILE:?Set absolute api env file}
     environment: { NODE_ENV: production, API_HOST: '0.0.0.0', API_PORT: '3000' }
     mem_limit: 512m
     cpus: 1
@@ -33,6 +33,7 @@ services:
       postgres: { condition: service_healthy }
   worker:
     <<: *app
+    env_file: ${WORKER_ENV_FILE:?Set absolute worker env file}
     command: [node, apps/api/dist/grading-worker.js]
     mem_limit: 512m
     cpus: 1
@@ -40,6 +41,7 @@ services:
       postgres: { condition: service_healthy }
   migrate:
     <<: *app
+    env_file: ${MAINTENANCE_ENV_FILE:?Set absolute maintenance env file}
     image: ${MAINTENANCE_IMAGE:?Set matching maintenance image}
     profiles: [maintenance]
     restart: 'no'
@@ -47,6 +49,7 @@ services:
     command: [node, ../../node_modules/prisma/build/index.js, migrate, deploy]
   seed:
     <<: *app
+    env_file: ${MAINTENANCE_ENV_FILE:?Set absolute maintenance env file}
     image: ${MAINTENANCE_IMAGE:?Set matching maintenance image}
     profiles: [maintenance]
     restart: 'no'
@@ -54,6 +57,7 @@ services:
     command: [node, --import, tsx, prisma/seed.ts]
   monitor:
     <<: *app
+    env_file: ${MONITOR_ENV_FILE:?Set absolute monitor env file}
     profiles: [maintenance]
     restart: 'no'
     command: [node, scripts/monitor.mjs]
