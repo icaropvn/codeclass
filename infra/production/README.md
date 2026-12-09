@@ -40,8 +40,7 @@ Execute o serviço `monitor` a cada minuto via agendador externo e alerte em sa�
 
 ## Aceite antes de abrir acesso
 
-- Validar isolamento em laboratório descartável: rede externa/host/metadata, arquivos entre submissões, limites de CPU, memória, processos, disco e saída; verificar vulnerabilidades e limites agregados da VM. Não executar testes de fuga no computador da aplicação.
-- Validar `tmpfile()` e os dois exercícios de arquivos no executor aprovado antes da publicação.
-- Executar `npm run check`, integração e os fluxos de navegador existentes; repetir correção com Judge0 real.
+- Completar o [aceite do executor](executor-acceptance.md) no ambiente destinado ao piloto.
+- Executar `npm run check`, integração e os fluxos de navegador existentes.
 - Com Stripe CLI instalada, API compilada e banco de teste atualizado, executar `npm run test:stripe:integration`. Esse teste usa um servidor temporário e banco `_test`, valida Checkout via API, concessão de acesso, renovação com relógio Stripe, cancelamento e falha de pagamento com cartões fictícios; recebe webhooks reais e repete eventos antigos para conferir idempotência. Remove suas contas e simulações ao terminar e nunca aceita chaves live. Os testes locais normais desativam billing remoto; somente este comando usa o sandbox real. O formulário Checkout hospedado no navegador permanece como aceite da etapa de interface.
 - Verificar instalação limpa, atualização, rollback compatível e restauração em infraestrutura contratada. Definir orçamento, capacidade, latência e metas de recuperação com o responsável antes de contratar. Sem essas evidências, a produção permanece pendente.
