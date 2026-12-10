@@ -5,16 +5,19 @@ import { artForTrack } from '../learning/track-art';
 
 type Track = components['schemas']['TrackSummaryDto'];
 type Challenge = components['schemas']['ChallengeResultDto'];
+type TrackProgress = components['schemas']['TrackCompletionDto'];
 
 export function HomeDashboard({
   signedIn,
   revision,
+  progress,
   onOpenTrack,
   onOpenChallenges,
   onOpenTracks,
 }: {
   signedIn: boolean;
   revision: number;
+  progress: TrackProgress[] | null;
   onOpenTrack: (id: string) => void;
   onOpenChallenges: () => void;
   onOpenTracks: () => void;
@@ -58,6 +61,18 @@ export function HomeDashboard({
     };
   }, [signedIn, revision, retry]);
 
+  const inProgress = new Set(
+    progress
+      ?.filter(({ completed, total }) => completed > 0 && completed < total)
+      .map(({ trackId }) => trackId),
+  );
+  const featured =
+    tracks &&
+    [
+      ...tracks.filter(({ id }) => inProgress.has(id)),
+      ...tracks.filter(({ id }) => !inProgress.has(id)),
+    ].slice(0, 2);
+
   return (
     <div className="home-dashboard">
       <section className="home-section" aria-labelledby="home-tracks-title">
@@ -74,34 +89,53 @@ export function HomeDashboard({
               Tentar novamente
             </button>
           </p>
-        ) : !tracks ? (
+        ) : !featured ? (
           <p role="status">Carregando trilhas...</p>
-        ) : tracks.length === 0 ? (
+        ) : featured.length === 0 ? (
           <p>Nenhuma trilha disponível no momento.</p>
         ) : (
           <div className="home-track-grid">
-            {tracks.slice(0, 2).map((track, index) => (
-              <article
-                className={`home-track${index === 0 ? ' featured' : ''}`}
-                key={track.id}
-              >
-                <div>
-                  <p className="home-track-kicker">Trilha</p>
-                  <h3>{track.title}</h3>
-                  <p>{track.description}</p>
-                  <small>
-                    {track.activityCount}{' '}
-                    {track.activityCount === 1
-                      ? 'atividade disponível'
-                      : 'atividades disponíveis'}
-                  </small>
-                  <button onClick={() => onOpenTrack(track.id)}>
-                    Ver trilha
-                  </button>
-                </div>
-                <img src={artForTrack(track.topic)} alt="" />
-              </article>
-            ))}
+            {featured.map((track, index) => {
+              const completion = progress?.find(
+                ({ trackId }) => trackId === track.id,
+              );
+              return (
+                <article
+                  className={`home-track${index === 0 ? ' featured' : ''}`}
+                  key={track.id}
+                >
+                  <div>
+                    <h3>{track.title}</h3>
+                    <p>{track.description}</p>
+                    <small>
+                      {track.activityCount}{' '}
+                      {track.activityCount === 1
+                        ? 'atividade disponível'
+                        : 'atividades disponíveis'}
+                    </small>
+                    {completion && completion.total > 0 && (
+                      <div className="home-track-progress">
+                        <small>
+                          {completion.completed} de {completion.total}{' '}
+                          concluídas
+                        </small>
+                        <progress
+                          value={completion.completed}
+                          max={completion.total}
+                          aria-label={`Progresso na trilha ${track.title}`}
+                        />
+                      </div>
+                    )}
+                    <button onClick={() => onOpenTrack(track.id)}>
+                      {inProgress.has(track.id)
+                        ? 'Continuar trilha'
+                        : 'Ver trilha'}
+                    </button>
+                  </div>
+                  <img src={artForTrack(track.topic)} alt="" />
+                </article>
+              );
+            })}
           </div>
         )}
       </section>

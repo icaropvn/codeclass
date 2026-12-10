@@ -1,0 +1,74 @@
+@media (prefers-reduced-motion: no-preference) {
+  :root {
+    --control-duration: 120ms;
+    --enter-duration: 180ms;
+  }
+
+  :where(
+    .main-content button:not(.monaco-editor *),
+    .navigation a,
+    .menu-toggle
+  ) {
+    transition:
+      background-color var(--control-duration) ease-out,
+      border-color var(--control-duration) ease-out,
+      color var(--control-duration) ease-out;
+  }
+
+  :where(
+    .home-welcome,
+    .page-welcome,
+    .track-detail-header,
+    .activity-panel > h1
+  ) {
+    animation: content-enter var(--enter-duration) ease-out;
+  }
+
+  .profile-editor[open] {
+    animation: content-enter var(--enter-duration) ease-out;
+  }
+
+  .profile-editor[open]::backdrop {
+    animation: backdrop-enter var(--control-duration) ease-out;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    :where(.home-track, .track-card, .plan-card) {
+      transition: transform var(--control-duration) ease-out;
+    }
+
+    :where(.home-track, .track-card, .plan-card):hover {
+      transform: translateY(-2px);
+    }
+  }
+
+  @media (max-width: 760px) {
+    .sidebar.is-open {
+      animation: menu-enter var(--enter-duration) ease-out;
+    }
+
+    .mobile-backdrop {
+      animation: backdrop-enter var(--control-duration) ease-out;
+    }
+  }
+}
+
+@keyframes content-enter {
+  from {
+    opacity: 0.76;
+    transform: translateY(4px);
+  }
+}
+
+@keyframes menu-enter {
+  from {
+    opacity: 0.8;
+    transform: translateX(12px);
+  }
+}
+
+@keyframes backdrop-enter {
+  from {
+    opacity: 0;
+  }
+}

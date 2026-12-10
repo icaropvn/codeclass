@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../shared/api/client';
 import type { components } from '../../shared/api/schema';
+import { Icon } from '../../shared/ui/Icon';
 import { AssignedActivities } from './AssignedActivities';
 
 type Classroom = components['schemas']['ClassroomDto'];
@@ -115,8 +116,11 @@ export function StudentClassrooms({
           {items.map((item) => (
             <li key={item.id}>
               <strong className="classroom-name">
-                {item.name}
-                {item.archivedAt && ' (Arquivada)'}
+                <Icon name="group" />
+                <span>
+                  {item.name}
+                  {item.archivedAt && ' (Arquivada)'}
+                </span>
               </strong>
               <AssignedActivities
                 classroomId={item.id}

@@ -14,9 +14,11 @@ import { SidebarUser } from '../home/SidebarUser';
 import accessArt from '../../assets/oficina-c.webp';
 import type { components } from '../../shared/api/schema';
 import { AuthScreen } from '../auth/AuthScreen';
+import { ProfileScreen } from '../auth/ProfileScreen';
 import { ProgressPanel } from '../progress/ProgressPanel';
 import { TheoryCompletion } from '../progress/TheoryCompletion';
 import { AcademicTestPlan } from '../plans/AcademicTestPlan';
+import type { LearningPlan } from '../plans/plan-names';
 import { StudentClassrooms } from '../classrooms/StudentClassrooms';
 import { ContentEditor } from './ContentEditor';
 import { ChoiceActivity } from './ChoiceActivity';
@@ -31,6 +33,7 @@ type TrackSummary = components['schemas']['TrackSummaryDto'];
 type TrackDetail = components['schemas']['TrackDetailDto'];
 type ActivityDetail = components['schemas']['ActivityDetailDto'];
 type User = components['schemas']['UserDto'];
+type Profile = components['schemas']['ProfileDto'];
 type TrackProgress = components['schemas']['TrackCompletionDto'];
 type TrackFilter = 'all' | 'started' | 'not-started' | 'completed';
 const DraftEditor = lazy(() => import('./DraftEditor'));
@@ -52,6 +55,10 @@ export function LearningScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [profileError, setProfileError] = useState(false);
+  const [profileRetry, setProfileRetry] = useState(0);
+  const [effectivePlan, setEffectivePlan] = useState<LearningPlan | null>(null);
   const [draftDirty, setDraftDirty] = useState(false);
   const [editorDirty, setEditorDirty] = useState(false);
   const [editorBusy, setEditorBusy] = useState(false);
@@ -75,10 +82,40 @@ export function LearningScreen() {
       setTracks(null);
       setTrack(null);
       setActivity(null);
+      setProfile(null);
+      setProfileError(false);
+      setEffectivePlan(null);
       currentUserId.current = next?.id ?? null;
     }
     setUser(next);
   }, []);
+
+  const userId = user?.id;
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    void api
+      .GET('/api/auth/profile')
+      .then(({ data, response }) => {
+        if (!response.ok || !data) throw new Error();
+        if (active) {
+          setProfile(data);
+          setProfileError(false);
+        }
+      })
+      .catch(() => {
+        if (active) setProfileError(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [userId, profileRetry]);
+
+  function onProfileSaved(next: Profile) {
+    if (currentUserId.current !== next.id) return;
+    setProfile(next);
+    onUserChange({ id: next.id, name: next.name, email: next.email });
+  }
 
   async function canLeave() {
     if (draftBusy) return false;
@@ -217,7 +254,7 @@ export function LearningScreen() {
   }, [path, catalogRetry, user?.id]);
 
   useEffect(() => {
-    if (!user || !path.startsWith('/trilhas')) return;
+    if (!user || (path !== '/' && !path.startsWith('/trilhas'))) return;
     const userId = user.id;
     let active = true;
     void api
@@ -260,6 +297,14 @@ export function LearningScreen() {
   const route = /^\/trilhas\/([^/]+)(?:\/atividades\/([^/]+))?$/.exec(path);
   const routeTrackId = route?.[1];
   const routeActivityId = route?.[2];
+  const activityIndex =
+    track?.id === routeTrackId
+      ? (track?.activities.findIndex(({ id }) => id === routeActivityId) ?? -1)
+      : -1;
+  const previousActivity =
+    activityIndex > 0 ? track?.activities[activityIndex - 1] : undefined;
+  const nextActivity =
+    activityIndex >= 0 ? track?.activities[activityIndex + 1] : undefined;
   useEffect(() => {
     if (!routeTrackId) return;
     let active = true;
@@ -331,7 +376,7 @@ export function LearningScreen() {
           onClick={(event) => follow(event, '/')}
         >
           <span className="brand-mark" aria-hidden="true">
-            &lt;/&gt;
+            <Icon name="code" />
           </span>
           CodeClass
         </a>
@@ -363,14 +408,19 @@ export function LearningScreen() {
           }
         }}
       >
-        <div className="brand">
+        <a
+          href="/"
+          className="brand"
+          aria-label="CodeClass, início"
+          onClick={(event) => follow(event, '/')}
+        >
           <span className="brand-mark" aria-hidden="true">
-            &lt;/&gt;
+            <Icon name="code" />
           </span>
           <span>
             Code<span>Class</span>
           </span>
-        </div>
+        </a>
         <nav aria-label="Menu principal" className="navigation">
           <a
             href="/"
@@ -456,13 +506,15 @@ export function LearningScreen() {
             onClick={(event) => follow(event, '/conta')}
           >
             <Icon name="user" />
-            {user ? 'Conta' : 'Entrar'}
+            {user ? 'Meu perfil' : 'Entrar'}
           </a>
         </nav>
         {user && (
           <SidebarUser
             key={user.id}
             name={user.name}
+            photo={profile?.avatar}
+            plan={effectivePlan}
             revision={progressRevision}
             onOpen={() => {
               void navigate('/conta').then((allowed) => {
@@ -510,6 +562,7 @@ export function LearningScreen() {
             key={user?.id ?? 'visitor'}
             signedIn={Boolean(user)}
             revision={progressRevision}
+            progress={trackProgress}
             onOpenTrack={openTrack}
             onOpenTracks={() => void navigate('/trilhas')}
             onOpenChallenges={() => void navigate('/desafios')}
@@ -523,7 +576,7 @@ export function LearningScreen() {
               onClick={(event) => follow(event, '/')}
             >
               <span className="brand-mark" aria-hidden="true">
-                &lt;/&gt;
+                <Icon name="code" />
               </span>
               CodeClass
             </a>
@@ -534,26 +587,45 @@ export function LearningScreen() {
         )}
         <div
           id="conta"
-          className="panel account-panel"
+          className={
+            user ? 'account-panel signed-in-account' : 'panel account-panel'
+          }
           tabIndex={-1}
           hidden={path !== '/conta'}
         >
-          <aside className="access-art" aria-hidden="true">
-            <div className="access-message">
-              <h2>
-                Aprenda C<br />
-                <em>na prática.</em>
-              </h2>
-              <p>Explore trilhas, escreva código e acompanhe sua evolução.</p>
-            </div>
-            <img src={accessArt} alt="" />
-          </aside>
+          {!user && (
+            <aside className="access-art" aria-hidden="true">
+              <div className="access-message">
+                <h2>
+                  Aprenda C<br />
+                  <em>na prática.</em>
+                </h2>
+                <p>Explore trilhas, escreva código e acompanhe sua evolução.</p>
+              </div>
+              <img src={accessArt} alt="" />
+            </aside>
+          )}
           <AuthScreen
             user={user}
             onUserChange={onUserChange}
             canLeave={canLeaveSession}
             onAuthLink={onAuthLink}
             onSignedIn={onSignedIn}
+            signedInView={
+              path === '/conta' &&
+              user && (
+                <ProfileScreen
+                  key={user.id}
+                  user={user}
+                  profile={profile}
+                  profileError={profileError}
+                  plan={effectivePlan}
+                  retryProfile={() => setProfileRetry((value) => value + 1)}
+                  onSave={onProfileSaved}
+                  follow={follow}
+                />
+              )
+            }
             disableActions={
               busy ||
               draftBusy ||
@@ -571,12 +643,14 @@ export function LearningScreen() {
         >
           <header className="page-welcome">
             <h1>Trilhas</h1>
+            <p>Encontre um assunto e acompanhe seu progresso em cada trilha.</p>
           </header>
           <div className="trail-controls">
             <label className="trail-search">
               <span className="visually-hidden">
                 Buscar por trilha ou assunto
               </span>
+              <Icon name="search" />
               <input
                 type="search"
                 placeholder="Buscar por trilha ou assunto"
@@ -725,7 +799,7 @@ export function LearningScreen() {
             <section className="track-detail" aria-labelledby="track-title">
               <div className="track-detail-header">
                 <div>
-                  <h2 id="track-title">{track.title}</h2>
+                  <h1 id="track-title">{track.title}</h1>
                   <p>{track.description}</p>
                 </div>
                 <img src={coverForTrack(track.topic)} alt="" />
@@ -798,12 +872,19 @@ export function LearningScreen() {
           hidden={!routeActivityId}
         >
           {routeTrackId && (
-            <a
-              href={`/trilhas/${routeTrackId}`}
-              onClick={(event) => follow(event, `/trilhas/${routeTrackId}`)}
-            >
-              Voltar para a trilha
-            </a>
+            <header className="study-top">
+              {track?.id === routeTrackId && (
+                <p>
+                  <Icon name="book" /> {track.title}
+                </p>
+              )}
+              <a
+                href={`/trilhas/${routeTrackId}`}
+                onClick={(event) => follow(event, `/trilhas/${routeTrackId}`)}
+              >
+                Voltar para a trilha
+              </a>
+            </header>
           )}
           {busy && <p role="status">Carregando...</p>}
           {error && (
@@ -820,7 +901,6 @@ export function LearningScreen() {
                 className="study-context"
                 aria-label="Contexto da atividade"
               >
-                <p>{track?.title}</p>
                 <p>
                   {activity.kind === 'THEORY'
                     ? 'Teoria'
@@ -828,13 +908,18 @@ export function LearningScreen() {
                       ? 'Exercício de código'
                       : 'Múltipla escolha'}
                 </p>
+                {activityIndex >= 0 && (
+                  <p>
+                    Atividade {activityIndex + 1} de {track?.activities.length}
+                  </p>
+                )}
               </aside>
               <article
                 className="panel activity-panel"
                 aria-labelledby="activity-title"
               >
-                <h2 id="activity-title">{activity.title}</h2>
-                <p style={{ whiteSpace: 'pre-wrap' }}>{activity.content}</p>
+                <h1 id="activity-title">{activity.title}</h1>
+                <p className="activity-reading">{activity.content}</p>
                 {activity.kind === 'CODING' && user ? (
                   <Suspense
                     fallback={<p role="status">Carregando editor...</p>}
@@ -877,6 +962,40 @@ export function LearningScreen() {
                 )}
                 {activity.kind === 'MULTIPLE_CHOICE' && !user && (
                   <p>Entre para responder à atividade.</p>
+                )}
+                {routeTrackId && (previousActivity || nextActivity) && (
+                  <nav
+                    className="study-navigation"
+                    aria-label="Atividades da trilha"
+                  >
+                    {previousActivity && (
+                      <a
+                        href={`/trilhas/${routeTrackId}/atividades/${previousActivity.id}`}
+                        onClick={(event) =>
+                          follow(
+                            event,
+                            `/trilhas/${routeTrackId}/atividades/${previousActivity.id}`,
+                          )
+                        }
+                      >
+                        ← Atividade anterior
+                      </a>
+                    )}
+                    {nextActivity && (
+                      <a
+                        className="study-next"
+                        href={`/trilhas/${routeTrackId}/atividades/${nextActivity.id}`}
+                        onClick={(event) =>
+                          follow(
+                            event,
+                            `/trilhas/${routeTrackId}/atividades/${nextActivity.id}`,
+                          )
+                        }
+                      >
+                        Próxima atividade →
+                      </a>
+                    )}
+                  </nav>
                 )}
               </article>
             </div>
@@ -965,6 +1084,7 @@ export function LearningScreen() {
             <AcademicTestPlan
               key={`plan:${user.id}`}
               view={path === '/turmas' ? 'classrooms' : 'plans'}
+              onPlanLoaded={setEffectivePlan}
               beforePlanChange={async () => {
                 if (assessmentDirty || assessmentBusy) {
                   window.alert(

@@ -4,6 +4,7 @@ import {
   Get,
   HttpCode,
   Inject,
+  Patch,
   Post,
   Req,
   Res,
@@ -25,14 +26,17 @@ import {
   EmailDto,
   LoginDto,
   MessageDto,
+  ProfileDto,
   RegisterDto,
   RegistrationDto,
   ResetPasswordDto,
   UserDto,
+  UpdateProfileDto,
   VerificationTokenDto,
 } from './auth.dto';
 import { AuthRateGuard, OriginGuard } from './auth.guards';
 import { cookieName, sessionToken } from './session-cookie';
+import { SessionGuard, type AuthenticatedRequest } from './session.guard';
 
 @ApiTags('auth')
 @UseGuards(OriginGuard, AuthRateGuard)
@@ -92,6 +96,24 @@ export class AuthController {
   @ApiUnauthorizedResponse()
   async me(@Req() req: Request): Promise<UserDto> {
     return (await this.auth.authenticate(sessionToken(req))).user;
+  }
+
+  @Get('profile')
+  @UseGuards(SessionGuard)
+  @ApiOkResponse({ type: ProfileDto })
+  profile(@Req() req: AuthenticatedRequest): Promise<ProfileDto> {
+    return this.auth.profile(req.auth.user.id);
+  }
+
+  @Patch('profile')
+  @UseGuards(SessionGuard)
+  @ApiOkResponse({ type: ProfileDto })
+  @ApiBadRequestResponse()
+  updateProfile(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: UpdateProfileDto,
+  ): Promise<ProfileDto> {
+    return this.auth.updateProfile(req.auth.user.id, body);
   }
 
   @Post('logout')

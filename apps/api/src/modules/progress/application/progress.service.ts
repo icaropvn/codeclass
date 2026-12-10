@@ -107,6 +107,39 @@ export class ProgressService {
     return { days: rows[0]?.days ?? 0 };
   }
 
+  async studyStats(userId: string, timeZone: string) {
+    await validateTimeZone(this.prisma, timeZone);
+    const [rows, tracks] = await Promise.all([
+      this.prisma.$queryRaw<
+        Array<{ lessons: number; exercises: number; studyDays: number }>
+      >`
+        WITH completions AS (
+          SELECT a.kind, c."completedAt"
+          FROM "ActivityCompletion" c
+          JOIN "Activity" a ON a.id = c."activityId"
+          WHERE c."userId" = ${userId}::uuid
+        ), study_days AS (
+          SELECT ("completedAt" AT TIME ZONE 'UTC' AT TIME ZONE ${timeZone})::date AS day
+          FROM completions
+          UNION
+          SELECT ("createdAt" AT TIME ZONE 'UTC' AT TIME ZONE ${timeZone})::date AS day
+          FROM "Submission" WHERE "rewardEligible" = true AND "userId" = ${userId}::uuid
+        )
+        SELECT count(*) FILTER (WHERE kind = 'THEORY')::int AS lessons,
+          count(*) FILTER (WHERE kind <> 'THEORY')::int AS exercises,
+          (SELECT count(*)::int FROM study_days) AS "studyDays"
+        FROM completions
+      `,
+      this.trackCompletion(userId),
+    ]);
+    return {
+      ...rows[0],
+      tracks: tracks.filter(
+        ({ total, completed }) => total > 0 && completed === total,
+      ).length,
+    };
+  }
+
   private async requireActivity(
     userId: string,
     trackId: string,

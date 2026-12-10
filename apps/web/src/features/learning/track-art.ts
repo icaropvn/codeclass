@@ -1,6 +1,8 @@
 import trackCover from '../../assets/capa-trilha-fundamentos-c.webp';
 import memoryCover from '../../assets/capa-trilha-ponteiros-e-memoria.webp';
 import structuresCover from '../../assets/capa-trilha-estruturas-de-dados.webp';
+import filesCover from '../../assets/capa-trilha-arquivos-c.webp';
+import functionsCover from '../../assets/capa-trilha-funcoes-c.webp';
 import trackArt from '../../assets/trilha-fundamentos-c.webp';
 import memoryArt from '../../assets/trilha-ponteiros-e-memoria.webp';
 import structuresArt from '../../assets/trilha-estruturas-de-dados.webp';
@@ -23,6 +25,8 @@ const subjectArt: Record<string, string> = {
 };
 const covers: Record<string, string> = {
   ...subjectArt,
+  'arquivos em c': filesCover,
+  'funções e modularização em c': functionsCover,
   'memória dinâmica em c': memoryCover,
   'pilhas e filas em c': structuresCover,
 };

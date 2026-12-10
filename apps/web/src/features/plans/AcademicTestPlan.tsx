@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../../shared/api/client';
 import type { components } from '../../shared/api/schema';
 import { ClassroomsPanel } from '../classrooms/ClassroomsPanel';
+import type { LearningPlan as PlanName } from './plan-names';
 import entusiasta from '../../assets/plano-entusiasta.webp';
 import estudante from '../../assets/plano-estudante.webp';
 import academico from '../../assets/plano-academico.webp';
@@ -18,10 +19,12 @@ type LearningPlan = components['schemas']['LearningPlanDto'];
 export function AcademicTestPlan({
   beforePlanChange,
   onPlanChanged,
+  onPlanLoaded,
   view,
 }: {
   beforePlanChange: () => Promise<boolean>;
   onPlanChanged: () => void;
+  onPlanLoaded: (plan: PlanName | null) => void;
   view: 'plans' | 'classrooms';
 }) {
   const [plan, setPlan] = useState<Plan | null>(null);
@@ -49,16 +52,20 @@ export function AcademicTestPlan({
           setPlan(academic.data);
           setLearning(personal.data);
           setSelected(personal.data.plan);
+          onPlanLoaded(personal.data.plan);
           setError(false);
         }
       })
       .catch(() => {
-        if (active) setError(true);
+        if (active) {
+          setError(true);
+          onPlanLoaded(null);
+        }
       });
     return () => {
       active = false;
     };
-  }, [retry]);
+  }, [retry, onPlanLoaded]);
 
   async function change(active: boolean) {
     if (!(await beforePlanChange())) return;
@@ -89,6 +96,7 @@ export function AcademicTestPlan({
       });
       if (!response.ok || !data) throw new Error('Plano indisponível');
       setLearning(data);
+      onPlanLoaded(data.plan);
       setPlan({ available: data.available, active: data.plan === 'ACADEMICO' });
       onPlanChanged();
     } catch {

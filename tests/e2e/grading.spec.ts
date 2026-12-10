@@ -239,7 +239,12 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
     await page.getByRole('link', { name: 'Desempenho', exact: true }).click();
     await expect(progress).toContainText('20 XP');
     await expect(progress).toContainText('20 pontos');
-    await expect(progress).toContainText('2 atividades concluídas');
+    await expect(
+      progress
+        .locator('dl > div')
+        .filter({ hasText: 'Atividades concluídas' })
+        .getByRole('definition'),
+    ).toHaveText('2');
     await expect(progress).toContainText(
       /Tempo ativo médio estimado: \d+ s \(1 atividade\)/,
     );

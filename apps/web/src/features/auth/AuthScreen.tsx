@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import { api } from '../../shared/api/client';
 import type { components } from '../../shared/api/schema';
 
@@ -13,6 +13,7 @@ export function AuthScreen({
   disableActions,
   onAuthLink,
   onSignedIn,
+  signedInView,
 }: {
   user: User | null;
   onUserChange: (user: User | null) => void;
@@ -20,6 +21,7 @@ export function AuthScreen({
   disableActions: boolean;
   onAuthLink: () => void;
   onSignedIn: () => void;
+  signedInView: ReactNode;
 }) {
   const [resetToken, setResetToken] = useState(() =>
     new URLSearchParams(window.location.hash.slice(1)).get('redefinir-senha'),
@@ -176,16 +178,19 @@ export function AuthScreen({
 
   if (user && mode !== 'reset' && mode !== 'verify')
     return (
-      <section aria-label="Conta">
-        <p>
-          Conectado como {user.name} ({user.email}).
-        </p>
-        <button disabled={busy || disableActions} onClick={() => void logout()}>
-          Sair
-        </button>
-        {error && <p role="alert">{error}</p>}
-        {message && <p role="status">{message}</p>}
-      </section>
+      <div className="profile-session">
+        {signedInView}
+        <div className="profile-session-actions">
+          <button
+            disabled={busy || disableActions}
+            onClick={() => void logout()}
+          >
+            Sair
+          </button>
+          {error && <p role="alert">{error}</p>}
+          {message && <p role="status">{message}</p>}
+        </div>
+      </div>
     );
 
   return (

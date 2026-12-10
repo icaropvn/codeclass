@@ -187,8 +187,10 @@ export class SelectionsService {
   }
   achievements(userId: string) {
     return this.prisma.$transaction(async (tx) => {
-      if (!(await tx.user.count({ where: { id: userId } })))
-        throw new NotFoundException();
+      const users = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM "User" WHERE id = ${userId}::uuid FOR KEY SHARE
+      `;
+      if (!users.length) throw new NotFoundException();
       await awardAchievements(tx, userId);
       return tx.userAchievement.findMany({
         where: { userId },

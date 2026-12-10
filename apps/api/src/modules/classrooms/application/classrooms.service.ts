@@ -138,10 +138,14 @@ export class ClassroomsService {
     return { message: 'Turma excluída.' };
   }
 
-  async invite(userId: string, classroomId: string, email: string) {
+  async invite(
+    userId: string,
+    classroomId: string,
+    recipient: { email: string } | { code: string },
+  ) {
     const token = newToken();
     const hash = tokenHash(token);
-    const classroom = await this.prisma.$transaction(async (tx) => {
+    const { name, email } = await this.prisma.$transaction(async (tx) => {
       const users = await tx.$queryRaw<Array<{ academicTestActive: boolean }>>`
         SELECT "academicTestActive" FROM "User" WHERE id = ${userId}::uuid FOR UPDATE
       `;
@@ -153,17 +157,29 @@ export class ClassroomsService {
       });
       if (!owned) throw new NotFoundException('Turma não encontrada.');
       if (owned.archivedAt) throw new ConflictException('Turma arquivada.');
+      const email =
+        'email' in recipient
+          ? recipient.email
+          : (
+              await tx.user.findUnique({
+                where: {
+                  inviteCode: recipient.code,
+                  emailVerifiedAt: { not: null },
+                },
+                select: { email: true },
+              })
+            )?.email;
+      if (!email)
+        throw new NotFoundException('Código de convite não encontrado.');
       const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
       await tx.classroomInvitation.upsert({
         where: { classroomId_email: { classroomId, email } },
         create: { classroomId, email, tokenHash: hash, expiresAt },
         update: { tokenHash: hash, expiresAt, createdAt: new Date() },
       });
-      return owned;
+      return { name: owned.name, email };
     });
-    if (
-      !(await this.mail.sendClassroomInvitation(email, token, classroom.name))
-    ) {
+    if (!(await this.mail.sendClassroomInvitation(email, token, name))) {
       await this.prisma.classroomInvitation.deleteMany({
         where: { tokenHash: hash },
       });

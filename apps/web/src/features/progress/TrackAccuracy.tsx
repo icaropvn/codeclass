@@ -31,7 +31,7 @@ export function TrackAccuracy({ revision }: { revision: number }) {
       {!items && !error && <p>Carregando taxas...</p>}
       {items?.length === 0 && <p>Sem resultados para calcular a taxa.</p>}
       {items && items.length > 0 && (
-        <ul>
+        <ul className="track-metrics">
           {items.map((item) => (
             <li key={item.trackId}>
               {item.trackTitle}: {item.accuracyPercent.toLocaleString('pt-BR')}%

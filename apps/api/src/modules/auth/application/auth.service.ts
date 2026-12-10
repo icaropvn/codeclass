@@ -20,6 +20,12 @@ const sessionDuration = 7 * 24 * 60 * 60 * 1000;
 const resetDuration = 30 * 60 * 1000;
 const verificationDuration = 24 * 60 * 60 * 1000;
 const userFields = { id: true, name: true, email: true } as const;
+const profileFields = {
+  ...userFields,
+  bio: true,
+  avatar: true,
+  inviteCode: true,
+} as const;
 
 @Injectable()
 export class AuthService {
@@ -116,6 +122,44 @@ export class AuthService {
 
   async logout(sessionId: string) {
     await this.prisma.authSession.deleteMany({ where: { id: sessionId } });
+  }
+
+  async profile(userId: string) {
+    const profile = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: profileFields,
+    });
+    if (!profile) throw new UnauthorizedException('Sessão inválida.');
+    return profile;
+  }
+
+  async updateProfile(
+    userId: string,
+    profile: { name: string; bio: string; avatar?: string | null },
+  ) {
+    if (profile.avatar) {
+      const base64 = profile.avatar.slice('data:image/jpeg;base64,'.length);
+      const bytes = Buffer.from(base64, 'base64');
+      if (
+        bytes.length < 5 ||
+        bytes[0] !== 0xff ||
+        bytes[1] !== 0xd8 ||
+        bytes[2] !== 0xff ||
+        bytes.at(-2) !== 0xff ||
+        bytes.at(-1) !== 0xd9 ||
+        bytes.toString('base64') !== base64
+      )
+        throw new BadRequestException('Foto de perfil inválida.');
+    }
+    return this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        name: profile.name.trim(),
+        bio: profile.bio.trim(),
+        avatar: profile.avatar,
+      },
+      select: profileFields,
+    });
   }
 
   async requestEmailVerification(email: string): Promise<boolean> {

@@ -48,6 +48,7 @@ import {
   ArchiveClassroomDto,
   CreateAssignmentDto,
   CreateClassroomDto,
+  InviteByCodeDto,
 } from './classrooms.dto';
 import { EmailDto, MessageDto } from '../../auth/presentation/auth.dto';
 import { TimeZoneQueryDto } from '../../../platform/presentation/time-zone.dto';
@@ -161,7 +162,21 @@ export class ClassroomsController {
     classroomId: string,
     @Body() body: EmailDto,
   ): Promise<MessageDto> {
-    return this.classrooms.invite(req.auth.user.id, classroomId, body.email);
+    return this.classrooms.invite(req.auth.user.id, classroomId, body);
+  }
+
+  @Post(':classroomId/invitations/by-code')
+  @Header('Cache-Control', 'no-store')
+  @ApiCreatedResponse({ type: MessageDto })
+  @ApiUnauthorizedResponse()
+  @ApiForbiddenResponse()
+  inviteByCode(
+    @Req() req: AuthenticatedRequest,
+    @Param('classroomId', new ParseUUIDPipe({ version: '4' }))
+    classroomId: string,
+    @Body() body: InviteByCodeDto,
+  ): Promise<MessageDto> {
+    return this.classrooms.invite(req.auth.user.id, classroomId, body);
   }
 
   @Get(':classroomId/members')

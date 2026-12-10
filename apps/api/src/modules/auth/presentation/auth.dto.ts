@@ -1,12 +1,13 @@
 import { Transform } from 'class-transformer';
 import {
   IsEmail,
+  IsOptional,
   IsString,
   Matches,
   MaxLength,
   MinLength,
 } from 'class-validator';
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 const normalizeEmail = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim().toLowerCase() : value;
@@ -61,6 +62,32 @@ export class UserDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty() name!: string;
   @ApiProperty({ format: 'email' }) email!: string;
+}
+
+export class ProfileDto extends UserDto {
+  @ApiProperty() bio!: string;
+  @ApiProperty({ type: String, nullable: true }) avatar!: string | null;
+  @ApiProperty() inviteCode!: string;
+}
+
+export class UpdateProfileDto {
+  @ApiProperty({ maxLength: 100 })
+  @IsString()
+  @Matches(/\S/)
+  @MaxLength(100)
+  name!: string;
+
+  @ApiProperty({ maxLength: 160 })
+  @IsString()
+  @MaxLength(160)
+  bio!: string;
+
+  @ApiPropertyOptional({ type: String, nullable: true, maxLength: 80000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(80000)
+  @Matches(/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/)
+  avatar?: string | null;
 }
 
 export class RegistrationDto extends UserDto {

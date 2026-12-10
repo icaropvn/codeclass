@@ -3,10 +3,11 @@ import { Client } from 'pg';
 import { expect, test, type BrowserContext } from '@playwright/test';
 import { SMTPServer } from 'smtp-server';
 
-test('aluno cria conta, entra, sai e recupera senha', async ({
+test('aluno administra a conta e recebe convites por e-mail e código', async ({
   page,
   browser,
-}) => {
+}, testInfo) => {
+  test.setTimeout(60_000);
   const email = `${randomUUID()}@example.test`;
   const studentEmail = `${randomUUID()}@example.test`;
   const password = 'Senha de teste longa e segura';
@@ -56,6 +57,7 @@ test('aluno cria conta, entra, sai e recupera senha', async ({
   const client = new Client({ connectionString: database.toString() });
   await client.connect();
   try {
+    expect((await page.request.get('/api/auth/profile')).status()).toBe(401);
     await page.goto('/conta');
     await page.getByRole('button', { name: 'Criar conta' }).click();
     await page.getByLabel('Nome').fill('Aluno de teste');
@@ -74,7 +76,59 @@ test('aluno cria conta, entra, sai e recupera senha', async ({
     await expect(page.locator('.sidebar-user')).toContainText('Aluno de teste');
     await page.reload();
     await expect(page.locator('.sidebar-user')).toContainText('Aluno de teste');
-    await page.getByRole('link', { name: 'Conta', exact: true }).click();
+    await page.getByRole('link', { name: 'Meu perfil', exact: true }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Meu perfil' }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('link', { name: 'Plano Entusiasta' }),
+    ).toBeVisible();
+    const inviteCode = page.locator('.profile-code-row code');
+    await expect(inviteCode).toHaveText(/^CC-[0-9A-F]{20}$/);
+    const originalCode = await inviteCode.textContent();
+    await page.getByRole('button', { name: 'Editar perfil' }).click();
+    const profileEditor = page.getByRole('dialog', { name: 'Editar perfil' });
+    await profileEditor.getByLabel('Nome de exibição').fill('Estudante de C');
+    await profileEditor.getByLabel('Bio').fill('Praticando algoritmos em C.');
+    await profileEditor
+      .getByLabel('Foto do perfil')
+      .setInputFiles('apps/web/src/assets/trilha-fundamentos-c.webp');
+    await profileEditor
+      .getByRole('button', { name: 'Salvar alterações' })
+      .click();
+    await expect(profileEditor).toHaveCount(0);
+    await expect(page.locator('.sidebar-user')).toContainText('Estudante de C');
+    await page.reload();
+    await expect(page.getByText('Praticando algoritmos em C.')).toBeVisible();
+    await expect(page.locator('.profile-person img')).toHaveAttribute(
+      'src',
+      /^data:image\/jpeg;base64,/,
+    );
+    await expect(inviteCode).toHaveText(originalCode!);
+    await expect(
+      page.getByRole('region', { name: 'Estatísticas de estudo' }),
+    ).toContainText('Dias de estudo');
+    await expect(page.getByText('Nenhuma medalha conquistada')).toBeVisible();
+    await page.screenshot({
+      path: testInfo.outputPath('perfil-desktop.png'),
+      fullPage: true,
+    });
+    const originalViewport = page.viewportSize();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+      .toBe(390);
+    await page.screenshot({
+      path: testInfo.outputPath('perfil-celular.png'),
+      fullPage: true,
+    });
+    if (originalViewport) await page.setViewportSize(originalViewport);
+    await page.getByRole('button', { name: 'Copiar código' }).click();
+    await expect(
+      page
+        .getByRole('region', { name: 'Meu código de convite' })
+        .getByRole('status'),
+    ).toHaveText(/Código copiado|Copie o código selecionado/);
     await page.getByRole('button', { name: 'Sair' }).click();
     await expect(page.getByRole('heading', { name: 'Entrar' })).toBeVisible();
     await page.getByRole('button', { name: 'Esqueci minha senha' }).click();
@@ -93,7 +147,7 @@ test('aluno cria conta, entra, sai e recupera senha', async ({
     await page.getByLabel('E-mail').fill(email);
     await page.getByLabel('Senha', { exact: true }).fill(newPassword);
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
-    await expect(page.locator('.sidebar-user')).toContainText('Aluno de teste');
+    await expect(page.locator('.sidebar-user')).toContainText('Estudante de C');
 
     await page.getByRole('link', { name: 'Planos', exact: true }).click();
     await page.getByRole('button', { name: 'Ativar plano de teste' }).click();
@@ -127,59 +181,100 @@ test('aluno cria conta, entra, sai e recupera senha', async ({
     await expect(classroom.getByText('Convite enviado.')).toBeVisible();
     const invitationLink = linkFromMail(studentEmail, 'convite-turma');
     expect(invitationLink).toBeTruthy();
-    await page.getByRole('link', { name: 'Conta', exact: true }).click();
-    await page.getByRole('button', { name: 'Sair' }).click();
-    await page.goto(invitationLink!);
+    studentContext = await browser.newContext({
+      baseURL: 'http://127.0.0.1:5174',
+    });
+    const studentPage = await studentContext.newPage();
+    await studentPage.goto(invitationLink!);
     await expect(
-      page.getByText(/Entre ou crie uma conta com o e-mail convidado/),
+      studentPage.getByText(/Entre ou crie uma conta com o e-mail convidado/),
     ).toBeVisible();
-    await page.getByRole('link', { name: 'Entrar', exact: true }).click();
-    await page.getByRole('button', { name: 'Criar conta' }).click();
-    await page.getByLabel('Nome').fill('Aluno convidado');
-    await page.getByLabel('E-mail').fill(studentEmail);
-    await page.getByLabel('Senha', { exact: true }).fill(password);
-    await page.getByRole('button', { name: 'Cadastrar' }).click();
-    await expect(page.getByRole('status')).toContainText('Conta criada');
+    await studentPage
+      .getByRole('link', { name: 'Entrar', exact: true })
+      .click();
+    await studentPage.getByRole('button', { name: 'Criar conta' }).click();
+    await studentPage.getByLabel('Nome').fill('Aluno convidado');
+    await studentPage.getByLabel('E-mail').fill(studentEmail);
+    await studentPage.getByLabel('Senha', { exact: true }).fill(password);
+    await studentPage.getByRole('button', { name: 'Cadastrar' }).click();
+    await expect(studentPage.getByRole('status')).toContainText('Conta criada');
     const studentVerificationLink = linkFromMail(
       studentEmail,
       'confirmar-email',
     );
     expect(studentVerificationLink).toBeTruthy();
-    await page.goto(studentVerificationLink!);
-    await page.getByRole('button', { name: 'Confirmar e-mail' }).click();
-    await expect(page.getByRole('status')).toContainText('E-mail confirmado');
-    await page.goto(invitationLink!);
-    await page.getByRole('link', { name: 'Entrar', exact: true }).click();
-    await page.getByLabel('E-mail').fill(studentEmail);
-    await page.getByLabel('Senha', { exact: true }).fill(password);
-    await page.getByRole('button', { name: 'Entrar', exact: true }).click();
-    await page.getByRole('button', { name: 'Aceitar convite' }).click();
+    await studentPage.goto(studentVerificationLink!);
+    await studentPage.getByRole('button', { name: 'Confirmar e-mail' }).click();
+    await expect(studentPage.getByRole('status')).toContainText(
+      'E-mail confirmado',
+    );
+    await studentPage.goto(invitationLink!);
+    await studentPage
+      .getByRole('link', { name: 'Entrar', exact: true })
+      .click();
+    await studentPage.getByLabel('E-mail').fill(studentEmail);
+    await studentPage.getByLabel('Senha', { exact: true }).fill(password);
+    await studentPage
+      .getByRole('button', { name: 'Entrar', exact: true })
+      .click();
+    await studentPage
+      .getByRole('button', { name: 'Aceitar convite' })
+      .waitFor();
+    const studentProfile = await studentPage.request.get('/api/auth/profile');
+    expect(studentProfile.ok()).toBe(true);
+    const { inviteCode: studentCode } = await studentProfile.json();
+    expect(studentCode).toMatch(/^CC-[0-9A-F]{20}$/);
+    expect(studentCode).not.toBe(originalCode);
+    await classroom
+      .getByRole('button', { name: 'Usar código de convite' })
+      .click();
+    await classroom.getByLabel('Código de convite do aluno').fill(studentCode);
+    await classroom.getByRole('button', { name: 'Convidar aluno' }).click();
+    await expect(classroom.getByText('Convite enviado.')).toBeVisible();
+    const invitationByCode = linkFromMail(studentEmail, 'convite-turma');
+    expect(invitationByCode).toBeTruthy();
+    expect(invitationByCode).not.toBe(invitationLink);
+    await studentPage.goto(invitationByCode!);
+    await studentPage.getByRole('button', { name: 'Aceitar convite' }).click();
     await expect(
-      page.getByRole('region', { name: 'Turmas como aluno' }),
+      studentPage.getByRole('region', { name: 'Turmas como aluno' }),
     ).toContainText('Turma convite');
-    const studentClasses = page.getByRole('region', {
+    const studentClasses = studentPage.getByRole('region', {
       name: 'Turmas como aluno',
     });
     await expect(studentClasses).toContainText('Pendente');
     await studentClasses
       .getByRole('button', { name: 'Abrir atividade' })
       .click();
-    await page.getByRole('button', { name: 'Marcar como concluída' }).click();
+    await studentPage
+      .getByRole('button', { name: 'Marcar como concluída' })
+      .click();
     await expect(
-      page.getByRole('region', { name: 'Conclusão da atividade' }),
+      studentPage.getByRole('region', { name: 'Conclusão da atividade' }),
     ).toContainText('Atividade concluída.');
-    await page.getByRole('link', { name: 'Turmas', exact: true }).click();
+    await studentPage
+      .getByRole('link', { name: 'Turmas', exact: true })
+      .click();
     await expect(studentClasses).toContainText('Concluída');
-    await page.reload();
+    await studentPage.reload();
     await expect(
-      page.getByRole('region', { name: 'Turmas como aluno' }),
+      studentPage.getByRole('region', { name: 'Turmas como aluno' }),
     ).toContainText('Turma convite');
-    await page.getByRole('link', { name: 'Conta', exact: true }).click();
-    await page.getByRole('button', { name: 'Sair' }).click();
-    await page.getByLabel('E-mail').fill(email);
-    await page.getByLabel('Senha', { exact: true }).fill(newPassword);
-    await page.getByRole('button', { name: 'Entrar', exact: true }).click();
-    await page.getByRole('link', { name: 'Turmas', exact: true }).click();
+    await studentPage
+      .getByRole('link', { name: 'Meu perfil', exact: true })
+      .click();
+    await expect(
+      studentPage
+        .getByRole('region', { name: 'Medalhas conquistadas' })
+        .getByText('Primeira atividade', { exact: true }),
+    ).toBeVisible();
+    await expect(
+      studentPage
+        .getByRole('region', { name: 'Estatísticas de estudo' })
+        .locator('dl > div')
+        .filter({ hasText: 'Lições concluídas' })
+        .getByRole('definition'),
+    ).toHaveText('1');
     await classroom.getByRole('button', { name: 'Consultar alunos' }).click();
     await expect(classroom).toContainText(studentEmail);
     const student = classroom
@@ -232,16 +327,6 @@ test('aluno cria conta, entra, sai e recupera senha', async ({
     await expect(student).toContainText(
       'Nenhuma tentativa registrada após a entrada e atribuição.',
     );
-    studentContext = await browser.newContext({
-      baseURL: 'http://127.0.0.1:5174',
-    });
-    const studentPage = await studentContext.newPage();
-    await studentPage.goto('/conta');
-    await studentPage.getByLabel('E-mail').fill(studentEmail);
-    await studentPage.getByLabel('Senha', { exact: true }).fill(password);
-    await studentPage
-      .getByRole('button', { name: 'Entrar', exact: true })
-      .click();
     await studentPage
       .getByRole('link', { name: 'Turmas', exact: true })
       .click();

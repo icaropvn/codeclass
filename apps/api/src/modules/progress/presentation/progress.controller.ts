@@ -39,6 +39,7 @@ import {
   TrackAccuracyDto,
   TrackCompletionDto,
   StreakDto,
+  StudyStatsDto,
 } from './progress.dto';
 
 @ApiTags('progress')
@@ -109,6 +110,18 @@ export class ProgressController {
     @Query() query: TimeZoneQueryDto,
   ): Promise<StreakDto> {
     return this.progress.streak(req.auth.user.id, query.timeZone);
+  }
+
+  @Get('progress/study-stats')
+  @Header('Cache-Control', 'no-store')
+  @ApiOkResponse({ type: StudyStatsDto })
+  @ApiBadRequestResponse()
+  @ApiUnauthorizedResponse()
+  studyStats(
+    @Req() req: AuthenticatedRequest,
+    @Query() query: TimeZoneQueryDto,
+  ): Promise<StudyStatsDto> {
+    return this.progress.studyStats(req.auth.user.id, query.timeZone);
   }
 
   @Get('progress/history')

@@ -2,13 +2,10 @@ import { useEffect, useState } from 'react';
 import { api } from '../../shared/api/client';
 import { Icon } from '../../shared/ui/Icon';
 import type { components } from '../../shared/api/schema';
+import { achievementNames } from './achievement-names';
 
 type Challenge = components['schemas']['ChallengeResultDto'];
 type Achievement = components['schemas']['AchievementDto'];
-const achievementNames: Record<string, string> = {
-  FIRST_ACTIVITY: 'Primeira atividade',
-  FIRST_TRACK: 'Primeira trilha',
-};
 
 export function ChallengesPanel({ revision }: { revision: number }) {
   const [challenges, setChallenges] = useState<Challenge[] | null>(null);
@@ -68,7 +65,17 @@ export function ChallengesPanel({ revision }: { revision: number }) {
           ) : (
             <div className="cards-grid challenge-grid">
               {challenges.map((item) => (
-                <div className="info-card" key={item.id}>
+                <article
+                  className={
+                    item.completed === item.activityIds.length
+                      ? 'info-card challenge-complete'
+                      : 'info-card'
+                  }
+                  key={item.id}
+                >
+                  <small>
+                    Até {new Date(item.endsAt).toLocaleString('pt-BR')}
+                  </small>
                   <h4>{item.title}</h4>
                   <p>
                     {item.completed} de {item.activityIds.length} atividades
@@ -79,10 +86,7 @@ export function ChallengesPanel({ revision }: { revision: number }) {
                     value={item.completed}
                     aria-label={`Progresso em ${item.title}`}
                   />
-                  <small>
-                    Até {new Date(item.endsAt).toLocaleString('pt-BR')}
-                  </small>
-                </div>
+                </article>
               ))}
             </div>
           )}
@@ -98,13 +102,16 @@ export function ChallengesPanel({ revision }: { revision: number }) {
           ) : (
             <div className="cards-grid">
               {achievements.map((item) => (
-                <div className="info-card" key={item.key}>
-                  <strong>{achievementNames[item.key] ?? item.key}</strong>
-                  <p>
-                    Conquistada em{' '}
-                    {new Date(item.awardedAt).toLocaleDateString('pt-BR')}
-                  </p>
-                </div>
+                <article className="info-card achievement-card" key={item.key}>
+                  <Icon name="medal" />
+                  <div>
+                    <h4>{achievementNames[item.key] ?? item.key}</h4>
+                    <p>
+                      Conquistada em{' '}
+                      {new Date(item.awardedAt).toLocaleDateString('pt-BR')}
+                    </p>
+                  </div>
+                </article>
               ))}
             </div>
           )}

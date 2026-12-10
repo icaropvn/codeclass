@@ -100,9 +100,9 @@ test('imagens dos temas aparecem no catálogo, na trilha e no início', async ({
   page,
 }) => {
   const subjects = [
-    ['Arquivos em C', 'trilha-arquivos-c.png'],
+    ['Arquivos em C', 'capa-trilha-arquivos-c.webp'],
     ['Busca e ordenação em C', 'trilha-busca-ordenacao-c.png'],
-    ['Funções e modularização em C', 'trilha-funcoes-modularizacao-c.png'],
+    ['Funções e modularização em C', 'capa-trilha-funcoes-c.webp'],
     ['Ponteiros em C', 'trilha-ponteiros-c.png'],
     ['Strings em C', 'trilha-strings-em-c.png'],
     ['Structs e registros em C', 'trilha-struct-registros-c.png'],
@@ -143,7 +143,7 @@ test('imagens dos temas aparecem no catálogo, na trilha e no início', async ({
   await page.getByRole('button', { name: 'Ver trilha Arquivos em C' }).click();
   await expect(page.locator('.track-detail-header img')).toHaveAttribute(
     'src',
-    /trilha-arquivos-c\.png/,
+    /capa-trilha-arquivos-c\.webp/,
   );
   await page.goto('/');
   await expect(page.locator('.home-track img').first()).toHaveAttribute(
@@ -252,7 +252,7 @@ test('prova preserva alterações locais e impede encerramento até salvar', asy
     page.getByRole('button', { name: 'Encerrar prova' }),
   ).toBeDisabled();
   page.once('dialog', (dialog) => dialog.dismiss());
-  await page.getByRole('link', { name: 'Conta', exact: true }).click();
+  await page.getByRole('link', { name: 'Meu perfil', exact: true }).click();
   await expect(page.getByLabel('B', { exact: true })).toBeChecked();
   await page.getByRole('button', { name: 'Salvar resposta' }).click();
   expect(answer).toBe('1');
@@ -647,6 +647,30 @@ test('menu móvel permite navegar e fechar com Escape', async ({ page }) => {
   await expect(
     page.getByRole('button', { name: 'Abrir menu' }),
   ).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('respeita a preferência por movimento reduzido nas telas e no menu', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await mockApi(page);
+  await page.goto('/');
+  const welcome = page.locator('.home-welcome');
+  await expect(welcome).not.toHaveCSS('animation-name', 'none');
+  await page.getByRole('button', { name: 'Abrir menu' }).click();
+  const menu = page.locator('#sidebar');
+  await expect(menu).not.toHaveCSS('animation-name', 'none');
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(welcome).toHaveCSS('animation-name', 'none');
+  await expect(menu).toHaveCSS('animation-name', 'none');
+  await page.getByRole('link', { name: 'Trilhas', exact: true }).click();
+  await expect(page).toHaveURL(/\/trilhas$/);
+  await expect(page.locator('#catalogo header')).toHaveCSS(
+    'animation-name',
+    'none',
+  );
 });
 
 test('assinatura é carregada ao entrar na tela e não em páginas ocultas', async ({

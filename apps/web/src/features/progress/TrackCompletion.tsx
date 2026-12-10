@@ -31,7 +31,7 @@ export function TrackCompletion({ revision }: { revision: number }) {
       {!tracks && !error && <p>Carregando progresso das trilhas...</p>}
       {tracks?.length === 0 && <p>Nenhuma trilha disponível.</p>}
       {tracks && tracks.length > 0 && (
-        <ul>
+        <ul className="track-metrics">
           {tracks.map((item) => (
             <li key={item.trackId}>
               {item.trackTitle}:{' '}

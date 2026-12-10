@@ -97,6 +97,9 @@ model Activity {
 model User {
   id                     String        @id @default(uuid()) @db.Uuid
   name                   String        @db.VarChar(100)
+  bio                    String        @default("") @db.VarChar(160)
+  avatar                 String?
+  inviteCode             String        @unique @default(dbgenerated("('CC-' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 20)))")) @db.VarChar(23)
   email                  String        @unique @db.VarChar(254)
   passwordHash           String
   authVersion            Int           @default(0)

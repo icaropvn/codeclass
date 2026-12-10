@@ -97,7 +97,13 @@ export function SubscriptionPanel({
         </span>
       </div>
       <div className="plan-cards">
-        <article className="plan-card">
+        <article
+          className={
+            status?.plan === 'ENTUSIASTA'
+              ? 'plan-card plan-current'
+              : 'plan-card'
+          }
+        >
           <div className="plan-cover">
             <img src={entusiasta} alt="" />
           </div>
@@ -109,7 +115,13 @@ export function SubscriptionPanel({
             </ul>
           </div>
         </article>
-        <article className="plan-card">
+        <article
+          className={
+            status?.plan === 'ESTUDANTE' && status.status === 'active'
+              ? 'plan-card plan-current'
+              : 'plan-card'
+          }
+        >
           <div className="plan-cover">
             <img src={estudante} alt="" />
           </div>
@@ -121,7 +133,13 @@ export function SubscriptionPanel({
             </ul>
           </div>
         </article>
-        <article className="plan-card">
+        <article
+          className={
+            status?.plan === 'ACADEMICO' && status.status === 'active'
+              ? 'plan-card plan-current'
+              : 'plan-card'
+          }
+        >
           <div className="plan-cover">
             <img src={academico} alt="" />
           </div>

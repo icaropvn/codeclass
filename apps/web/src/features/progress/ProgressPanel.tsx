@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../shared/api/client';
-import { Icon } from '../../shared/ui/Icon';
 import type { components } from '../../shared/api/schema';
 import { ProgressHistory } from './ProgressHistory';
 import { TrackAccuracy } from './TrackAccuracy';
@@ -43,36 +42,26 @@ export function ProgressPanel({
 
   return (
     <section className="progress-panel" aria-labelledby="progress-title">
-      <div className="panel-heading">
-        <div>
-          <p className="panel-kicker">Sua evolução</p>
-          <h2 id="progress-title">Seu progresso</h2>
-          <p>Acompanhe suas atividades e seus estudos.</p>
-        </div>
-        <span className="panel-icon" aria-hidden="true">
-          <Icon name="chart" />
-        </span>
-      </div>
+      <h2 id="progress-title">Seu progresso</h2>
       {summary && (
-        <div className="stats-grid">
-          <div className="info-card">
-            <span>Nível</span>
-            <strong>Nível {summary.level}</strong>
+        <dl className="progress-metrics">
+          <div>
+            <dt>Nível</dt>
+            <dd>{summary.level}</dd>
           </div>
-          <div className="info-card">
-            <span>Experiência</span>
-            <strong>{summary.xp} XP</strong>
+          <div>
+            <dt>Experiência</dt>
+            <dd>{summary.xp} XP</dd>
           </div>
-          <div className="info-card">
-            <span>Pontuação</span>
-            <strong>{summary.points} pontos</strong>
+          <div>
+            <dt>Pontuação</dt>
+            <dd>{summary.points} pontos</dd>
           </div>
-          <div className="info-card">
-            <span>Atividades</span>
-            <strong>{summary.completedActivityCount}</strong>{' '}
-            <small>atividades concluídas</small>
+          <div>
+            <dt>Atividades concluídas</dt>
+            <dd>{summary.completedActivityCount}</dd>
           </div>
-        </div>
+        </dl>
       )}
       {summary && (
         <p>
@@ -92,8 +81,10 @@ export function ProgressPanel({
         </p>
       )}
       {!summary && !error && <p>Carregando progresso...</p>}
-      <TrackAccuracy revision={revision} />
-      <TrackCompletion revision={revision} />
+      <div className="progress-breakdown">
+        <TrackAccuracy revision={revision} />
+        <TrackCompletion revision={revision} />
+      </div>
       <StudyStreak revision={revision} />
       <ProgressHistory
         revision={revision}

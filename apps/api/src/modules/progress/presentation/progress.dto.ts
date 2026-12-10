@@ -33,6 +33,13 @@ export class StreakDto {
   @ApiProperty({ type: 'integer' }) days!: number;
 }
 
+export class StudyStatsDto {
+  @ApiProperty({ type: 'integer' }) lessons!: number;
+  @ApiProperty({ type: 'integer' }) exercises!: number;
+  @ApiProperty({ type: 'integer' }) tracks!: number;
+  @ApiProperty({ type: 'integer' }) studyDays!: number;
+}
+
 export class ActivityCompletionDto {
   @ApiProperty() completed!: boolean;
 }

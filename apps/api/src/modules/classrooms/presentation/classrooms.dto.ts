@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import {
   IsISO8601,
   IsBoolean,
@@ -37,6 +38,16 @@ export class AcceptInvitationDto {
   @IsString()
   @Matches(/^[A-Za-z0-9_-]{43}$/)
   token!: string;
+}
+
+export class InviteByCodeDto {
+  @ApiProperty({ pattern: '^CC-[0-9A-F]{20}$' })
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
+  @IsString()
+  @Matches(/^CC-[0-9A-F]{20}$/)
+  code!: string;
 }
 
 export class ClassroomMemberDto {

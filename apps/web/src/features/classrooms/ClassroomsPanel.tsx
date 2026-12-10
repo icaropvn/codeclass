@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api } from '../../shared/api/client';
 import type { components } from '../../shared/api/schema';
+import { Icon } from '../../shared/ui/Icon';
 import { InviteStudent } from './InviteStudent';
 import { ClassroomMembers } from './ClassroomMembers';
 import { AssignActivity } from './AssignActivity';
@@ -89,8 +90,11 @@ export function ClassroomsPanel() {
           {items.map((item) => (
             <li key={item.id}>
               <strong className="classroom-name">
-                {item.name}
-                {item.archivedAt && ' (Arquivada)'}
+                <Icon name="group" />
+                <span>
+                  {item.name}
+                  {item.archivedAt && ' (Arquivada)'}
+                </span>
               </strong>
               {!item.archivedAt && (
                 <RenameClassroom
