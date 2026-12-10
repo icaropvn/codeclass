@@ -47,11 +47,17 @@ manual e verificação em `/api/health/ready`.
 - `FRONTEND_ORIGIN` recebe a origem HTTPS do site, sem barra final.
 - Gere um valor com `openssl rand -hex 32` e grave o mesmo valor em
   `PAGES_PROXY_SECRET` no Render e como segredo de produção no Pages.
-- Preencha `SMTP_HOST`, `SMTP_FROM`, `SMTP_USER` e `SMTP_PASSWORD`. Use um
-  remetente verificado e um provedor que aceite STARTTLS na porta 2525, prevista
-  no Blueprint. O Render Free bloqueia 25, 465 e 587.
+- Preencha `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, `SMTP_USER` e
+  `SMTP_PASSWORD`. O Render Free bloqueia 25, 465 e 587. Para o Resend, use
+  STARTTLS na porta 2587. Para o SendGrid, use STARTTLS na 2525.
   [Limites de SMTP no Render](https://render.com/docs/free),
+  [portas SMTP do Resend](https://resend.com/docs/send-with-smtp),
   [portas SMTP do SendGrid](https://www.twilio.com/docs/sendgrid/for-developers/sending-email/integrating-with-the-smtp-api).
+
+Para testar com Resend sem domínio próprio, use
+`SMTP_FROM=CodeClass <onboarding@resend.dev>` e cadastre-se com o e-mail da
+conta do Resend. Para enviar aos usuários, configure um remetente no seu
+[domínio verificado no Resend](https://resend.com/docs/dashboard/domains/introduction).
 
 ## 3. Cloudflare Pages
 
