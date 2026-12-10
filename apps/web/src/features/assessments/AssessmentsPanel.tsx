@@ -130,7 +130,7 @@ export function AssessmentsPanel({
     if (
       !existing &&
       !window.confirm(
-        'A prova tem uma tentativa por aluno e o prazo começa ao iniciar. Se já começou, a tentativa será retomada. Continuar?',
+        'A prova tem uma tentativa por aluno. Ao iniciar, as questões são definidas conforme seu desempenho, quando houver histórico suficiente, e o prazo começa. Continuar?',
       )
     )
       return;

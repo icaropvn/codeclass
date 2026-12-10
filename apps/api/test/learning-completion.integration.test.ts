@@ -395,6 +395,145 @@ test('prova preserva versões, retoma, encerra uma vez e não concede recompensa
   }
 });
 
+test('provas novas priorizam erros individuais com amostra suficiente e preservam tentativas iniciadas', async () => {
+  const adaptiveUser = randomUUID();
+  const adaptiveToken = randomBytes(32).toString('base64url');
+  const topicTracks: string[] = [];
+  const examIds: string[] = [];
+  async function topicActivity(title: string, position: number) {
+    const track = await prisma.learningTrack.create({
+      data: {
+        slug: `tema-prova-${randomUUID()}`,
+        title,
+        topic: title,
+        description: 'Teste',
+        position,
+        published: true,
+      },
+    });
+    topicTracks.push(track.id);
+    return prisma.activity.create({
+      data: {
+        trackId: track.id,
+        slug: 'questao-tema',
+        title,
+        content: 'Qual opção?',
+        kind: 'MULTIPLE_CHOICE',
+        choiceOptions: ['A', 'B'],
+        correctOption: 0,
+        position: 1,
+        published: true,
+      },
+    });
+  }
+  async function createExam() {
+    const response = await request('content/assessments', 0, 'POST', {
+      title: 'Prova por tema',
+      published: true,
+      activityIds: [activityId],
+      durationSeconds: 1800,
+    });
+    assert.equal(response.status, 201);
+    const { id } = await response.json();
+    examIds.push(id);
+    return id;
+  }
+  async function start(id: string, token = adaptiveToken) {
+    const response = await fetch(`${base}/api/assessments/${id}/runs`, {
+      method: 'POST',
+      headers: { cookie: `codeclass_session=${token}`, origin },
+    });
+    assert.equal(response.status, 201);
+    return response.json();
+  }
+  try {
+    await prisma.user.create({
+      data: {
+        id: adaptiveUser,
+        name: 'Aluno de prova adaptativa',
+        email: `${adaptiveUser}@example.test`,
+        passwordHash: 'fixture',
+        emailVerifiedAt: new Date(),
+        studentTestActive: true,
+        sessions: {
+          create: {
+            tokenHash: createHash('sha256').update(adaptiveToken).digest('hex'),
+            authVersion: 0,
+            expiresAt: new Date(Date.now() + 600000),
+          },
+        },
+      },
+    });
+    const weak = await topicActivity('Tema com mais erros', 935421);
+    const other = await topicActivity('Tema com menos erros', 935422);
+    const insufficient = await topicActivity(
+      'Tema com amostra insuficiente',
+      935423,
+    );
+    await prisma.submission.createMany({
+      data: (
+        [
+          { activity: weak, status: 'WRONG_ANSWER', count: 10 },
+          { activity: other, status: 'WRONG_ANSWER', count: 5 },
+          { activity: other, status: 'ACCEPTED', count: 5 },
+          { activity: insufficient, status: 'WRONG_ANSWER', count: 9 },
+          { activity: insufficient, status: 'EXECUTOR_ERROR', count: 1 },
+        ] as const
+      ).flatMap(({ activity, status, count }) =>
+        Array.from({ length: count }, () => ({
+          userId: adaptiveUser,
+          activityId: activity.id,
+          status,
+          requestKey: randomUUID(),
+          sourceCode: '',
+          activityTitle: activity.title,
+          trackTitle: activity.title,
+        })),
+      ),
+    });
+
+    const first = await createExam();
+    const editorial = await start(first, tokens[0]);
+    assert.deepEqual(
+      editorial.items.map((item: { activityId: string }) => item.activityId),
+      [activityId],
+    );
+    const [chosen, simultaneous] = await Promise.all([
+      start(first),
+      start(first),
+    ]);
+    assert.deepEqual(
+      chosen.items.map((item: { activityId: string }) => item.activityId),
+      [weak.id],
+    );
+    assert.deepEqual(simultaneous, chosen);
+    assert.equal(JSON.stringify(chosen).includes('correctOption'), false);
+
+    await prisma.submission.updateMany({
+      where: { userId: adaptiveUser, activityId: weak.id },
+      data: { status: 'ACCEPTED' },
+    });
+    assert.deepEqual(await start(first), chosen);
+    const next = await start(await createExam());
+    assert.deepEqual(
+      next.items.map((item: { activityId: string }) => item.activityId),
+      [other.id],
+    );
+  } finally {
+    await prisma.assessmentRun.deleteMany({
+      where: { assessmentId: { in: examIds } },
+    });
+    await prisma.assessment.deleteMany({ where: { id: { in: examIds } } });
+    await prisma.user.deleteMany({ where: { id: adaptiveUser } });
+    await prisma.activity.deleteMany({
+      where: { trackId: { in: topicTracks } },
+    });
+    await prisma.learningTrack.deleteMany({
+      where: { id: { in: topicTracks } },
+    });
+  }
+});
+
 test('prazo da prova é do servidor; resposta tardia recusada e encerramento recuperável', async () => {
   const response = await request('content/assessments', 0, 'POST', {
     title: 'Prova prazo',

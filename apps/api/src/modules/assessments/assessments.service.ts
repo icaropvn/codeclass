@@ -25,6 +25,13 @@ type Snapshot = {
   contentVersion: string;
   cases: Array<{ position: number; stdin: string; expectedOutput: string }>;
 };
+type AssessmentItem = {
+  position: number;
+  activity: Prisma.ActivityGetPayload<{ include: { track: true } }>;
+};
+
+const minimumTopicAttempts = 10;
+
 @Injectable()
 export class AssessmentsService implements OnModuleInit, OnModuleDestroy {
   private timer?: ReturnType<typeof setInterval>;
@@ -125,10 +132,18 @@ export class AssessmentsService implements OnModuleInit, OnModuleDestroy {
         });
         if (!assessment || !assessment.items.length)
           throw new NotFoundException('Prova não encontrada.');
-        const items = [];
         for (const item of assessment.items) {
+          await this.access.require(
+            userId,
+            item.activity.trackId,
+            item.activity.id,
+            tx,
+          );
+        }
+        const selection = await this.selectItems(tx, userId, assessment.items);
+        const items = [];
+        for (const item of selection) {
           const a = item.activity;
-          await this.access.require(userId, a.trackId, a.id, tx);
           const cases =
             a.gradingRevision === null
               ? []
@@ -192,6 +207,93 @@ export class AssessmentsService implements OnModuleInit, OnModuleDestroy {
     );
     return this.read(userId, id);
   }
+
+  private async selectItems(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    editorial: AssessmentItem[],
+  ): Promise<AssessmentItem[]> {
+    const scope = await this.access.where(userId, tx);
+    const catalog = await tx.activity.findMany({
+      where: {
+        published: true,
+        track: { published: true },
+        AND: [scope],
+        OR: [
+          { kind: 'MULTIPLE_CHOICE', correctOption: { not: null } },
+          { kind: 'CODING', gradingRevision: { not: null } },
+        ],
+      },
+      select: {
+        id: true,
+        kind: true,
+        gradingRevision: true,
+        track: { select: { topic: true } },
+        testCases: { distinct: ['revision'], select: { revision: true } },
+      },
+      orderBy: [{ track: { position: 'asc' } }, { position: 'asc' }],
+    });
+    if (!catalog.length) return editorial;
+
+    const topics = await tx.$queryRaw<Array<{ topic: string }>>`
+      SELECT t.topic
+      FROM "Submission" s
+      JOIN "Activity" a ON a.id = s."activityId"
+      JOIN "LearningTrack" t ON t.id = a."trackId"
+      WHERE s."userId" = ${userId}::uuid AND s."rewardEligible"
+        AND s."activityId" IN (${Prisma.join(catalog.map(({ id }) => Prisma.sql`${id}::uuid`))})
+        AND s.status IN ('ACCEPTED', 'WRONG_ANSWER', 'COMPILATION_ERROR', 'RUNTIME_ERROR', 'TIME_LIMIT')
+      GROUP BY t.topic
+      HAVING count(*) >= ${minimumTopicAttempts}
+        AND count(*) FILTER (WHERE s.status <> 'ACCEPTED') > 0
+      ORDER BY count(*) FILTER (WHERE s.status <> 'ACCEPTED')::numeric / count(*) DESC,
+        count(*) DESC, t.topic ASC
+    `;
+    if (!topics.length) return editorial;
+
+    const ranks = new Map(topics.map(({ topic }, index) => [topic, index]));
+    const rank = (topic: string) => ranks.get(topic) ?? topics.length;
+    const candidates = catalog
+      .filter(
+        ({ kind, track, testCases, gradingRevision }) =>
+          ranks.has(track.topic) &&
+          (kind === 'MULTIPLE_CHOICE' ||
+            testCases.some(({ revision }) => revision === gradingRevision)),
+      )
+      .sort((left, right) => rank(left.track.topic) - rank(right.track.topic));
+    const used = new Set(editorial.map(({ activity }) => activity.id));
+    const replacements = new Map<number, string>();
+    for (const { activity, position } of editorial) {
+      const candidate = candidates.find(
+        (item) =>
+          item.kind === activity.kind &&
+          !used.has(item.id) &&
+          rank(item.track.topic) < rank(activity.track.topic),
+      );
+      if (candidate) {
+        used.add(candidate.id);
+        replacements.set(position, candidate.id);
+      }
+    }
+    if (!replacements.size) return editorial;
+
+    const ids = [...replacements.values()];
+    await tx.$queryRaw`SELECT a.id FROM "Activity" a JOIN "LearningTrack" t ON t.id = a."trackId" WHERE a.id IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))}) FOR SHARE OF a,t`;
+    const activities = await tx.activity.findMany({
+      where: { id: { in: ids } },
+      include: { track: true },
+    });
+    for (const activity of activities)
+      await this.access.require(userId, activity.trackId, activity.id, tx);
+    const byId = new Map(activities.map((activity) => [activity.id, activity]));
+    return editorial.map((item) => {
+      const activity = byId.get(replacements.get(item.position) ?? '');
+      return activity?.kind === item.activity.kind
+        ? { ...item, activity }
+        : item;
+    });
+  }
+
   private async locked(
     tx: Prisma.TransactionClient,
     userId: string,
