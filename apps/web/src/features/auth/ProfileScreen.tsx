@@ -8,7 +8,7 @@ import { planNames, type LearningPlan } from '../plans/plan-names';
 import { xpPerLevel } from '../progress/level-progress';
 import { ProfileEditor } from './ProfileEditor';
 
-type User = components['schemas']['UserDto'];
+type User = components['schemas']['SessionUserDto'];
 type Profile = components['schemas']['ProfileDto'];
 type Summary = components['schemas']['ProgressSummaryDto'];
 type Stats = components['schemas']['StudyStatsDto'];

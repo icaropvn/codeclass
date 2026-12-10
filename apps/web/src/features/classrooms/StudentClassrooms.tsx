@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { api } from '../../shared/api/client';
+import { api, isAccessFailure } from '../../shared/api/client';
 import type { components } from '../../shared/api/schema';
 import { Icon } from '../../shared/ui/Icon';
 import { AssignedActivities } from './AssignedActivities';
 
 type Classroom = components['schemas']['ClassroomDto'];
+const enrollmentError = 'Não foi possível carregar suas turmas.';
 function currentToken() {
   return new URLSearchParams(window.location.hash.slice(1)).get(
     'convite-turma',
@@ -13,10 +14,12 @@ function currentToken() {
 
 export function StudentClassrooms({
   signedIn,
+  visible,
   onOpenActivity,
   onInviteLink,
 }: {
   signedIn: boolean;
+  visible: boolean;
   onOpenActivity: (trackId: string, activityId: string) => void;
   onInviteLink: () => void;
 }) {
@@ -37,24 +40,25 @@ export function StudentClassrooms({
     return () => window.removeEventListener('hashchange', changed);
   }, [onInviteLink]);
   useEffect(() => {
-    if (!signedIn) return;
+    if (!signedIn || !visible) return;
     let active = true;
-    void api
-      .GET('/api/classrooms/enrolled')
-      .then(({ data, response }) => {
+    const refresh = async () => {
+      try {
+        const { data, response } = await api.GET('/api/classrooms/enrolled');
+        if (!active) return;
+        if (isAccessFailure(response)) setItems(null);
         if (!response.ok || !data) throw new Error();
-        if (active) {
-          setItems(data);
-          setError('');
-        }
-      })
-      .catch(() => {
-        if (active) setError('Não foi possível carregar suas turmas.');
-      });
+        setItems(data);
+        setError((current) => (current === enrollmentError ? '' : current));
+      } catch {
+        if (active) setError(enrollmentError);
+      }
+    };
+    void refresh();
     return () => {
       active = false;
     };
-  }, [signedIn, revision]);
+  }, [signedIn, visible, revision]);
 
   async function accept() {
     if (!token) return;

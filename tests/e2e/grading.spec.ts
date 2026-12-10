@@ -297,6 +297,14 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
       '1 de 1 aluno concluiu. 100% de conclusão.',
     );
     await expect(classroomCompletion).toHaveAttribute('value', '1');
+    await classrooms
+      .getByRole('button', { name: 'Consultar indicadores da turma' })
+      .click();
+    await expect(classrooms).toContainText('XP das atividades atribuídas: 10');
+    await expect(classrooms).toContainText(/Semana de .+: 1 conclusões/);
+    await expect(classrooms).toContainText(
+      '33,3% de erro · 1 alunos · 3 tentativas · amostra insuficiente',
+    );
     await classrooms.getByRole('button', { name: 'Consultar alunos' }).click();
     const classroom = classrooms
       .getByRole('listitem')

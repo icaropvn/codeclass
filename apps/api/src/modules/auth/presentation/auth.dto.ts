@@ -64,6 +64,10 @@ export class UserDto {
   @ApiProperty({ format: 'email' }) email!: string;
 }
 
+export class SessionUserDto extends UserDto {
+  @ApiProperty() canManageContent!: boolean;
+}
+
 export class ProfileDto extends UserDto {
   @ApiProperty() bio!: string;
   @ApiProperty({ type: String, nullable: true }) avatar!: string | null;

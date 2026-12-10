@@ -14,8 +14,23 @@ test('administrador edita, recupera conflito e restaura versões de rascunho', a
   const email = `${randomUUID()}@example.test`;
   const userId = randomUUID();
   const token = randomBytes(32).toString('base64url');
+  const editorialEndpoints = [
+    '/api/content/activities',
+    '/api/content/tracks',
+    '/api/content/assessments',
+    '/api/content/challenges',
+    '/api/operations/status',
+  ];
   await client.connect();
   try {
+    await page.goto('/administracao');
+    await expect(
+      page.getByRole('heading', { name: 'Página não encontrada' }),
+    ).toBeVisible();
+    await expect(page.locator('a[href="/administracao"]')).toHaveCount(0);
+    for (const endpoint of editorialEndpoints) {
+      expect((await page.request.get(endpoint)).status()).toBe(401);
+    }
     await client.query(
       'INSERT INTO "LearningTrack" (id, slug, title, description, position, published, "updatedAt") VALUES ($1, $2, $3, $4, 989, false, now())',
       [trackId, trackId, 'Trilha editorial de teste', 'Teste'],
@@ -48,6 +63,12 @@ test('administrador edita, recupera conflito e restaura versões de rascunho', a
       },
     ]);
     await page.goto('/administracao');
+    await expect(
+      page.getByRole('link', { name: 'Administração' }),
+    ).toBeVisible();
+    for (const endpoint of editorialEndpoints) {
+      expect((await page.request.get(endpoint)).status()).toBe(200);
+    }
     await page
       .getByRole('button', { name: 'Carregar atividades administrativas' })
       .click();
@@ -139,6 +160,22 @@ test('administrador edita, recupera conflito e restaura versões de rascunho', a
       await page.request.get(`/api/content/activities/${created.rows[0].id}`)
     ).json();
     expect(publicEditorResponse).not.toHaveProperty('correctOption');
+
+    await client.query(
+      'UPDATE "User" SET "contentAdmin" = false WHERE id = $1',
+      [userId],
+    );
+    for (const endpoint of editorialEndpoints) {
+      expect((await page.request.get(endpoint)).status()).toBe(403);
+    }
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(
+      page.getByRole('heading', { name: 'Página não encontrada' }),
+    ).toBeVisible();
+    await expect(page.locator('a[href="/administracao"]')).toHaveCount(0);
+    await expect(
+      page.getByRole('button', { name: 'Carregar atividades administrativas' }),
+    ).toHaveCount(0);
   } finally {
     await client.query('DELETE FROM "User" WHERE email = $1', [email]);
     await client.query(

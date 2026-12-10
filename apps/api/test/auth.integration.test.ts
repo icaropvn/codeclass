@@ -383,12 +383,18 @@ test('login usa credenciais válidas, sessão opaca e cookie protegido', async (
   assert.match(setCookie, /SameSite=Strict/);
   cookie = setCookie.split(';')[0];
   const body = (await response.json()) as Record<string, unknown>;
-  assert.deepEqual(Object.keys(body).sort(), ['email', 'id', 'name']);
+  assert.deepEqual(Object.keys(body).sort(), [
+    'canManageContent',
+    'email',
+    'id',
+    'name',
+  ]);
+  assert.equal(body.canManageContent, false);
   assert.equal((await fetch(baseUrl + '/api/auth/me')).status, 401);
   const me = await fetch(baseUrl + '/api/auth/me', { headers: { cookie } });
   assert.equal(me.status, 200);
   assert.equal(me.headers.get('cache-control'), 'no-store');
-  assert.equal(((await me.json()) as { email: string }).email, email);
+  assert.deepEqual(await me.json(), body);
   const session = await prisma.authSession.findFirstOrThrow({
     where: { user: { email } },
   });

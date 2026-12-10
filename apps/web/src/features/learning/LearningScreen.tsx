@@ -32,7 +32,7 @@ import type { MouseEvent } from 'react';
 type TrackSummary = components['schemas']['TrackSummaryDto'];
 type TrackDetail = components['schemas']['TrackDetailDto'];
 type ActivityDetail = components['schemas']['ActivityDetailDto'];
-type User = components['schemas']['UserDto'];
+type User = components['schemas']['SessionUserDto'];
 type Profile = components['schemas']['ProfileDto'];
 type TrackProgress = components['schemas']['TrackCompletionDto'];
 type TrackFilter = 'all' | 'started' | 'not-started' | 'completed';
@@ -87,6 +87,12 @@ export function LearningScreen() {
       setEffectivePlan(null);
       currentUserId.current = next?.id ?? null;
     }
+    if (!next?.canManageContent) {
+      setEditorDirty(false);
+      setEditorBusy(false);
+      setManagementDirty(false);
+      setManagementBusy(false);
+    }
     setUser(next);
   }, []);
 
@@ -114,7 +120,9 @@ export function LearningScreen() {
   function onProfileSaved(next: Profile) {
     if (currentUserId.current !== next.id) return;
     setProfile(next);
-    onUserChange({ id: next.id, name: next.name, email: next.email });
+    setUser((current) =>
+      current?.id === next.id ? { ...current, name: next.name } : current,
+    );
   }
 
   async function canLeave() {
@@ -174,6 +182,34 @@ export function LearningScreen() {
     }
     return true;
   });
+
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    let latestRequest = 0;
+    const refreshSession = () => {
+      const request = ++latestRequest;
+      void api
+        .GET('/api/auth/me')
+        .then(({ data, response }) => {
+          if (
+            !active ||
+            request !== latestRequest ||
+            currentUserId.current !== userId
+          )
+            return;
+          if (response.status === 401) onUserChange(null);
+          else if (data) onUserChange(data);
+        })
+        .catch(() => {});
+    };
+    if (path === '/administracao') refreshSession();
+    window.addEventListener('focus', refreshSession);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', refreshSession);
+    };
+  }, [userId, path, onUserChange]);
 
   const onAuthLink = useCallback(() => {
     void navigate('/conta', true);
@@ -490,7 +526,7 @@ export function LearningScreen() {
               Planos
             </a>
           )}
-          {user && (
+          {user?.canManageContent && (
             <a
               href="/administracao"
               aria-current={path === '/administracao' ? 'page' : undefined}
@@ -1062,6 +1098,7 @@ export function LearningScreen() {
           <StudentClassrooms
             key={user?.id ?? 'anonymous'}
             signedIn={user !== null}
+            visible={path === '/turmas'}
             onOpenActivity={openHistoryActivity}
             onInviteLink={onInviteLink}
           />
@@ -1108,30 +1145,22 @@ export function LearningScreen() {
             />
           )}
         </div>
-        <div className="feature-panels" hidden={path !== '/administracao'}>
-          {user && (
+        {user?.canManageContent && (
+          <div className="feature-panels" hidden={path !== '/administracao'}>
             <ContentEditor
               key={`content:${user.id}`}
               onDirtyChange={setEditorDirty}
               onBusyChange={setEditorBusy}
             />
-          )}
-          {user && (
             <ContentManagement
               key={`management:${user.id}`}
               onDirtyChange={setManagementDirty}
               onBusyChange={setManagementBusy}
             />
-          )}
-        </div>
+          </div>
+        )}
         {!user &&
-          [
-            '/progresso',
-            '/desafios',
-            '/provas',
-            '/planos',
-            '/administracao',
-          ].includes(path) && (
+          ['/progresso', '/desafios', '/provas', '/planos'].includes(path) && (
             <section className="panel">
               <h1>Entre para continuar</h1>
               <p>Acesse sua conta para consultar esta página.</p>
@@ -1157,13 +1186,13 @@ export function LearningScreen() {
           path !== '/conta' &&
           path !== '/trilhas' &&
           !route &&
+          !(path === '/administracao' && user?.canManageContent) &&
           ![
             '/turmas',
             '/desafios',
             '/provas',
             '/progresso',
             '/planos',
-            '/administracao',
           ].includes(path) && (
             <section className="panel">
               <h1>Página não encontrada</h1>

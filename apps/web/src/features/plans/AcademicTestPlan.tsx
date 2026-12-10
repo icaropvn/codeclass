@@ -36,36 +36,48 @@ export function AcademicTestPlan({
 
   useEffect(() => {
     let active = true;
-    void Promise.all([
-      api.GET('/api/plans/academic-test'),
-      api.GET('/api/plans/learning-test'),
-    ])
-      .then(([academic, personal]) => {
-        if (
-          !academic.response.ok ||
-          !academic.data ||
-          !personal.response.ok ||
-          !personal.data
-        )
-          throw new Error('Plano indisponível');
-        if (active) {
-          setPlan(academic.data);
-          setLearning(personal.data);
-          setSelected(personal.data.plan);
-          onPlanLoaded(personal.data.plan);
-          setError(false);
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setError(true);
-          onPlanLoaded(null);
-        }
-      });
+    let latestRequest = 0;
+    const refreshPlan = () => {
+      const request = ++latestRequest;
+      return Promise.all([
+        api.GET('/api/plans/academic-test'),
+        api.GET('/api/plans/learning-test'),
+      ])
+        .then(([academic, personal]) => {
+          if (
+            !academic.response.ok ||
+            !academic.data ||
+            !personal.response.ok ||
+            !personal.data
+          )
+            throw new Error('Plano indisponível');
+          if (active && request === latestRequest) {
+            setPlan(academic.data);
+            setLearning(personal.data);
+            setSelected(personal.data.plan);
+            onPlanLoaded(personal.data.plan);
+            setError(false);
+          }
+        })
+        .catch(() => {
+          if (active && request === latestRequest) {
+            setPlan(null);
+            setLearning(null);
+            setError(true);
+            onPlanLoaded(null);
+          }
+        });
+    };
+    const revalidate = () => {
+      void refreshPlan();
+    };
+    revalidate();
+    if (view === 'classrooms') window.addEventListener('focus', revalidate);
     return () => {
       active = false;
+      window.removeEventListener('focus', revalidate);
     };
-  }, [retry, onPlanLoaded]);
+  }, [retry, onPlanLoaded, view]);
 
   async function change(active: boolean) {
     if (!(await beforePlanChange())) return;
@@ -96,6 +108,7 @@ export function AcademicTestPlan({
       });
       if (!response.ok || !data) throw new Error('Plano indisponível');
       setLearning(data);
+      setRetry((value) => value + 1);
       onPlanLoaded(data.plan);
       setPlan({ available: data.available, active: data.plan === 'ACADEMICO' });
       onPlanChanged();
@@ -162,9 +175,16 @@ export function AcademicTestPlan({
       <div hidden={view !== 'classrooms'}>
         {plan?.active ? (
           <ClassroomsPanel />
-        ) : (
+        ) : plan ? (
           <p>Gestão de turmas disponível para o plano Acadêmico ativo.</p>
-        )}
+        ) : error ? (
+          <p role="alert">
+            Não foi possível verificar seu plano.{' '}
+            <button onClick={() => setRetry((value) => value + 1)}>
+              Tentar novamente
+            </button>
+          </p>
+        ) : null}
       </div>
     </section>
   );

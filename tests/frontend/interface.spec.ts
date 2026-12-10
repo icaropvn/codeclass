@@ -46,7 +46,7 @@ const run = {
   ],
 };
 
-async function mockApi(page: Page) {
+async function mockApi(page: Page, canManageContent = false) {
   await page.route('**/api/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (!path.startsWith('/api/')) {
@@ -58,6 +58,7 @@ async function mockApi(page: Page) {
         id: trackId,
         name: 'Aluna Exemplo',
         email: 'aluna@example.test',
+        canManageContent,
       },
       '/api/classrooms/enrolled': [],
       '/api/plans/academic-test': { available: true, active: false },
@@ -374,7 +375,7 @@ test('prova expirada libera a consulta e preserva o código não salvo até a no
 test('gestão editorial preserva o formulário em conflito e envia a revisão conhecida', async ({
   page,
 }) => {
-  await mockApi(page);
+  await mockApi(page, true);
   const managed = {
     ...track,
     slug: 'fundamentos-c',

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 import { expect, test, type BrowserContext } from '@playwright/test';
 import { SMTPServer } from 'smtp-server';
@@ -7,13 +7,15 @@ test('aluno administra a conta e recebe convites por e-mail e código', async ({
   page,
   browser,
 }, testInfo) => {
-  test.setTimeout(60_000);
+  test.setTimeout(90_000);
   const email = `${randomUUID()}@example.test`;
   const studentEmail = `${randomUUID()}@example.test`;
+  const outsiderId = randomUUID();
   const password = 'Senha de teste longa e segura';
   const newPassword = 'Nova senha longa e segura';
   const messages: string[] = [];
   let studentContext: BrowserContext | undefined;
+  let outsiderContext: BrowserContext | undefined;
   function linkFromMail(
     recipient: string,
     fragment: 'confirmar-email' | 'redefinir-senha' | 'convite-turma',
@@ -234,7 +236,94 @@ test('aluno administra a conta e recebe convites por e-mail e código', async ({
     const invitationByCode = linkFromMail(studentEmail, 'convite-turma');
     expect(invitationByCode).toBeTruthy();
     expect(invitationByCode).not.toBe(invitationLink);
+    await studentPage.getByRole('button', { name: 'Aceitar convite' }).click();
+    await expect(studentPage.getByRole('alert')).toContainText(
+      'Convite inválido ou expirado',
+    );
+
+    const {
+      rows: [createdClassroom],
+    } = await client.query<{ id: string }>(
+      'SELECT c.id FROM "Classroom" c JOIN "User" u ON c."mentorId" = u.id WHERE u.email = $1',
+      [email],
+    );
+    const classroomId = createdClassroom.id;
+    const outsiderToken = randomBytes(32).toString('base64url');
+    await client.query(
+      'INSERT INTO "User" (id, name, email, "passwordHash", "emailVerifiedAt", "academicTestActive", "updatedAt") VALUES ($1, $2, $3, $4, now(), true, now())',
+      [outsiderId, 'Mentor externo', `${outsiderId}@example.test`, 'fixture'],
+    );
+    await client.query(
+      'INSERT INTO "AuthSession" (id, "userId", "tokenHash", "authVersion", "expiresAt") VALUES ($1, $2, $3, 0, now() + interval \'1 hour\')',
+      [
+        randomUUID(),
+        outsiderId,
+        createHash('sha256').update(outsiderToken).digest('hex'),
+      ],
+    );
+    outsiderContext = await browser.newContext({
+      baseURL: 'http://127.0.0.1:5174',
+    });
+    await outsiderContext.addCookies([
+      {
+        url: 'http://127.0.0.1:5174',
+        name: 'codeclass_session',
+        value: outsiderToken,
+        httpOnly: true,
+      },
+    ]);
+    const outsider = await outsiderContext.newPage();
+    await outsider.goto(invitationByCode!);
+    await outsider.getByRole('button', { name: 'Aceitar convite' }).click();
+    await expect(outsider.getByRole('alert')).toContainText(
+      'conta com e-mail diferente',
+    );
+    await expect(
+      outsider.getByRole('region', { name: 'Minhas turmas' }),
+    ).toContainText('Nenhuma turma criada.');
+    for (const section of ['assignments', 'members', 'summary']) {
+      expect(
+        (
+          await outsider.request.get(
+            `/api/classrooms/${classroomId}/${section}`,
+          )
+        ).status(),
+      ).toBe(404);
+    }
+
+    await client.query(
+      'UPDATE "ClassroomInvitation" SET "expiresAt" = now() - interval \'1 second\' WHERE "classroomId" = $1',
+      [classroomId],
+    );
     await studentPage.goto(invitationByCode!);
+    await studentPage.getByRole('button', { name: 'Aceitar convite' }).click();
+    await expect(studentPage.getByRole('alert')).toContainText(
+      'Convite inválido ou expirado',
+    );
+    await classroom.getByLabel('Código de convite do aluno').fill(studentCode);
+    await classroom.getByRole('button', { name: 'Convidar aluno' }).click();
+    await expect
+      .poll(() => linkFromMail(studentEmail, 'convite-turma'))
+      .not.toBe(invitationByCode);
+    const renewedInvitation = linkFromMail(studentEmail, 'convite-turma');
+    expect(renewedInvitation).toBeTruthy();
+    await page.getByRole('link', { name: 'Planos', exact: true }).click();
+    await page
+      .getByRole('button', { name: 'Desativar plano de teste' })
+      .click();
+    await expect(
+      page.getByText('Plano de aprendizagem atual: ENTUSIASTA.'),
+    ).toBeVisible();
+    await studentPage.goto(renewedInvitation!);
+    await studentPage.getByRole('button', { name: 'Aceitar convite' }).click();
+    await expect(studentPage.getByRole('alert')).toContainText(
+      'aguarda a reativação do plano',
+    );
+    await page.getByRole('button', { name: 'Ativar plano de teste' }).click();
+    await expect(
+      page.getByText('Plano de aprendizagem atual: ACADEMICO.'),
+    ).toBeVisible();
+    await page.getByRole('link', { name: 'Turmas', exact: true }).click();
     await studentPage.getByRole('button', { name: 'Aceitar convite' }).click();
     await expect(
       studentPage.getByRole('region', { name: 'Turmas como aluno' }),
@@ -242,6 +331,18 @@ test('aluno administra a conta e recebe convites por e-mail e código', async ({
     const studentClasses = studentPage.getByRole('region', {
       name: 'Turmas como aluno',
     });
+    expect(
+      (
+        await studentPage.request.get(`/api/classrooms/${classroomId}/members`)
+      ).status(),
+    ).toBe(403);
+    expect(
+      (
+        await studentPage.request.get(
+          `/api/classrooms/${classroomId}/assignments`,
+        )
+      ).status(),
+    ).toBe(200);
     await expect(studentClasses).toContainText('Pendente');
     await studentClasses
       .getByRole('button', { name: 'Abrir atividade' })
@@ -374,6 +475,22 @@ test('aluno administra a conta e recebe convites por e-mail e código', async ({
     await expect(studentClassroom.getByRole('alert')).toContainText(
       'Não foi possível consultar',
     );
+    await studentPage
+      .getByRole('link', { name: 'Desempenho', exact: true })
+      .click();
+    await studentPage
+      .getByRole('link', { name: 'Turmas', exact: true })
+      .click();
+    await expect(studentClassroom).toContainText(
+      'Você ainda não participa de turmas.',
+    );
+    expect(
+      (
+        await studentPage.request.get(
+          `/api/classrooms/${classroomId}/assignments`,
+        )
+      ).status(),
+    ).toBe(404);
     await studentContext.close();
     studentContext = undefined;
     page.once('dialog', (dialog) => dialog.accept());
@@ -385,6 +502,7 @@ test('aluno administra a conta e recebe convites por e-mail e código', async ({
     );
     expect(progress.rows[0].count).toBe(1);
   } finally {
+    if (outsiderContext) await outsiderContext.close();
     if (studentContext) await studentContext.close();
     await client.query(
       'DELETE FROM "Classroom" WHERE "mentorId" IN (SELECT id FROM "User" WHERE email = $1)',
@@ -392,6 +510,7 @@ test('aluno administra a conta e recebe convites por e-mail e código', async ({
     );
     await client.query('DELETE FROM "User" WHERE email = $1', [studentEmail]);
     await client.query('DELETE FROM "User" WHERE email = $1', [email]);
+    await client.query('DELETE FROM "User" WHERE id = $1', [outsiderId]);
     await client.end();
     await new Promise<void>((resolve, reject) =>
       smtp.close((error?: Error) => (error ? reject(error) : resolve())),

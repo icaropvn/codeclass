@@ -60,15 +60,16 @@ export class AuthService {
     if (!user.emailVerifiedAt)
       throw new ForbiddenException('Confirme seu e-mail antes de entrar.');
     const token = newToken();
-    await this.prisma.$transaction(async (tx) => {
+    const canManageContent = await this.prisma.$transaction(async (tx) => {
       const users = await tx.$queryRaw<
         Array<{
           authVersion: number;
           passwordHash: string;
           emailVerifiedAt: Date | null;
+          contentAdmin: boolean;
         }>
       >`
-        SELECT "authVersion", "passwordHash", "emailVerifiedAt"
+        SELECT "authVersion", "passwordHash", "emailVerifiedAt", "contentAdmin"
         FROM "User" WHERE id = ${user.id}::uuid FOR UPDATE
       `;
       const current = users[0];
@@ -87,8 +88,17 @@ export class AuthService {
           expiresAt: new Date(Date.now() + sessionDuration),
         },
       });
+      return current.contentAdmin;
     });
-    return { token, user: { id: user.id, name: user.name, email: user.email } };
+    return {
+      token,
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        canManageContent,
+      },
+    };
   }
 
   async authenticate(token: string | undefined) {
@@ -98,7 +108,12 @@ export class AuthService {
       where: { tokenHash: tokenHash(token) },
       include: {
         user: {
-          select: { ...userFields, authVersion: true, emailVerifiedAt: true },
+          select: {
+            ...userFields,
+            authVersion: true,
+            emailVerifiedAt: true,
+            contentAdmin: true,
+          },
         },
       },
     });
@@ -116,6 +131,7 @@ export class AuthService {
         id: session.user.id,
         name: session.user.name,
         email: session.user.email,
+        canManageContent: session.user.contentAdmin,
       },
     };
   }

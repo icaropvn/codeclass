@@ -30,7 +30,7 @@ import {
   RegisterDto,
   RegistrationDto,
   ResetPasswordDto,
-  UserDto,
+  SessionUserDto,
   UpdateProfileDto,
   VerificationTokenDto,
 } from './auth.dto';
@@ -73,13 +73,13 @@ export class AuthController {
 
   @Post('login')
   @HttpCode(200)
-  @ApiOkResponse({ type: UserDto })
+  @ApiOkResponse({ type: SessionUserDto })
   @ApiBadRequestResponse()
   @ApiUnauthorizedResponse()
   async login(
     @Body() body: LoginDto,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<UserDto> {
+  ): Promise<SessionUserDto> {
     const { token, user } = await this.auth.login(body.email, body.password);
     res.cookie(cookieName, token, {
       httpOnly: true,
@@ -92,9 +92,9 @@ export class AuthController {
   }
 
   @Get('me')
-  @ApiOkResponse({ type: UserDto })
+  @ApiOkResponse({ type: SessionUserDto })
   @ApiUnauthorizedResponse()
-  async me(@Req() req: Request): Promise<UserDto> {
+  async me(@Req() req: Request): Promise<SessionUserDto> {
     return (await this.auth.authenticate(sessionToken(req))).user;
   }
 

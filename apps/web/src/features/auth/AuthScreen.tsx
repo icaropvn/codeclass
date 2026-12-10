@@ -3,7 +3,7 @@ import type { FormEvent, ReactNode } from 'react';
 import { api } from '../../shared/api/client';
 import type { components } from '../../shared/api/schema';
 
-type User = components['schemas']['UserDto'];
+type User = components['schemas']['SessionUserDto'];
 type Mode = 'login' | 'register' | 'forgot' | 'reset' | 'resend' | 'verify';
 
 export function AuthScreen({
