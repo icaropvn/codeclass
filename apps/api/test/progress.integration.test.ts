@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { createApp } from '../src/create-app';
+import { ContentAccessService } from '../src/modules/plans/application/content-access.service';
+import { ProgressService } from '../src/modules/progress/application/progress.service';
 import { PrismaService } from '../src/platform/database/prisma.service';
 
 let app: Awaited<ReturnType<typeof createApp>>;
@@ -407,4 +409,56 @@ test('progresso por trilha considera somente atividades publicadas', async () =>
   } finally {
     await prisma.learningTrack.deleteMany({ where: { id: emptyId } });
   }
+});
+
+test('resumo usa o mesmo retrato quando uma conclusão com tempo é registrada durante a consulta', async () => {
+  let inserted = false;
+  const intercepted = prisma.$extends({
+    query: {
+      activityCompletion: {
+        async aggregate({ args, query }) {
+          const snapshot = await query(args);
+          if (!inserted) {
+            // Confirma a conclusão depois da primeira leitura e antes de o resumo continuar.
+            await prisma.activityCompletion.create({
+              data: {
+                userId: users[1],
+                activityId: codingId,
+                activityTitle: 'Código',
+                trackTitle: 'Trilha',
+                xp: 10,
+                points: 10,
+                activeTimeMs: 3200,
+              },
+            });
+            inserted = true;
+          }
+          return snapshot;
+        },
+      },
+    },
+  });
+  const reader = new ProgressService(
+    intercepted as unknown as PrismaService,
+    app.get(ContentAccessService),
+  );
+
+  const summary = await reader.summary(users[1]);
+  assert.equal(inserted, true);
+  assert.deepEqual(summary, {
+    xp: 0,
+    points: 0,
+    level: 1,
+    completedActivityCount: 0,
+    averageActiveTimeMs: null,
+    timedActivityCount: 0,
+  });
+  assert.deepEqual(await (await get('/api/progress', cookies[1])).json(), {
+    xp: 10,
+    points: 10,
+    level: 1,
+    completedActivityCount: 1,
+    averageActiveTimeMs: 3200,
+    timedActivityCount: 1,
+  });
 });

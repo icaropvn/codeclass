@@ -17,12 +17,8 @@ export class ProgressService {
     const aggregate = await this.prisma.activityCompletion.aggregate({
       where: { userId },
       _sum: { xp: true, points: true },
-      _count: { _all: true },
-    });
-    const time = await this.prisma.activityCompletion.aggregate({
-      where: { userId, activeTimeMs: { not: null } },
       _avg: { activeTimeMs: true },
-      _count: { activeTimeMs: true },
+      _count: { _all: true, activeTimeMs: true },
     });
     const xp = aggregate._sum.xp ?? 0;
     return {
@@ -31,10 +27,10 @@ export class ProgressService {
       level: 1 + Math.floor(xp / XP_PER_LEVEL),
       completedActivityCount: aggregate._count._all,
       averageActiveTimeMs:
-        time._avg.activeTimeMs === null
+        aggregate._avg.activeTimeMs === null
           ? null
-          : Math.round(time._avg.activeTimeMs),
-      timedActivityCount: time._count.activeTimeMs,
+          : Math.round(aggregate._avg.activeTimeMs),
+      timedActivityCount: aggregate._count.activeTimeMs,
     };
   }
 

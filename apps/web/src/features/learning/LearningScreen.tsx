@@ -1021,13 +1021,8 @@ export function LearningScreen() {
             />
           )}
         </div>
-        {user && (
-          <div
-            id="desafios"
-            className="feature-panels"
-            tabIndex={-1}
-            hidden={path !== '/desafios'}
-          >
+        {user && path === '/desafios' && (
+          <div id="desafios" className="feature-panels" tabIndex={-1}>
             <header className="page-welcome">
               <h1>Desafios</h1>
             </header>
