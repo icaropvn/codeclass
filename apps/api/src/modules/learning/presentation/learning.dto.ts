@@ -41,9 +41,14 @@ export class TrackSummaryDto {
   nextActivity?: NextActivityDto | null;
 }
 
+class TrackActivityDto extends ActivitySummaryDto {
+  @ApiProperty({ description: 'Conclusão da atividade pela conta da sessão.' })
+  completed!: boolean;
+}
+
 export class TrackDetailDto extends TrackSummaryDto {
-  @ApiProperty({ type: [ActivitySummaryDto] })
-  activities!: ActivitySummaryDto[];
+  @ApiProperty({ type: [TrackActivityDto] })
+  activities!: TrackActivityDto[];
 }
 
 export class ActivityDetailDto extends ActivitySummaryDto {

@@ -102,9 +102,35 @@ test('aluno administra a conta e recebe convites por e-mail e código', async ({
     const profileEditor = page.getByRole('dialog', { name: 'Editar perfil' });
     await profileEditor.getByLabel('Nome de exibição').fill('Estudante de C');
     await profileEditor.getByLabel('Bio').fill('Praticando algoritmos em C.');
-    await profileEditor
+    await expect(profileEditor).not.toContainText(/5\s*MB/i);
+    const originalPhotoSize = await profileEditor
       .getByLabel('Foto do perfil')
-      .setInputFiles('apps/web/src/assets/trilha-fundamentos-c.webp');
+      .evaluate(async (input: HTMLInputElement) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 1536;
+        const context = canvas.getContext('2d');
+        if (!context) throw new Error('Canvas indisponível.');
+        const pixels = context.createImageData(canvas.width, canvas.height);
+        for (let start = 0; start < pixels.data.length; start += 65_536) {
+          crypto.getRandomValues(pixels.data.subarray(start, start + 65_536));
+        }
+        for (let alpha = 3; alpha < pixels.data.length; alpha += 4) {
+          pixels.data[alpha] = 255;
+        }
+        context.putImageData(pixels, 0, 0);
+        const photo = await new Promise<Blob | null>((resolve) => {
+          canvas.toBlob(resolve, 'image/png');
+        });
+        if (!photo) throw new Error('Foto fictícia indisponível.');
+        const selection = new DataTransfer();
+        selection.items.add(
+          new File([photo], 'foto.png', { type: photo.type }),
+        );
+        input.files = selection.files;
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        return photo.size;
+      });
+    expect(originalPhotoSize).toBeGreaterThan(5 * 1024 * 1024);
     await profileEditor
       .getByRole('button', { name: 'Salvar alterações' })
       .click();
@@ -112,7 +138,14 @@ test('aluno administra a conta e recebe convites por e-mail e código', async ({
     await expect(page.locator('.sidebar-user')).toContainText('Estudante de C');
     await page.reload();
     await expect(page.getByText('Praticando algoritmos em C.')).toBeVisible();
-    await expect(page.locator('.profile-person img')).toHaveAttribute(
+    const savedPhoto = page.locator('.profile-person img');
+    const sidebarPhoto = page.locator('.sidebar-account img');
+    await expect(savedPhoto).toHaveAttribute(
+      'src',
+      /^data:image\/jpeg;base64,/,
+    );
+    await expect(savedPhoto).toHaveJSProperty('naturalWidth', 256);
+    await expect(sidebarPhoto).toHaveAttribute(
       'src',
       /^data:image\/jpeg;base64,/,
     );
@@ -121,6 +154,11 @@ test('aluno administra a conta e recebe convites por e-mail e código', async ({
       page.getByRole('region', { name: 'Estatísticas de estudo' }),
     ).toContainText('Dias de estudo');
     await expect(page.getByText('Nenhuma medalha conquistada')).toBeVisible();
+    for (const name of ['Gerenciar plano', 'Ver desempenho', 'Ver desafios']) {
+      const link = page.locator('.profile-screen').getByRole('link', { name });
+      await expect(link).toHaveCSS('border-top-style', 'solid');
+      await expect(link).toHaveCSS('text-decoration-line', 'none');
+    }
     await page.screenshot({
       path: testInfo.outputPath('perfil-desktop.png'),
       fullPage: true,
@@ -141,6 +179,17 @@ test('aluno administra a conta e recebe convites por e-mail e código', async ({
         .getByRole('region', { name: 'Meu código de convite' })
         .getByRole('status'),
     ).toHaveText(/Código copiado|Copie o código selecionado/);
+    await page.getByRole('button', { name: 'Editar perfil' }).click();
+    await profileEditor.getByLabel('Usar a foto padrão').check();
+    await profileEditor
+      .getByRole('button', { name: 'Salvar alterações' })
+      .click();
+    await expect(profileEditor).toBeHidden();
+    for (const area of ['.profile-person', '.sidebar-account']) {
+      const icon = page.locator(`${area} .profile-avatar-icon`);
+      await expect(icon).toHaveAttribute('data-profile-icon', 'ENTUSIASTA');
+      await expect(icon.locator('svg')).toBeVisible();
+    }
     await page.getByRole('button', { name: 'Sair' }).click();
     await expect(page.getByRole('heading', { name: 'Entrar' })).toBeVisible();
     await page.getByRole('button', { name: 'Esqueci minha senha' }).click();
@@ -336,10 +385,18 @@ test('aluno administra a conta e recebe convites por e-mail e código', async ({
       page.getByText('Plano de aprendizagem atual: Acadêmico.'),
     ).toBeVisible();
     await page.getByRole('link', { name: 'Turmas', exact: true }).click();
+    await expect(studentPage.locator('#sidebar')).toHaveAttribute(
+      'data-classroom-member',
+      'false',
+    );
     await studentPage.getByRole('button', { name: 'Aceitar convite' }).click();
     await expect(
       studentPage.getByRole('region', { name: 'Turmas como aluno' }),
     ).toContainText('Turma convite');
+    await expect(studentPage.locator('#sidebar')).toHaveAttribute(
+      'data-classroom-member',
+      'true',
+    );
     const studentClasses = studentPage.getByRole('region', {
       name: 'Turmas como aluno',
     });

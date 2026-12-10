@@ -10,8 +10,7 @@
     .main-content button:not(.monaco-editor *):enabled,
     .navigation a,
     .menu-toggle,
-    .page-link,
-    .study-navigation a,
+    .action,
     .choice-option
   ) {
     transition:
@@ -24,7 +23,7 @@
   :where(
     .main-content button:not(.monaco-editor *):enabled,
     .menu-toggle,
-    .page-link
+    .action:not(:disabled)
   ):active {
     scale: 0.98;
   }

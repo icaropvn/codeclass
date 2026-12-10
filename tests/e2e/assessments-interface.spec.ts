@@ -78,6 +78,9 @@ test('responde atividade e prova de múltipla escolha com resultados do servidor
     await expect(
       page.getByText('Resposta correta. Atividade concluída!', { exact: true }),
     ).toBeVisible();
+    await expect(page.locator('.activity-panel .completion-badge')).toHaveText(
+      'Atividade concluída.',
+    );
     await page.getByRole('link', { name: 'Desafios', exact: true }).click();
     await expect(page.getByText('1 de 1 atividades concluídas')).toBeVisible();
     await expect(page.getByText('Primeira atividade')).toBeVisible();

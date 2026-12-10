@@ -184,6 +184,24 @@ test('conclui teoria uma vez mesmo com pedidos concorrentes e mantém progresso 
     }),
     1,
   );
+  for (const [cookie, expected] of [
+    [cookies[0], true],
+    [cookies[1], false],
+  ] as const) {
+    const response = await get(`/api/tracks/${trackId}`, cookie);
+    assert.equal(response.status, 200);
+    const track = (await response.json()) as {
+      activities: { id: string; completed: boolean }[];
+    };
+    assert.equal(
+      track.activities.find(({ id }) => id === theoryId)?.completed,
+      expected,
+    );
+    assert.ok(track.activities.every(({ id }) => id !== hiddenId));
+  }
+  const visitor = await get(`/api/tracks/${trackId}`, '');
+  assert.equal(visitor.status, 200);
+  assert.deepEqual((await visitor.json()).activities, []);
 });
 
 test('sobe ao nível 2 ao acumular 100 XP', async () => {

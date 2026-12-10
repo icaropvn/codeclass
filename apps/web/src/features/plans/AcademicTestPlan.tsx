@@ -225,7 +225,7 @@ export function AcademicTestPlan({
                     o plano Acadêmico.
                   </p>
                 </div>
-                <button onClick={onOpenPlans}>
+                <button className="action action-primary" onClick={onOpenPlans}>
                   Conhecer o plano Acadêmico
                 </button>
               </div>

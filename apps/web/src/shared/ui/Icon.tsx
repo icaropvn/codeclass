@@ -17,6 +17,15 @@ const icons = {
   book: (
     <path d="M12 6c-2-2-5-2-9-2v15c4 0 7 0 9 2 2-2 5-2 9-2V4c-4 0-7 0-9 2v15" />
   ),
+  star: (
+    <path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9z" />
+  ),
+  'graduation-cap': (
+    <path d="m2 9 10-5 10 5-10 5zm4 2v5c3.5 3 8.5 3 12 0v-5m4-2v6" />
+  ),
+  'shield-check': (
+    <path d="m12 3 8 3v5c0 5-3 8-8 10-5-2-8-5-8-10V6zm-3 9 2 2 4-4" />
+  ),
   // code-xml and list-checks: Lucide, ISC license (see THIRD_PARTY_NOTICES.md).
   code: (
     <>

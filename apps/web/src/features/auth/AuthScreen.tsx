@@ -323,22 +323,42 @@ export function AuthScreen({
         </button>
       </form>
       {mode !== 'login' && (
-        <button disabled={busy} onClick={() => selectMode('login')}>
+        <button
+          className="action"
+          type="button"
+          disabled={busy}
+          onClick={() => selectMode('login')}
+        >
           Voltar para entrar
         </button>
       )}
       {mode === 'login' && (
-        <p>
-          <button disabled={busy} onClick={() => selectMode('register')}>
+        <div className="auth-actions">
+          <button
+            className="action"
+            type="button"
+            disabled={busy}
+            onClick={() => selectMode('register')}
+          >
             Criar conta
-          </button>{' '}
-          <button disabled={busy} onClick={() => selectMode('forgot')}>
+          </button>
+          <button
+            className="action"
+            type="button"
+            disabled={busy}
+            onClick={() => selectMode('forgot')}
+          >
             Esqueci minha senha
-          </button>{' '}
-          <button disabled={busy} onClick={() => selectMode('resend')}>
+          </button>
+          <button
+            className="action"
+            type="button"
+            disabled={busy}
+            onClick={() => selectMode('resend')}
+          >
             Reenviar confirmação
           </button>
-        </p>
+        </div>
       )}
       {pendingMessage && <p role="status">{pendingMessage}</p>}
       {message && <p role="status">{message}</p>}

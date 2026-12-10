@@ -1,14 +1,21 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../shared/api/client';
+import { CompletionBadge } from './CompletionBadge';
 
-export function TheoryCompletion({
+const readError = 'Não foi possível carregar a conclusão da atividade.';
+
+export function ActivityCompletion({
   trackId,
   activityId,
+  theory,
+  revision,
   disabled,
   onProgressChanged,
 }: {
   trackId: string;
   activityId: string;
+  theory: boolean;
+  revision: number;
   disabled: boolean;
   onProgressChanged: () => void;
 }) {
@@ -26,18 +33,17 @@ export function TheoryCompletion({
       .then(({ data, response }) => {
         if (!response.ok || !data) throw new Error('Estado indisponível');
         if (active) {
-          setCompleted(data.completed);
+          setCompleted((previous) => previous === true || data.completed);
           setError('');
         }
       })
       .catch(() => {
-        if (active)
-          setError('Não foi possível carregar a conclusão da atividade.');
+        if (active) setError(readError);
       });
     return () => {
       active = false;
     };
-  }, [trackId, activityId, attempt]);
+  }, [trackId, activityId, attempt, revision]);
 
   async function complete() {
     setBusy(true);
@@ -59,9 +65,17 @@ export function TheoryCompletion({
 
   return (
     <section aria-label="Conclusão da atividade">
-      {completed === true && <p role="status">Atividade concluída.</p>}
-      {completed === false && (
-        <button disabled={busy || disabled} onClick={() => void complete()}>
+      {completed === true && (
+        <p role="status">
+          <CompletionBadge label="Atividade concluída." />
+        </p>
+      )}
+      {theory && completed === false && (
+        <button
+          className="action action-primary"
+          disabled={busy || disabled}
+          onClick={() => void complete()}
+        >
           Marcar como concluída
         </button>
       )}
@@ -72,7 +86,7 @@ export function TheoryCompletion({
       {error && (
         <p role="alert">
           {error}{' '}
-          {completed === null && (
+          {error === readError && (
             <button onClick={() => setAttempt((value) => value + 1)}>
               Tentar novamente
             </button>

@@ -76,7 +76,27 @@ export class LearningService {
           },
         });
         if (!track) throw new NotFoundException('Trilha nao encontrada.');
-        return { ...track, activityCount: track.activities.length };
+        const completed = new Set(
+          userId && track.activities.length
+            ? (
+                await tx.activityCompletion.findMany({
+                  where: {
+                    userId,
+                    activityId: { in: track.activities.map(({ id }) => id) },
+                  },
+                  select: { activityId: true },
+                })
+              ).map(({ activityId }) => activityId)
+            : [],
+        );
+        return {
+          ...track,
+          activityCount: track.activities.length,
+          activities: track.activities.map((activity) => ({
+            ...activity,
+            completed: completed.has(activity.id),
+          })),
+        };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );

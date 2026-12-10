@@ -145,6 +145,12 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
     });
     await page.goBack();
     await page.getByRole('link', { name: 'Voltar para a trilha' }).click();
+    await expect(
+      page
+        .locator('.track-activities li')
+        .filter({ hasText: 'Estrutura de um programa' })
+        .getByText('Concluída', { exact: true }),
+    ).toBeVisible();
     await page
       .getByRole('button', { name: 'Estrutura de um programa' })
       .click();
@@ -184,6 +190,9 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
         .getByRole('region', { name: 'Rascunho de código' })
         .getByText('A saída não corresponde ao resultado esperado.'),
     ).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator('.activity-panel .completion-badge')).toHaveCount(
+      0,
+    );
     const comparison = page.getByRole('region', {
       name: 'Comparação da saída',
     });
@@ -234,6 +243,9 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
         .getByRole('region', { name: 'Rascunho de código' })
         .getByText('Resposta correta. Atividade concluída!'),
     ).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator('.activity-panel .completion-badge')).toHaveText(
+      'Atividade concluída.',
+    );
     const completed = await client.query(
       'SELECT s.id, s.status FROM "Submission" s JOIN "User" u ON u.id=s."userId" WHERE u.email=$1 AND s."sourceCode" LIKE $2',
       [email, '%E2E_CORRETO'],

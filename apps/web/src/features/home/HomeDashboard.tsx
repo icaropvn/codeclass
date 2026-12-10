@@ -88,7 +88,7 @@ export function HomeDashboard({
       <section className="home-section" aria-labelledby="home-tracks-title">
         <div className="section-heading">
           <h2 id="home-tracks-title">Trilhas para estudar</h2>
-          <button className="text-action" onClick={onOpenTracks}>
+          <button className="action" onClick={onOpenTracks}>
             Ver trilhas
           </button>
         </div>
@@ -140,7 +140,7 @@ export function HomeDashboard({
                     <div className="home-track-actions">
                       {nextActivity && (
                         <button
-                          className="home-track-next"
+                          className="action action-primary"
                           onClick={() =>
                             onOpenActivity(track.id, nextActivity.id)
                           }
@@ -149,7 +149,10 @@ export function HomeDashboard({
                           {nextActivity.title}
                         </button>
                       )}
-                      <button onClick={() => onOpenTrack(track.id)}>
+                      <button
+                        className="action"
+                        onClick={() => onOpenTrack(track.id)}
+                      >
                         Ver trilha
                       </button>
                     </div>
@@ -168,7 +171,7 @@ export function HomeDashboard({
         >
           <div className="section-heading">
             <h2 id="home-challenges-title">Desafios</h2>
-            <button className="text-action" onClick={onOpenChallenges}>
+            <button className="action" onClick={onOpenChallenges}>
               Ver desafios
             </button>
           </div>

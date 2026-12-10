@@ -1,33 +1,54 @@
+import type { ReactNode } from 'react';
 import type { components } from '../../shared/api/schema';
-import avatar from '../../assets/avatar-padrao.webp';
 import { xpPerLevel } from '../progress/level-progress';
 import { planNames, type LearningPlan } from '../plans/plan-names';
 
 type Summary = components['schemas']['ProgressSummaryDto'];
 export function SidebarUser({
   name,
-  photo,
+  avatar,
   plan,
+  canManageContent,
+  hasClassroom,
   summary,
   onOpen,
 }: {
   name: string;
-  photo?: string | null;
+  avatar: ReactNode;
   plan: LearningPlan | null;
+  canManageContent: boolean;
+  hasClassroom: boolean;
   summary: Summary | null;
   onOpen: () => void;
 }) {
+  const accessLabel = [
+    canManageContent && 'Administração editorial',
+    plan && `Plano ${planNames[plan]}`,
+    hasClassroom && 'Vínculo com turma',
+  ]
+    .filter(Boolean)
+    .join(' · ');
   return (
     <div className="sidebar-user">
       <button
         className="sidebar-account"
         onClick={onOpen}
         aria-label="Abrir meu perfil"
+        aria-describedby="sidebar-profile-access"
+        title={accessLabel || undefined}
       >
-        <img src={photo || avatar} alt="" />
+        {avatar}
         <span>
           <strong>{name}</strong>
-          {plan && <small>Plano {planNames[plan]}</small>}
+          <span id="sidebar-profile-access">
+            {canManageContent && <small>Administração editorial</small>}
+            {plan && <small>Plano {planNames[plan]}</small>}
+            {hasClassroom && (
+              <small className="sidebar-classroom-label">
+                Vínculo com turma
+              </small>
+            )}
+          </span>
           {summary && <small>Nível {summary.level}</small>}
         </span>
       </button>

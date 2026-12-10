@@ -143,6 +143,7 @@ export function ProgressHistory({
                     : 'Tentativa registrada.'}{' '}
                 {item.activityId && item.trackId ? (
                   <button
+                    className="action"
                     disabled={disabled}
                     onClick={() =>
                       onOpenActivity(item.trackId!, item.activityId!)

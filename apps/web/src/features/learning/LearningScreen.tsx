@@ -17,11 +17,14 @@ import accessArt from '../../assets/oficina-c.webp';
 import type { components } from '../../shared/api/schema';
 import { AuthScreen } from '../auth/AuthScreen';
 import { ProfileScreen } from '../auth/ProfileScreen';
+import { ProfileAvatar } from '../auth/ProfileAvatar';
 import { ProgressPanel } from '../progress/ProgressPanel';
-import { TheoryCompletion } from '../progress/TheoryCompletion';
+import { ActivityCompletion } from '../progress/ActivityCompletion';
+import { CompletionBadge } from '../progress/CompletionBadge';
 import { AcademicTestPlan } from '../plans/AcademicTestPlan';
 import type { LearningPlan } from '../plans/plan-names';
 import { StudentClassrooms } from '../classrooms/StudentClassrooms';
+import { useEnrolledClassrooms } from '../classrooms/useEnrolledClassrooms';
 import { ContentEditor } from './ContentEditor';
 import { ChoiceActivity } from './ChoiceActivity';
 import { ChallengesPanel } from '../assessments/ChallengesPanel';
@@ -212,6 +215,8 @@ export function LearningScreen() {
     setMenuOpen(false);
     return true;
   });
+  const enrollments = useEnrolledClassrooms(userId, path === '/turmas');
+  const hasClassroom = Boolean(enrollments.items?.length);
 
   useEffect(() => {
     if (!userId) return;
@@ -521,7 +526,11 @@ export function LearningScreen() {
   ) : routeError === 'access' ? (
     <p role="alert">
       Esta trilha ou atividade está indisponível para seu acesso atual.{' '}
-      <a href="/trilhas" onClick={(event) => follow(event, '/trilhas')}>
+      <a
+        className="action"
+        href="/trilhas"
+        onClick={(event) => follow(event, '/trilhas')}
+      >
         Explorar trilhas
       </a>
     </p>
@@ -543,6 +552,9 @@ export function LearningScreen() {
     : user.canManageContent
       ? 'administrator'
       : (effectivePlan ?? 'ENTUSIASTA');
+  const avatar = (
+    <ProfileAvatar photo={profile?.avatar} profile={navigationTheme} />
+  );
 
   return (
     <div
@@ -591,7 +603,11 @@ export function LearningScreen() {
           onClick={closeMenu}
         />
       )}
-      <aside id="sidebar" className={`sidebar${menuOpen ? ' is-open' : ''}`}>
+      <aside
+        id="sidebar"
+        className={`sidebar${menuOpen ? ' is-open' : ''}`}
+        data-classroom-member={hasClassroom}
+      >
         <a
           href="/"
           className="brand"
@@ -701,8 +717,10 @@ export function LearningScreen() {
           <SidebarUser
             key={user.id}
             name={user.name}
-            photo={profile?.avatar}
+            avatar={avatar}
             plan={effectivePlan}
+            canManageContent={user.canManageContent}
+            hasClassroom={hasClassroom}
             summary={summary}
             onOpen={() => {
               void navigate('/conta').then((allowed) => {
@@ -738,7 +756,7 @@ export function LearningScreen() {
           {!user && (
             <a
               href="/conta"
-              className="page-link"
+              className="action"
               onClick={(event) => follow(event, '/conta')}
             >
               Entrar ou criar conta
@@ -769,7 +787,11 @@ export function LearningScreen() {
               </span>
               CodeClass
             </a>
-            <a href="/trilhas" onClick={(event) => follow(event, '/trilhas')}>
+            <a
+              className="action"
+              href="/trilhas"
+              onClick={(event) => follow(event, '/trilhas')}
+            >
               Explorar trilhas
             </a>
           </header>
@@ -807,6 +829,7 @@ export function LearningScreen() {
                   key={user.id}
                   user={user}
                   profile={profile}
+                  avatar={avatar}
                   profileError={profileError}
                   plan={effectivePlan}
                   retryProfile={() => setProfileRetry((value) => value + 1)}
@@ -972,7 +995,7 @@ export function LearningScreen() {
                                 </div>
                               )}
                             <button
-                              className="track-open"
+                              className="action"
                               disabled={busy || draftBusy}
                               onClick={() => openTrack(item.id)}
                               aria-label={`Ver trilha ${item.title}`}
@@ -992,7 +1015,11 @@ export function LearningScreen() {
           className="catalog-section"
           hidden={!routeTrackId || Boolean(routeActivityId)}
         >
-          <a href="/trilhas" onClick={(event) => follow(event, '/trilhas')}>
+          <a
+            className="action"
+            href="/trilhas"
+            onClick={(event) => follow(event, '/trilhas')}
+          >
             Voltar para trilhas
           </a>
           {routeTrackId && !routeActivityId && routeFeedback}
@@ -1030,6 +1057,7 @@ export function LearningScreen() {
                     uma atribuição de turma.
                   </p>
                   <a
+                    className="action action-primary"
                     href={user ? '/planos' : '/conta'}
                     onClick={(event) =>
                       follow(event, user ? '/planos' : '/conta')
@@ -1062,8 +1090,10 @@ export function LearningScreen() {
                               ? 'Exercício de código'
                               : 'Múltipla escolha'}
                         </small>
+                        {item.completed && <CompletionBadge />}
                       </span>
                       <button
+                        className="action"
                         disabled={busy || draftBusy}
                         onClick={() => openActivity(item.id)}
                         aria-label={item.title}
@@ -1089,6 +1119,7 @@ export function LearningScreen() {
                 </p>
               )}
               <a
+                className="action"
                 href={`/trilhas/${routeTrackId}`}
                 onClick={(event) => follow(event, `/trilhas/${routeTrackId}`)}
               >
@@ -1123,6 +1154,17 @@ export function LearningScreen() {
               >
                 <h1 id="activity-title">{activity.title}</h1>
                 <p className="activity-reading">{activity.content}</p>
+                {user && (
+                  <ActivityCompletion
+                    key={`${user.id}:${activity.id}:${activityRevision}`}
+                    trackId={activity.trackId}
+                    activityId={activity.id}
+                    theory={activity.kind === 'THEORY'}
+                    revision={progressRevision}
+                    disabled={busy}
+                    onProgressChanged={onProgressChanged}
+                  />
+                )}
                 {activity.kind === 'CODING' && user ? (
                   <Suspense
                     fallback={<p role="status">Carregando editor...</p>}
@@ -1149,21 +1191,13 @@ export function LearningScreen() {
                 {activity.kind === 'CODING' && !user && (
                   <p>
                     <a
+                      className="action action-primary"
                       href="/conta"
                       onClick={(event) => follow(event, '/conta')}
                     >
                       Entre para editar e salvar seu código.
                     </a>
                   </p>
-                )}
-                {activity.kind === 'THEORY' && user && (
-                  <TheoryCompletion
-                    key={`${activity.id}:${user.id}:${activityRevision}`}
-                    trackId={activity.trackId}
-                    activityId={activity.id}
-                    disabled={busy}
-                    onProgressChanged={onProgressChanged}
-                  />
                 )}
                 {activity.kind === 'MULTIPLE_CHOICE' && user && (
                   <ChoiceActivity
@@ -1175,6 +1209,7 @@ export function LearningScreen() {
                 {activity.kind === 'MULTIPLE_CHOICE' && !user && (
                   <p>
                     <a
+                      className="action action-primary"
                       href="/conta"
                       onClick={(event) => follow(event, '/conta')}
                     >
@@ -1189,6 +1224,7 @@ export function LearningScreen() {
                   >
                     {previousActivity && (
                       <a
+                        className="action"
                         href={`/trilhas/${routeTrackId}/atividades/${previousActivity.id}`}
                         onClick={(event) =>
                           follow(
@@ -1202,7 +1238,7 @@ export function LearningScreen() {
                     )}
                     {nextActivity && (
                       <a
-                        className="study-next"
+                        className="action action-primary study-next"
                         href={`/trilhas/${routeTrackId}/atividades/${nextActivity.id}`}
                         onClick={(event) =>
                           follow(
@@ -1293,7 +1329,9 @@ export function LearningScreen() {
           <StudentClassrooms
             key={user?.id ?? 'anonymous'}
             signedIn={user !== null}
-            visible={path === '/turmas'}
+            items={enrollments.items}
+            enrollmentFailed={enrollments.error}
+            reloadEnrollments={enrollments.reload}
             progressRevision={progressRevision}
             onOpenActivity={openHistoryActivity}
             onInviteLink={onInviteLink}
@@ -1359,7 +1397,11 @@ export function LearningScreen() {
             <section className="panel">
               <h1>Entre para continuar</h1>
               <p>Acesse sua conta para consultar esta página.</p>
-              <a href="/conta" onClick={(event) => follow(event, '/conta')}>
+              <a
+                className="action action-primary"
+                href="/conta"
+                onClick={(event) => follow(event, '/conta')}
+              >
                 Entrar
               </a>
             </section>
@@ -1372,7 +1414,11 @@ export function LearningScreen() {
             <section className="panel">
               <h1>Turmas</h1>
               <p>Entre para consultar suas turmas.</p>
-              <a href="/conta" onClick={(event) => follow(event, '/conta')}>
+              <a
+                className="action action-primary"
+                href="/conta"
+                onClick={(event) => follow(event, '/conta')}
+              >
                 Entrar
               </a>
             </section>
@@ -1391,7 +1437,11 @@ export function LearningScreen() {
           ].includes(path) && (
             <section className="panel">
               <h1>Página não encontrada</h1>
-              <a href="/" onClick={(event) => follow(event, '/')}>
+              <a
+                className="action"
+                href="/"
+                onClick={(event) => follow(event, '/')}
+              >
                 Voltar ao início
               </a>
             </section>

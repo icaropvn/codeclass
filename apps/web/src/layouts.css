@@ -7,6 +7,20 @@
 .sidebar {
   padding: 32px 16px 16px;
 }
+.sidebar[data-classroom-member='true'] {
+  isolation: isolate;
+}
+.sidebar[data-classroom-member='true']::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='76' height='64' viewBox='0 0 76 64'%3E%3Cpath d='m25 28-5 5 5 5m12-10 5 5-5 5m-4-13-4 16' fill='none' stroke='white' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    repeat;
+  background-size: 40px 34px;
+  opacity: 0.07;
+  pointer-events: none;
+  content: '';
+}
 .brand {
   width: fit-content;
   color: white;
@@ -54,6 +68,7 @@
   color: #e5eaff;
 }
 .sidebar-account {
+  --profile-avatar-size: 38px;
   display: flex;
   gap: 12px;
   align-items: center;
@@ -68,12 +83,36 @@
   background: transparent;
   text-decoration: underline;
 }
-.sidebar-account img {
-  width: 38px;
-  height: 38px;
+.profile-avatar {
+  flex: none;
+  width: var(--profile-avatar-size, 72px);
+  height: var(--profile-avatar-size, 72px);
   border-radius: 50%;
+  object-fit: cover;
 }
-.sidebar-account span,
+.profile-avatar-icon {
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.profile-avatar-icon .icon {
+  width: 54%;
+  height: 54%;
+}
+.profile-avatar-icon[data-profile-icon='ESTUDANTE'] {
+  background: #2441bf;
+  color: white;
+}
+.profile-avatar-icon[data-profile-icon='ACADEMICO'] {
+  background: #22316f;
+  color: #ffda78;
+}
+.profile-avatar-icon[data-profile-icon='administrator'] {
+  background: #111c38;
+  color: #ffda78;
+}
+.sidebar-account > span:last-child,
 .sidebar-account small {
   display: block;
   min-width: 0;
@@ -90,6 +129,9 @@
 .sidebar-user > small {
   display: block;
   font-size: 0.78rem;
+}
+.sidebar-account .sidebar-classroom-label {
+  color: #ffda78;
 }
 .mobile-head {
   display: none;
@@ -142,12 +184,13 @@
   margin: 14px 0 0;
   color: #e2eaff;
 }
-.home-welcome .page-link {
+.home-welcome .action {
   margin-top: 20px;
+  border-color: transparent;
   background: #ffda78;
   color: #212849;
 }
-.home-welcome .page-link:hover {
+.home-welcome .action:hover:not(:disabled) {
   background: #ffe7a9;
 }
 .home-welcome :focus-visible {
@@ -171,20 +214,6 @@
 }
 .home-section .section-heading h2 {
   font-size: clamp(1.55rem, 2vw, 2rem);
-}
-.home-section .section-heading .text-action {
-  flex-shrink: 0;
-}
-.text-action {
-  min-height: 40px;
-  padding: 6px 0;
-  border: 0;
-  background: transparent;
-  color: var(--accent);
-}
-.text-action:hover:not(:disabled) {
-  background: transparent;
-  text-decoration: underline;
 }
 .home-track-grid {
   display: grid;
@@ -247,22 +276,8 @@
   flex-wrap: wrap;
   gap: 8px;
 }
-.home-track-actions button,
-.track-open,
-.track-activities button {
-  background: white;
-  color: var(--ink);
-  border-color: var(--control-border);
-}
-.home-track-actions .home-track-next {
-  background: var(--accent);
-  color: white;
-  border-color: var(--accent);
+.home-track-actions .action-primary {
   text-align: start;
-  overflow-wrap: anywhere;
-}
-.home-track-actions .home-track-next:hover:not(:disabled) {
-  background: var(--accent-hover);
 }
 .home-challenges {
   border: 1px solid var(--line);
@@ -367,23 +382,9 @@
   margin-top: auto;
   color: var(--muted);
 }
-.track-copy .track-open {
+.track-copy .action {
   align-self: flex-start;
   margin-top: 16px;
-  min-height: 42px;
-  padding: 10px 16px;
-  border: 1px solid var(--control-border);
-  border-radius: var(--control-radius);
-  background: white;
-  color: var(--ink);
-  font:
-    600 0.91rem/1.25 Inter,
-    system-ui,
-    sans-serif;
-}
-.track-copy .track-open:hover:not(:disabled) {
-  background: var(--accent-soft);
-  color: var(--accent);
 }
 .track-detail {
   margin-top: 24px;
@@ -457,6 +458,26 @@
   color: var(--muted);
   font-weight: 400;
 }
+.completion-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  width: fit-content;
+  max-width: 100%;
+  padding: 0.25rem 0.55rem;
+  border: 1px solid #a8d3b9;
+  border-radius: 999px;
+  background: #e6f5eb;
+  color: #145238;
+  font-size: 0.85rem;
+  font-weight: 650;
+}
+.completion-badge .icon {
+  flex: none;
+}
+.activity-name .completion-badge {
+  margin-top: 0.35rem;
+}
 .activity-panel {
   margin-top: 24px;
   padding: clamp(24px, 3vw, 40px);
@@ -493,22 +514,17 @@
   padding: 0 clamp(20px, 5vw, 88px) 40px;
 }
 .access-head {
-  height: 80px;
+  min-height: 80px;
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   align-items: center;
   justify-content: space-between;
   border-bottom: 1px solid var(--line);
 }
-.access-head a {
+.access-brand {
   color: var(--ink);
   text-decoration: none;
-  font-weight: 600;
-}
-.access-head > a:last-child {
-  padding: 8px 16px;
-  border: 1px solid #bbc1ba;
-  border-radius: 6px;
-  font-size: 0.92rem;
 }
 .access-brand,
 .mobile-brand {
@@ -627,10 +643,6 @@
   align-items: center;
   gap: 16px;
 }
-.profile-person img {
-  border-radius: 50%;
-  object-fit: cover;
-}
 .profile-person-copy {
   flex: 1 1 140px;
   min-width: 0;
@@ -648,36 +660,8 @@
   color: var(--muted);
   font-size: 0.94rem;
 }
-.profile-person a,
-.profile-section-heading a,
-.profile-empty-medals a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 40px;
-  font-size: 0.9rem;
-  font-weight: 600;
-  text-underline-offset: 3px;
-}
-.profile-person button,
-.profile-empty-medals a {
-  border: 1px solid var(--control-border);
-  border-radius: 6px;
-  background: white;
-  color: var(--ink);
-}
-.profile-person button:hover:not(:disabled),
-.profile-empty-medals a:hover {
-  background: #f3f4ef;
-}
-.profile-section-heading a,
-.profile-empty-medals a {
-  text-decoration: none;
-}
-.profile-section-heading a:hover {
-  text-decoration: underline;
-}
-.profile-empty-medals a {
-  padding-inline: 16px;
+.profile-person-copy > .action {
+  margin-top: 8px;
 }
 .profile-level {
   margin-top: 24px;
@@ -828,18 +812,10 @@
 .account-panel form button[type='submit'] {
   min-height: 46px;
 }
-.account-panel > section > p:has(button) {
+.auth-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 12px;
-}
-.account-panel > section > p > button,
-.account-panel > section > button:not([type]) {
-  min-height: 40px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  text-decoration: underline;
+  gap: 8px;
 }
 @media (max-width: 760px) {
   .app-shell {
@@ -940,7 +916,7 @@
     padding: 0 20px 32px;
   }
   .access-head {
-    height: 64px;
+    min-height: 64px;
   }
   .account-layout .account-panel {
     grid-template-columns: 1fr;
@@ -996,17 +972,6 @@
 .main-content:focus {
   outline: none;
 }
-.home-section .section-heading > .text-action {
-  padding: 6px 0;
-  border: 0;
-  background: transparent;
-  color: var(--accent);
-}
-.home-section .section-heading > .text-action:hover:not(:disabled) {
-  background: transparent;
-  text-decoration: underline;
-}
-
 .trail-controls {
   align-items: center;
   justify-content: space-between;
@@ -1456,14 +1421,6 @@
   margin-right: 6px;
   color: var(--accent);
 }
-.study-top a,
-.study-navigation a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 40px;
-  font-weight: 600;
-  text-underline-offset: 4px;
-}
 .study-navigation {
   margin-top: 24px;
   padding-top: 16px;
@@ -1534,7 +1491,7 @@
   .is-studying .sidebar-account {
     justify-content: center;
   }
-  .is-studying .sidebar-account span {
+  .is-studying .sidebar-account > span:last-child {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -1832,10 +1789,6 @@
 }
 .room-activity-actions {
   font-size: 0.83rem;
-}
-.room-open-activity {
-  min-height: 34px;
-  background: white;
 }
 .room-initial {
   display: grid;

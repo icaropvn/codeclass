@@ -4,6 +4,7 @@ import type { components } from '../../shared/api/schema';
 
 type Profile = components['schemas']['ProfileDto'];
 const photoTypes = ['image/jpeg', 'image/png', 'image/webp'];
+const maxAvatarLength = 80_000;
 
 async function preparePhoto(file: File) {
   const bitmap = await createImageBitmap(file);
@@ -26,10 +27,12 @@ async function preparePhoto(file: File) {
       256,
       256,
     );
-    const image = canvas.toDataURL('image/jpeg', 0.82);
-    if (image.length > 80000 || !image.startsWith('data:image/jpeg;base64,'))
-      throw new Error();
-    return image;
+    for (const quality of [0.82, 0.65, 0.45, 0.25, 0]) {
+      const image = canvas.toDataURL('image/jpeg', quality);
+      if (!image.startsWith('data:image/jpeg;base64,')) throw new Error();
+      if (image.length <= maxAvatarLength) return image;
+    }
+    throw new Error();
   } finally {
     bitmap.close();
   }
@@ -62,11 +65,8 @@ export function ProfileEditor({
       setError('Informe um nome de exibição.');
       return;
     }
-    if (
-      photo &&
-      (!photoTypes.includes(photo.type) || photo.size > 5 * 1024 * 1024)
-    ) {
-      setError('Escolha uma imagem JPG, PNG ou WebP de até 5 MB.');
+    if (photo && !photoTypes.includes(photo.type)) {
+      setError('Escolha uma imagem JPG, PNG ou WebP.');
       return;
     }
     setBusy(true);
@@ -137,7 +137,7 @@ export function ProfileEditor({
               aria-describedby="profile-photo-hint"
             />
           </label>
-          <small id="profile-photo-hint">JPG, PNG ou WebP de até 5 MB.</small>
+          <small id="profile-photo-hint">JPG, PNG ou WebP.</small>
           {profile.avatar && (
             <label className="profile-reset">
               <input name="reset-avatar" type="checkbox" />

@@ -119,7 +119,7 @@ export function AssignedActivities({
                 )}
                 {item.trackId && item.activityId && onOpenActivity ? (
                   <button
-                    className="room-open-activity"
+                    className="action"
                     disabled={busy}
                     onClick={() => void open(item.id)}
                   >

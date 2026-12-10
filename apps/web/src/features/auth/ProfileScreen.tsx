@@ -1,5 +1,10 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
-import avatar from '../../assets/avatar-padrao.webp';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from 'react';
 import { api } from '../../shared/api/client';
 import type { components } from '../../shared/api/schema';
 import { Icon } from '../../shared/ui/Icon';
@@ -19,6 +24,7 @@ const number = new Intl.NumberFormat('pt-BR');
 export function ProfileScreen({
   user,
   profile,
+  avatar,
   profileError,
   plan,
   retryProfile,
@@ -31,6 +37,7 @@ export function ProfileScreen({
 }: {
   user: User;
   profile: Profile | null;
+  avatar: ReactNode;
   profileError: boolean;
   plan: LearningPlan | null;
   retryProfile: () => void;
@@ -111,22 +118,22 @@ export function ProfileScreen({
       <div className="profile-overview">
         <section className="profile-identity" aria-labelledby="profile-name">
           <div className="profile-person">
-            <img
-              src={profile?.avatar || avatar}
-              alt=""
-              width={72}
-              height={72}
-            />
+            {avatar}
             <div className="profile-person-copy">
               <h2 id="profile-name">{profile?.name ?? user.name}</h2>
               {profile?.bio && <p>{profile.bio}</p>}
-              <a href="/planos" onClick={(event) => follow(event, '/planos')}>
+              <a
+                className="action"
+                href="/planos"
+                onClick={(event) => follow(event, '/planos')}
+              >
                 {plan
                   ? `Plano ${planNames[plan]} · Gerenciar plano`
                   : 'Ver planos'}
               </a>
             </div>
             <button
+              className="action"
               type="button"
               disabled={!profile}
               onClick={() => setEditing(true)}
@@ -207,9 +214,13 @@ export function ProfileScreen({
         </p>
       )}
       <section aria-labelledby="profile-stats-title">
-        <div className="section-heading profile-section-heading">
+        <div className="section-heading">
           <h2 id="profile-stats-title">Estatísticas de estudo</h2>
-          <a href="/progresso" onClick={(event) => follow(event, '/progresso')}>
+          <a
+            className="action"
+            href="/progresso"
+            onClick={(event) => follow(event, '/progresso')}
+          >
             Ver desempenho
           </a>
         </div>
@@ -227,7 +238,7 @@ export function ProfileScreen({
         )}
       </section>
       <section aria-labelledby="profile-medals-title">
-        <div className="section-heading profile-section-heading">
+        <div className="section-heading">
           <h2 id="profile-medals-title">Medalhas conquistadas</h2>
         </div>
         {medals?.length ? (
@@ -252,7 +263,11 @@ export function ProfileScreen({
               <h3>Nenhuma medalha conquistada</h3>
               <p>Avance nas atividades e trilhas para conquistar medalhas.</p>
             </div>
-            <a href="/desafios" onClick={(event) => follow(event, '/desafios')}>
+            <a
+              className="action"
+              href="/desafios"
+              onClick={(event) => follow(event, '/desafios')}
+            >
               Ver desafios
             </a>
           </div>

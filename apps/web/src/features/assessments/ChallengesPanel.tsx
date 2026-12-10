@@ -71,7 +71,9 @@ export function ChallengesPanel({
           {challenges.length === 0 ? (
             <>
               <p>Nenhum desafio disponível no momento.</p>
-              <button onClick={onOpenTracks}>Explorar trilhas</button>
+              <button className="action" onClick={onOpenTracks}>
+                Explorar trilhas
+              </button>
             </>
           ) : (
             <div className="cards-grid challenge-grid">
@@ -113,6 +115,7 @@ export function ChallengesPanel({
                     )}
                     {next && (
                       <button
+                        className="action action-primary"
                         onClick={() => onOpenActivity(next.trackId, next.id)}
                       >
                         {item.completed > 0

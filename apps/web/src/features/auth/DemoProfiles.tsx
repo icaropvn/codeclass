@@ -47,7 +47,9 @@ export function DemoProfiles({
           </button>
         ))}
       </div>
-      <a href="/">Continuar como visitante</a>
+      <a className="action" href="/">
+        Continuar como visitante
+      </a>
     </section>
   );
 }

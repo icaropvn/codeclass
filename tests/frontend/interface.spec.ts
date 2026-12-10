@@ -89,6 +89,9 @@ async function mockApi(page: Page, canManageContent = false) {
       '/api/tracks': [track],
       [`/api/tracks/${trackId}`]: { ...track, activities: [activity] },
       [`/api/tracks/${trackId}/activities/${activityId}`]: activity,
+      [`/api/tracks/${trackId}/activities/${activityId}/completion`]: {
+        completed: false,
+      },
     };
     const body = values[path];
     await route.fulfill({
@@ -147,6 +150,15 @@ test('imagens dos temas aparecem no catálogo, na trilha e no início', async ({
     'src',
     /capa-trilha-arquivos-c\.webp/,
   );
+  const plans = page.getByRole('link', { name: 'Ver planos' });
+  await expect(plans).toHaveCSS('background-color', 'rgb(36, 65, 191)');
+  await plans.click();
+  await expect(page).toHaveURL(/\/planos$/);
+  await page.goBack();
+  const back = page.getByRole('link', { name: 'Voltar para trilhas' });
+  await expect(back).toHaveCSS('border-top-style', 'solid');
+  await back.click();
+  await expect(page).toHaveURL(/\/trilhas$/);
   await page.goto('/');
   await expect(page.locator('.home-track img').first()).toHaveAttribute(
     'src',
@@ -163,7 +175,13 @@ test('trilha diferencia leitura, código e múltipla escolha', async ({
       json: {
         ...track,
         activities: [
-          { ...activity, id: 'teoria', title: 'Leitura', kind: 'THEORY' },
+          {
+            ...activity,
+            id: 'teoria',
+            title: 'Leitura',
+            kind: 'THEORY',
+            completed: true,
+          },
           { ...activity, id: 'codigo', title: 'Código', kind: 'CODING' },
           activity,
         ],
@@ -176,8 +194,12 @@ test('trilha diferencia leitura, código e múltipla escolha', async ({
   await expect(items.nth(0)).toContainText('Teoria');
   await expect(items.nth(1)).toContainText('Exercício de código');
   await expect(items.nth(2)).toContainText('Múltipla escolha');
+  await expect(
+    items.nth(0).getByText('Concluída', { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText('Concluída', { exact: true })).toHaveCount(1);
   const icons = await items
-    .locator('svg')
+    .locator('.activity-symbol svg')
     .evaluateAll((elements) => elements.map((element) => element.innerHTML));
   expect(new Set(icons).size).toBe(3);
 });
@@ -606,6 +628,11 @@ test('visitante navega em páginas separadas e recarrega uma atividade', async (
   await expect(
     page.getByRole('heading', { name: 'Entrar', exact: true }),
   ).toHaveCount(0);
+  const allTracks = page.getByRole('button', {
+    name: 'Ver trilhas',
+    exact: true,
+  });
+  await expect(allTracks).toHaveCSS('border-top-style', 'solid');
   await page.getByRole('link', { name: 'Trilhas', exact: true }).click();
   await expect(page).toHaveURL(/\/trilhas$/);
   await expect(
@@ -620,6 +647,9 @@ test('visitante navega em páginas separadas e recarrega uma atividade', async (
   await expect(page.getByRole('article')).toContainText('Escolha a resposta.');
   await page.reload();
   await expect(page.getByRole('article')).toContainText('Escolha a resposta.');
+  const trackBack = page.getByRole('link', { name: 'Voltar para a trilha' });
+  await expect(trackBack).toHaveCSS('border-top-style', 'solid');
+  await expect(trackBack).toHaveCSS('text-decoration-line', 'none');
   await page.goBack();
   await expect(
     page.getByRole('heading', { name: 'Fundamentos C' }),
@@ -1255,6 +1285,7 @@ test('a navegação usa um azul progressivo por perfil no desktop e no celular',
   let user: { id: string; name: string; canManageContent: boolean } | null =
     null;
   let plan = 'ENTUSIASTA';
+  let enrolled = false;
   await page.route('**/api/auth/me', (route) =>
     user
       ? route.fulfill({ json: user })
@@ -1262,6 +1293,11 @@ test('a navegação usa um azul progressivo por perfil no desktop e no celular',
   );
   await page.route('**/api/plans/learning-test', (route) =>
     route.fulfill({ json: { available: true, plan } }),
+  );
+  await page.route('**/api/classrooms/enrolled', (route) =>
+    route.fulfill({
+      json: enrolled ? [{ id: trackId, name: 'Turma de C' }] : [],
+    }),
   );
   const sidebar = page.locator('#sidebar');
   const mobileHeader = page.locator('.mobile-head');
@@ -1283,13 +1319,30 @@ test('a navegação usa um azul progressivo por perfil no desktop e no celular',
       'background-image',
       `linear-gradient(165deg, ${color} 66%)`,
     );
+    const accountIcon = sidebar.locator('.profile-avatar-icon');
+    await expect(accountIcon).toHaveAttribute('data-profile-icon', profile);
+    await expect(accountIcon.locator('svg')).toBeVisible();
   }
 
+  await expect(sidebar).toHaveAttribute('data-classroom-member', 'false');
+  enrolled = true;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(sidebar).toHaveAttribute('data-classroom-member', 'true');
+  await expect(sidebar.getByText('Vínculo com turma')).toBeVisible();
+  expect(
+    await sidebar.evaluate(
+      (element) => getComputedStyle(element, '::before').backgroundImage,
+    ),
+  ).toContain('image/svg+xml');
   user = { ...user, canManageContent: true };
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   const administrator =
     'linear-gradient(165deg, rgb(30, 46, 96), rgb(17, 28, 56) 66%)';
   await expect(sidebar).toHaveCSS('background-image', administrator);
+  await expect(sidebar.locator('.profile-avatar-icon')).toHaveAttribute(
+    'data-profile-icon',
+    'administrator',
+  );
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(mobileHeader).toHaveCSS(
     'background-image',
@@ -1298,12 +1351,15 @@ test('a navegação usa um azul progressivo por perfil no desktop e no celular',
   await page.getByRole('button', { name: 'Abrir menu' }).click();
   await expect(sidebar).toBeVisible();
   await expect(sidebar).toHaveCSS('background-image', administrator);
+  await expect(sidebar.getByText('Administração editorial')).toBeVisible();
+  enrolled = false;
   user = { ...user, canManageContent: false };
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(mobileHeader).toHaveCSS(
     'background-image',
     'linear-gradient(95deg, rgb(34, 49, 111), rgb(21, 34, 71))',
   );
+  await expect(sidebar).toHaveAttribute('data-classroom-member', 'false');
 });
 
 test('cartão seleciona o plano de teste e indica o plano atual', async ({
@@ -1393,9 +1449,11 @@ test('entrar a partir de uma atividade preserva o destino', async ({
   });
   const activityPath = `/trilhas/${trackId}/atividades/${activityId}`;
   await page.goto(activityPath);
-  await page
-    .getByRole('link', { name: 'Entre para responder à atividade.' })
-    .click();
+  const signIn = page.getByRole('link', {
+    name: 'Entre para responder à atividade.',
+  });
+  await expect(signIn).toHaveCSS('background-color', 'rgb(36, 65, 191)');
+  await signIn.click();
   await page.getByLabel('E-mail').fill(student.email);
   await page.getByLabel('Senha', { exact: true }).fill('senha-ficticia');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();

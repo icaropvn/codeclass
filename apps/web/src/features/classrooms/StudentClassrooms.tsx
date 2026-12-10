@@ -1,5 +1,5 @@
 import { useEffect, useState, type MouseEvent } from 'react';
-import { api, isAccessFailure } from '../../shared/api/client';
+import { api } from '../../shared/api/client';
 import type { components } from '../../shared/api/schema';
 import { Icon } from '../../shared/ui/Icon';
 import { AssignedActivities } from './AssignedActivities';
@@ -14,24 +14,27 @@ function currentToken() {
 
 export function StudentClassrooms({
   signedIn,
-  visible,
+  items,
+  enrollmentFailed,
+  reloadEnrollments,
   progressRevision,
   onOpenActivity,
   onInviteLink,
   onOpenAccount,
 }: {
   signedIn: boolean;
-  visible: boolean;
+  items: Classroom[] | null;
+  enrollmentFailed: boolean;
+  reloadEnrollments: () => void;
   progressRevision: number;
   onOpenActivity: (trackId: string, activityId: string) => void;
   onInviteLink: () => void;
   onOpenAccount: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
   const [token, setToken] = useState(currentToken);
-  const [items, setItems] = useState<Classroom[] | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [revision, setRevision] = useState(0);
+  const feedback = error || (enrollmentFailed ? enrollmentError : '');
 
   useEffect(() => {
     const changed = () => {
@@ -43,26 +46,6 @@ export function StudentClassrooms({
     if (currentToken() && window.location.pathname === '/') onInviteLink();
     return () => window.removeEventListener('hashchange', changed);
   }, [onInviteLink]);
-  useEffect(() => {
-    if (!signedIn || !visible) return;
-    let active = true;
-    const refresh = async () => {
-      try {
-        const { data, response } = await api.GET('/api/classrooms/enrolled');
-        if (!active) return;
-        if (isAccessFailure(response)) setItems(null);
-        if (!response.ok || !data) throw new Error();
-        setItems(data);
-        setError((current) => (current === enrollmentError ? '' : current));
-      } catch {
-        if (active) setError(enrollmentError);
-      }
-    };
-    void refresh();
-    return () => {
-      active = false;
-    };
-  }, [signedIn, visible, revision]);
 
   async function accept() {
     if (!token) return;
@@ -93,7 +76,7 @@ export function StudentClassrooms({
         window.location.pathname + window.location.search,
       );
       setToken(null);
-      setRevision((value) => value + 1);
+      reloadEnrollments();
     } catch {
       setError('Não foi possível aceitar o convite. Tente novamente.');
     } finally {
@@ -130,7 +113,7 @@ export function StudentClassrooms({
                 convite.
               </p>
               <a
-                className="page-link"
+                className="action action-primary"
                 href={`/conta#${new URLSearchParams({ 'convite-turma': token })}`}
                 onClick={onOpenAccount}
               >
@@ -140,7 +123,7 @@ export function StudentClassrooms({
           )}
         </div>
       )}
-      {signedIn && !items && !error && (
+      {signedIn && !items && !feedback && (
         <p role="status">Carregando suas turmas...</p>
       )}
       {signedIn && items?.length === 0 && (
@@ -177,13 +160,11 @@ export function StudentClassrooms({
           ))}
         </ul>
       )}
-      {error && (
+      {feedback && (
         <p role="alert">
-          {error}{' '}
-          {signedIn && !token && (
-            <button onClick={() => setRevision((value) => value + 1)}>
-              Tentar novamente
-            </button>
+          {feedback}{' '}
+          {feedback === enrollmentError && !token && (
+            <button onClick={reloadEnrollments}>Tentar novamente</button>
           )}
         </p>
       )}

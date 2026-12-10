@@ -261,14 +261,12 @@ textarea {
   background: white;
   color: #16213b;
 }
-.account-panel form button[type='submit'],
-.section-heading > button {
+.account-panel form button[type='submit'] {
   color: white;
   background: var(--accent);
   border-color: var(--accent);
 }
-.account-panel form button[type='submit']:hover,
-.section-heading > button:hover {
+.account-panel form button[type='submit']:hover {
   background: var(--accent-hover);
 }
 .track-grid {
@@ -289,18 +287,6 @@ textarea {
 }
 .track-copy {
   min-width: 0;
-}
-.track-copy button {
-  padding: 0;
-  min-height: auto;
-  border: 0;
-  background: transparent;
-  text-align: left;
-  font-size: 1.1rem;
-}
-.track-copy button:hover:not(:disabled) {
-  background: transparent;
-  text-decoration: underline;
 }
 .track-copy p {
   margin: 0.5rem 0;
@@ -600,18 +586,34 @@ meter {
   color: #203775;
   font-weight: 700;
 }
-.page-link {
+.action {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
   min-height: 40px;
   padding: 0.5rem 0.85rem;
+  border: 1px solid var(--control-border);
   border-radius: var(--control-radius);
-  background: var(--accent);
-  color: white;
+  background: white;
+  color: var(--ink);
+  font-size: 0.94rem;
   font-weight: 650;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  text-align: center;
   text-decoration: none;
 }
-.page-link:hover {
+.action:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.action.action-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: white;
+}
+.action.action-primary:hover:not(:disabled) {
   background: var(--accent-hover);
 }
 
