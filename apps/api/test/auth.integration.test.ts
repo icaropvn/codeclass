@@ -401,6 +401,14 @@ test('login usa credenciais válidas, sessão opaca e cookie protegido', async (
   assert.notEqual(session.tokenHash, cookie.split('=')[1]);
 });
 
+test('consulta de assinatura desativada exige sessão e retorna 204', async () => {
+  const url = baseUrl + '/api/billing/subscription';
+  assert.equal((await fetch(url)).status, 401);
+  const response = await fetch(url, { headers: { cookie } });
+  assert.equal(response.status, 204);
+  assert.equal(await response.text(), '');
+});
+
 test('ações de escrita rejeitam outra origem e preservam a sessão', async () => {
   assert.equal(
     (

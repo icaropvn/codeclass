@@ -20,12 +20,16 @@ export function AcademicTestPlan({
   beforePlanChange,
   onPlanChanged,
   onPlanLoaded,
+  onOpenPlans,
+  revision,
   view,
 }: {
   beforePlanChange: () => Promise<boolean>;
   onPlanChanged: () => void;
   onPlanLoaded: (plan: PlanName | null) => void;
   view: 'plans' | 'classrooms';
+  onOpenPlans: () => void;
+  revision: number;
 }) {
   const [plan, setPlan] = useState<Plan | null>(null);
   const [error, setError] = useState(false);
@@ -77,7 +81,7 @@ export function AcademicTestPlan({
       active = false;
       window.removeEventListener('focus', revalidate);
     };
-  }, [retry, onPlanLoaded, view]);
+  }, [retry, revision, onPlanLoaded, view]);
 
   async function change(active: boolean) {
     if (!(await beforePlanChange())) return;
@@ -176,7 +180,14 @@ export function AcademicTestPlan({
         {plan?.active ? (
           <ClassroomsPanel />
         ) : plan ? (
-          <p>Gestão de turmas disponível para o plano Acadêmico ativo.</p>
+          <div>
+            <h2>Turmas que gerencio</h2>
+            <p>
+              O plano Acadêmico libera a criação de turmas e o acompanhamento de
+              alunos.
+            </p>
+            <button onClick={onOpenPlans}>Conhecer o plano Acadêmico</button>
+          </div>
         ) : error ? (
           <p role="alert">
             Não foi possível verificar seu plano.{' '}

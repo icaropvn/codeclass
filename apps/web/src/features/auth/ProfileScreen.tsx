@@ -117,7 +117,9 @@ export function ProfileScreen({
               <h2 id="profile-name">{profile?.name ?? user.name}</h2>
               {profile?.bio && <p>{profile.bio}</p>}
               <a href="/planos" onClick={(event) => follow(event, '/planos')}>
-                {plan ? `Plano ${planNames[plan]} · Ver planos` : 'Ver planos'}
+                {plan
+                  ? `Plano ${planNames[plan]} · Gerenciar plano`
+                  : 'Ver planos'}
               </a>
             </div>
             <button
@@ -175,9 +177,7 @@ export function ProfileScreen({
           {!profile && !profileError && (
             <p role="status">Carregando código...</p>
           )}
-          <p className="visually-hidden" role="status">
-            {copyMessage}
-          </p>
+          <p role="status">{copyMessage}</p>
         </section>
       </div>
       {profileError && (

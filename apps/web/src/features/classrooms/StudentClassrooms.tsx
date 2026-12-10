@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type MouseEvent } from 'react';
 import { api, isAccessFailure } from '../../shared/api/client';
 import type { components } from '../../shared/api/schema';
 import { Icon } from '../../shared/ui/Icon';
@@ -17,11 +17,13 @@ export function StudentClassrooms({
   visible,
   onOpenActivity,
   onInviteLink,
+  onOpenAccount,
 }: {
   signedIn: boolean;
   visible: boolean;
   onOpenActivity: (trackId: string, activityId: string) => void;
   onInviteLink: () => void;
+  onOpenAccount: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
   const [token, setToken] = useState(currentToken);
   const [items, setItems] = useState<Classroom[] | null>(null);
@@ -107,10 +109,18 @@ export function StudentClassrooms({
             Aceitar convite
           </button>
         ) : (
-          <p>
-            Entre ou crie uma conta com o e-mail convidado para aceitar o
-            convite.
-          </p>
+          <>
+            <p>
+              Entre ou crie uma conta com o e-mail convidado para aceitar o
+              convite.
+            </p>
+            <a
+              href={`/conta#${new URLSearchParams({ 'convite-turma': token })}`}
+              onClick={onOpenAccount}
+            >
+              Entrar para aceitar o convite
+            </a>
+          </>
         ))}
       {signedIn && items?.length === 0 && (
         <p>Você ainda não participa de turmas.</p>

@@ -9,6 +9,7 @@ import type { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../platform/database/prisma.service';
 import {
   billingConfig,
+  billingEnabled,
   StripeClient,
   type StripeSubscription,
 } from './stripe-client';
@@ -43,6 +44,7 @@ export class BillingService {
   }
 
   async status(userId: string) {
+    if (!billingEnabled()) return null;
     billingConfig();
     const row = await this.prisma.subscription.findUnique({
       where: { userId },
@@ -120,8 +122,8 @@ export class BillingService {
           'line_items[0][price]':
             plan === 'ESTUDANTE' ? config.student : config.academic,
           'line_items[0][quantity]': '1',
-          success_url: `${origin}/?assinatura=sucesso`,
-          cancel_url: `${origin}/?assinatura=cancelada`,
+          success_url: `${origin}/planos?assinatura=sucesso`,
+          cancel_url: `${origin}/planos?assinatura=cancelada`,
           'metadata[plan]': plan,
           'subscription_data[metadata][userId]': userId,
         },

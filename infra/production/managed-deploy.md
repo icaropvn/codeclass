@@ -126,7 +126,12 @@ e à origem HTTPS privada de um Judge0 aprovado conforme o
 Abra `/api/health/ready` no domínio do Pages, recarregue uma rota interna e
 confirme cadastro, entrega do e-mail, login e permanência da sessão. O Render
 Free pode levar cerca de um minuto para responder após inatividade. Se habilitar
-Stripe sandbox, registre o webhook no domínio do Pages em `/api/billing/webhook`.
+Stripe sandbox, registre no Workbench um destino de eventos de teste para
+`https://codeclass.pages.dev/api/billing/webhook`. Configure no Render
+`BILLING_MODE=stripe-sandbox`, a chave de teste, os dois IDs de preços de teste
+distintos e o segredo de assinatura desse destino. O segredo gerado pelo listener
+local não valida eventos enviados pelo destino hospedado. Consulte os nomes
+das variáveis e os eventos no [guia de operação](README.md).
 [Comportamento do Render Free](https://render.com/docs/free).
 
 `/api/health/ready` verifica a conexão da API com o PostgreSQL. Para verificar a

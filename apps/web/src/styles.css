@@ -678,11 +678,3 @@ button,
   border-radius: 10px;
   margin: 1rem 0;
 }
-.plan-button-art {
-  width: 40px;
-  height: 40px;
-  border-radius: 6px;
-  object-fit: cover;
-  vertical-align: middle;
-  margin-right: 0.5rem;
-}

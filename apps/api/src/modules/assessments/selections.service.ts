@@ -132,9 +132,11 @@ export class SelectionsService {
         const scope = await this.access.where(userId, tx);
         const allowed = await tx.activity.findMany({
           where: { published: true, track: { published: true }, AND: [scope] },
-          select: { id: true },
+          select: { id: true, title: true, trackId: true },
         });
-        const ids = new Set(allowed.map((a) => a.id));
+        const allowedById = new Map(
+          allowed.map((activity) => [activity.id, activity]),
+        );
         if (kind === 'assessment') {
           const rows = await tx.assessment.findMany({
             where: { published: true },
@@ -145,7 +147,8 @@ export class SelectionsService {
           return rows
             .filter(
               (r) =>
-                r.items.length && r.items.every((i) => ids.has(i.activityId)),
+                r.items.length &&
+                r.items.every((i) => allowedById.has(i.activityId)),
             )
             .map((r) => ({
               id: r.id,
@@ -174,11 +177,15 @@ export class SelectionsService {
           .filter(
             (r) =>
               r.activities.length &&
-              r.activities.every((a) => ids.has(a.activityId)),
+              r.activities.every((a) => allowedById.has(a.activityId)),
           )
           .map(({ activities, ...r }) => ({
             ...r,
             activityIds: activities.map((a) => a.activityId),
+            activities: activities.map(({ activityId }) => ({
+              ...allowedById.get(activityId)!,
+              completed: done.has(activityId),
+            })),
             completed: activities.filter((a) => done.has(a.activityId)).length,
           }));
       },

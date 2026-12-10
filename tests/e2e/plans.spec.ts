@@ -40,9 +40,7 @@ test('troca planos de teste e atualiza a prévia de atividades', async ({
     await expect(adminLink).toHaveCount(0);
     await page.getByRole('link', { name: 'Turmas', exact: true }).click();
     await expect(
-      page.getByText(
-        'Gestão de turmas disponível para o plano Acadêmico ativo.',
-      ),
+      page.getByRole('button', { name: 'Conhecer o plano Acadêmico' }),
     ).toBeVisible();
     await expect(classroomManagement).toHaveCount(0);
     expect((await page.request.get('/api/classrooms')).status()).toBe(403);

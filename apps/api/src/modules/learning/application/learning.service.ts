@@ -29,6 +29,16 @@ export class LearningService {
             description: true,
             topic: true,
             difficulty: true,
+            activities: {
+              where: {
+                published: true,
+                AND: [scope],
+                ...(userId && { completions: { none: { userId } } }),
+              },
+              orderBy: { position: 'asc' },
+              take: 1,
+              select: { id: true, title: true },
+            },
             _count: {
               select: {
                 activities: { where: { published: true, AND: [scope] } },
@@ -36,9 +46,10 @@ export class LearningService {
             },
           },
         });
-        return tracks.map(({ _count, ...track }) => ({
+        return tracks.map(({ _count, activities, ...track }) => ({
           ...track,
           activityCount: _count.activities,
+          nextActivity: activities[0] ?? null,
         }));
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },

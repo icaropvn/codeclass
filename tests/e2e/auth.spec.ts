@@ -69,6 +69,16 @@ test('aluno administra a conta e recebe convites por e-mail e código', async ({
     await expect(page.getByRole('status')).toContainText('Conta criada');
     const verificationLink = linkFromMail(email, 'confirmar-email');
     expect(verificationLink).toBeTruthy();
+    await page.getByLabel('E-mail').fill(email);
+    await page.getByLabel('Senha', { exact: true }).fill(password);
+    await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText(
+      'Confirme seu e-mail antes de entrar.',
+    );
+    await expect(
+      page.getByRole('button', { name: 'Reenviar confirmação' }),
+    ).toBeVisible();
+    expect((await page.request.get('/api/auth/profile')).status()).toBe(401);
     await page.goto(verificationLink!);
     await page.getByRole('button', { name: 'Confirmar e-mail' }).click();
     await expect(page.getByRole('status')).toContainText('E-mail confirmado');
@@ -154,7 +164,9 @@ test('aluno administra a conta e recebe convites por e-mail e código', async ({
     await page.getByRole('link', { name: 'Planos', exact: true }).click();
     await page.getByRole('button', { name: 'Ativar plano de teste' }).click();
     await page.getByRole('link', { name: 'Turmas', exact: true }).click();
-    const mentorClasses = page.getByRole('region', { name: 'Minhas turmas' });
+    const mentorClasses = page.getByRole('region', {
+      name: 'Turmas que gerencio',
+    });
     await mentorClasses.getByLabel('Nome da turma').fill('Turma convite');
     await mentorClasses.getByRole('button', { name: 'Criar turma' }).click();
     const classroom = mentorClasses
@@ -192,7 +204,7 @@ test('aluno administra a conta e recebe convites por e-mail e código', async ({
       studentPage.getByText(/Entre ou crie uma conta com o e-mail convidado/),
     ).toBeVisible();
     await studentPage
-      .getByRole('link', { name: 'Entrar', exact: true })
+      .getByRole('link', { name: 'Entrar para aceitar o convite' })
       .click();
     await studentPage.getByRole('button', { name: 'Criar conta' }).click();
     await studentPage.getByLabel('Nome').fill('Aluno convidado');
@@ -212,7 +224,7 @@ test('aluno administra a conta e recebe convites por e-mail e código', async ({
     );
     await studentPage.goto(invitationLink!);
     await studentPage
-      .getByRole('link', { name: 'Entrar', exact: true })
+      .getByRole('link', { name: 'Entrar para aceitar o convite' })
       .click();
     await studentPage.getByLabel('E-mail').fill(studentEmail);
     await studentPage.getByLabel('Senha', { exact: true }).fill(password);
@@ -279,7 +291,7 @@ test('aluno administra a conta e recebe convites por e-mail e código', async ({
       'conta com e-mail diferente',
     );
     await expect(
-      outsider.getByRole('region', { name: 'Minhas turmas' }),
+      outsider.getByRole('region', { name: 'Turmas que gerencio' }),
     ).toContainText('Nenhuma turma criada.');
     for (const section of ['assignments', 'members', 'summary']) {
       expect(
@@ -331,6 +343,37 @@ test('aluno administra a conta e recebe convites por e-mail e código', async ({
     const studentClasses = studentPage.getByRole('region', {
       name: 'Turmas como aluno',
     });
+    const studentManagement = studentPage.getByRole('region', {
+      name: 'Turmas que gerencio',
+    });
+    await studentPage
+      .getByRole('link', { name: 'Planos', exact: true })
+      .click();
+    await studentPage
+      .getByRole('button', { name: 'Ativar plano de teste' })
+      .click();
+    await expect(
+      studentPage.getByText('Plano de aprendizagem atual: ACADEMICO.'),
+    ).toBeVisible();
+    await studentPage
+      .getByRole('link', { name: 'Turmas', exact: true })
+      .click();
+    await expect(studentManagement).toContainText('Nenhuma turma criada.');
+    await expect(studentClasses).toContainText('Turma convite');
+    await studentPage
+      .getByRole('link', { name: 'Planos', exact: true })
+      .click();
+    await studentPage
+      .getByRole('button', { name: 'Desativar plano de teste' })
+      .click();
+    await expect(
+      studentPage.getByText('Plano de aprendizagem atual: ENTUSIASTA.'),
+    ).toBeVisible();
+    await studentPage
+      .getByRole('link', { name: 'Turmas', exact: true })
+      .click();
+    await expect(studentManagement).toHaveCount(0);
+    await expect(studentClasses).toContainText('Turma convite');
     expect(
       (
         await studentPage.request.get(`/api/classrooms/${classroomId}/members`)

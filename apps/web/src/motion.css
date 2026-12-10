@@ -1,31 +1,55 @@
 @media (prefers-reduced-motion: no-preference) {
   :root {
-    --control-duration: 120ms;
-    --enter-duration: 180ms;
+    --control-duration: 150ms;
+    --enter-duration: 250ms;
+    --motion-ease: cubic-bezier(0.2, 0.75, 0.25, 1);
   }
 
   :where(
-    .main-content button:not(.monaco-editor *),
+    .main-content button:not(.monaco-editor *):enabled,
     .navigation a,
-    .menu-toggle
+    .menu-toggle,
+    .page-link,
+    .study-navigation a
   ) {
     transition:
       background-color var(--control-duration) ease-out,
       border-color var(--control-duration) ease-out,
-      color var(--control-duration) ease-out;
+      color var(--control-duration) ease-out,
+      transform var(--control-duration) var(--motion-ease);
+  }
+
+  :where(
+    .main-content button:not(.monaco-editor *):enabled,
+    .navigation a,
+    .menu-toggle,
+    .page-link,
+    .study-navigation a
+  ):active {
+    transform: scale(0.97);
   }
 
   :where(
     .home-welcome,
     .page-welcome,
     .track-detail-header,
-    .activity-panel > h1
+    .activity-panel > h1,
+    .home-track,
+    .plan-card
   ) {
-    animation: content-enter var(--enter-duration) ease-out;
+    animation: content-enter var(--enter-duration) var(--motion-ease) backwards;
+  }
+
+  :where(.home-track, .plan-card):nth-child(2) {
+    animation-delay: 40ms;
+  }
+
+  .plan-card:nth-child(3) {
+    animation-delay: 80ms;
   }
 
   .profile-editor[open] {
-    animation: content-enter var(--enter-duration) ease-out;
+    animation: dialog-enter var(--enter-duration) var(--motion-ease);
   }
 
   .profile-editor[open]::backdrop {
@@ -33,18 +57,18 @@
   }
 
   @media (hover: hover) and (pointer: fine) {
-    :where(.home-track, .track-card, .plan-card) {
-      transition: transform var(--control-duration) ease-out;
+    :where(.home-track, .track-card) {
+      transition: transform var(--control-duration) var(--motion-ease);
     }
 
-    :where(.home-track, .track-card, .plan-card):hover {
-      transform: translateY(-2px);
+    :where(.home-track, .track-card):hover {
+      transform: translateY(-4px);
     }
   }
 
   @media (max-width: 760px) {
     .sidebar.is-open {
-      animation: menu-enter var(--enter-duration) ease-out;
+      animation: menu-enter var(--enter-duration) var(--motion-ease);
     }
 
     .mobile-backdrop {
@@ -55,15 +79,22 @@
 
 @keyframes content-enter {
   from {
-    opacity: 0.76;
-    transform: translateY(4px);
+    opacity: 0.6;
+    translate: 0 10px;
+  }
+}
+
+@keyframes dialog-enter {
+  from {
+    opacity: 0.65;
+    transform: translateY(12px) scale(0.98);
   }
 }
 
 @keyframes menu-enter {
   from {
-    opacity: 0.8;
-    transform: translateX(12px);
+    opacity: 0.65;
+    transform: translateX(24px);
   }
 }
 

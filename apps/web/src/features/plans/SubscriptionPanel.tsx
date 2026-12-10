@@ -1,52 +1,123 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, isAccessFailure } from '../../shared/api/client';
 import { Icon } from '../../shared/ui/Icon';
 import { useVisibleLoad } from '../../shared/ui/useVisibleLoad';
 import entusiasta from '../../assets/plano-entusiasta.webp';
 import estudante from '../../assets/plano-estudante.webp';
 import academico from '../../assets/plano-academico.webp';
+import { planNames, type LearningPlan } from './plan-names';
 import type { components } from '../../shared/api/schema';
 type Status = components['schemas']['BillingStatusDto'];
 type Plan = 'ESTUDANTE' | 'ACADEMICO';
+const checkoutStatuses = ['inactive', 'canceled', 'incomplete_expired'];
+const statusLabels: Record<string, string> = {
+  inactive: 'Sem assinatura paga',
+  active: 'Ativa',
+  canceled: 'Cancelada',
+  incomplete: 'Pagamento pendente',
+  incomplete_expired: 'Contratação expirada',
+  past_due: 'Pagamento em atraso',
+  unpaid: 'Pagamento não concluído',
+  paused: 'Pausada',
+  trialing: 'Em período de teste',
+};
+
+const plans = [
+  {
+    id: 'ENTUSIASTA',
+    image: entusiasta,
+    description: 'Primeiros passos na programação.',
+    benefits: ['Prévia das três primeiras atividades de introdução a C'],
+  },
+  {
+    id: 'ESTUDANTE',
+    image: estudante,
+    description: 'Continue estudando no seu ritmo.',
+    benefits: ['Acesso ao catálogo completo'],
+  },
+  {
+    id: 'ACADEMICO',
+    image: academico,
+    description: 'Estude e acompanhe suas turmas.',
+    benefits: ['Acesso ao catálogo completo', 'Gestão de turmas'],
+  },
+] as const;
+
 export function SubscriptionPanel({
   canLeave,
+  visible,
+  effectivePlan,
+  onPlanConfirmed,
 }: {
+  visible: boolean;
+  effectivePlan: LearningPlan | null;
+  onPlanConfirmed: (plan: Plan) => void;
   canLeave: () => Promise<boolean>;
 }) {
-  const [status, setStatus] = useState<Status | null>(null);
+  const [result, setResult] = useState<Status | 'disabled' | null>(null);
+  const billingDisabled = result === 'disabled';
+  const status = result === 'disabled' ? null : result;
+  const [checkoutReturn, setCheckoutReturn] = useState(() =>
+    new URLSearchParams(window.location.search).get('assinatura'),
+  );
+  const [checkedAt, setCheckedAt] = useState(0);
+  const [polling, setPolling] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const request = useRef<{ plan: Plan; key: string } | null>(null);
+  const paidPlan =
+    status?.status === 'active' &&
+    status.validUntil &&
+    Date.parse(status.validUntil) > checkedAt &&
+    (status.plan === 'ESTUDANTE' || status.plan === 'ACADEMICO')
+      ? status.plan
+      : null;
+  const currentPlan = status ? (paidPlan ?? 'ENTUSIASTA') : effectivePlan;
+  const canCheckout = !!status && checkoutStatuses.includes(status.status);
+  const awaitingConfirmation =
+    checkoutReturn === 'sucesso' && !paidPlan && !billingDisabled;
+
   async function load() {
     setBusy(true);
     setError('');
     try {
       const { data, response } = await api.GET('/api/billing/subscription');
+      if (response.status === 204) {
+        setResult('disabled');
+        return;
+      }
       if (!response.ok || !data) {
-        if (isAccessFailure(response)) setStatus(null);
+        if (isAccessFailure(response)) setResult(null);
         throw new Error();
       }
-      setStatus(data);
+      setCheckedAt(Date.now());
+      setResult(data);
     } catch {
-      setError(
-        'Não foi possível consultar a assinatura. Verifique se o ambiente de testes está habilitado.',
-      );
+      setResult((current) => (current === 'disabled' ? null : current));
+      setError('Não foi possível consultar a assinatura. Tente novamente.');
     } finally {
       setBusy(false);
     }
   }
   async function checkout(plan: Plan) {
-    if (!(await canLeave())) return;
-    if (!request.current || request.current.plan !== plan)
-      request.current = { plan, key: crypto.randomUUID() };
+    if (busy || !canCheckout) return;
     setBusy(true);
-    setError('');
-    setMessage('');
     try {
+      if (!(await canLeave())) return;
+      if (!request.current || request.current.plan !== plan)
+        request.current = { plan, key: crypto.randomUUID() };
+      setError('');
+      setMessage('');
       const { data, response } = await api.POST('/api/billing/checkout', {
         body: { plan, requestKey: request.current.key },
       });
+      if (response.status === 409) {
+        setError(
+          'Já existe uma contratação ou assinatura em andamento. Consulte a assinatura e tente novamente.',
+        );
+        return;
+      }
       if (!response.ok || !data?.url) throw new Error();
       const url = new URL(data.url);
       if (url.protocol !== 'https:' || url.hostname !== 'checkout.stripe.com')
@@ -73,9 +144,7 @@ export function SubscriptionPanel({
     try {
       const { response } = await api.POST('/api/billing/subscription/cancel');
       if (!response.ok) throw new Error();
-      setMessage(
-        'Cancelamento solicitado. Atualize a consulta para acompanhar a assinatura.',
-      );
+      setMessage('Cancelamento solicitado para o fim do período vigente.');
       await load();
     } catch {
       setError('Não foi possível solicitar o cancelamento. Tente novamente.');
@@ -84,85 +153,122 @@ export function SubscriptionPanel({
     }
   }
   const { ref, refresh } = useVisibleLoad<HTMLElement>(load, true);
+
+  useEffect(() => {
+    if (!visible || !awaitingConfirmation || !polling) return;
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void refresh();
+    }, 4000);
+    const timeout = window.setTimeout(() => setPolling(false), 60000);
+    return () => {
+      window.clearInterval(timer);
+      window.clearTimeout(timeout);
+    };
+  }, [visible, awaitingConfirmation, polling, refresh]);
+
+  useEffect(() => {
+    if (
+      !visible ||
+      (checkoutReturn !== 'cancelada' &&
+        !(checkoutReturn === 'sucesso' && paidPlan))
+    )
+      return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('assinatura') !== checkoutReturn) return;
+    url.searchParams.delete('assinatura');
+    window.history.replaceState(window.history.state, '', url);
+    if (checkoutReturn === 'sucesso' && paidPlan) onPlanConfirmed(paidPlan);
+  }, [visible, checkoutReturn, paidPlan, onPlanConfirmed]);
+
   return (
     <section ref={ref} aria-busy={busy} aria-labelledby="subscription-heading">
       <div className="panel-heading">
         <div>
           <p className="panel-kicker">Sua conta</p>
           <h2 id="subscription-heading">Assinatura</h2>
-          <p>Consulte sua assinatura e acesse o ambiente de testes.</p>
+          <p>Confira os recursos de cada plano.</p>
         </div>
         <span className="panel-icon" aria-hidden="true">
           <Icon name="bolt" />
         </span>
       </div>
+      {checkoutReturn === 'cancelada' && (
+        <p role="status">
+          Contratação interrompida. Você pode voltar à escolha do plano.
+        </p>
+      )}
+      {checkoutReturn === 'sucesso' && paidPlan && (
+        <p role="status">
+          Assinatura confirmada. Seu plano {planNames[paidPlan]} está ativo.
+        </p>
+      )}
+      {awaitingConfirmation && (
+        <p role="status">
+          {polling
+            ? 'Aguardando confirmação da assinatura.'
+            : 'A confirmação ainda não chegou. Consulte a assinatura novamente daqui a pouco.'}
+        </p>
+      )}
       <div className="plan-cards">
-        <article
-          className={
-            status?.plan === 'ENTUSIASTA'
-              ? 'plan-card plan-current'
-              : 'plan-card'
-          }
-        >
-          <div className="plan-cover">
-            <img src={entusiasta} alt="" />
-          </div>
-          <div>
-            <h3>Entusiasta</h3>
-            <p>Primeiros passos na programação.</p>
-            <ul>
-              <li>Prévia das três primeiras atividades de introdução a C</li>
-            </ul>
-          </div>
-        </article>
-        <article
-          className={
-            status?.plan === 'ESTUDANTE' && status.status === 'active'
-              ? 'plan-card plan-current'
-              : 'plan-card'
-          }
-        >
-          <div className="plan-cover">
-            <img src={estudante} alt="" />
-          </div>
-          <div>
-            <h3>Estudante</h3>
-            <p>Continue estudando no seu ritmo.</p>
-            <ul>
-              <li>Acesso ao catálogo completo</li>
-            </ul>
-          </div>
-        </article>
-        <article
-          className={
-            status?.plan === 'ACADEMICO' && status.status === 'active'
-              ? 'plan-card plan-current'
-              : 'plan-card'
-          }
-        >
-          <div className="plan-cover">
-            <img src={academico} alt="" />
-          </div>
-          <div>
-            <h3>Acadêmico</h3>
-            <p>Estude e acompanhe suas turmas.</p>
-            <ul>
-              <li>Acesso ao catálogo completo</li>
-              <li>Gestão de turmas</li>
-            </ul>
-          </div>
-        </article>
+        {plans.map(({ id, image, description, benefits }) => (
+          <article
+            key={id}
+            aria-labelledby={`plan-${id}`}
+            className={
+              id === currentPlan ? 'plan-card plan-current' : 'plan-card'
+            }
+          >
+            <div className="plan-cover">
+              <img src={image} alt="" />
+            </div>
+            <div>
+              <h3 id={`plan-${id}`}>{planNames[id]}</h3>
+              {id === currentPlan && (
+                <p className="plan-label">Seu plano atual</p>
+              )}
+              <p>{description}</p>
+              <ul>
+                {benefits.map((benefit) => (
+                  <li key={benefit}>{benefit}</li>
+                ))}
+              </ul>
+              {id !== 'ENTUSIASTA' && canCheckout && !awaitingConfirmation && (
+                <button
+                  disabled={busy}
+                  onClick={() => {
+                    setCheckoutReturn(null);
+                    void checkout(id);
+                  }}
+                >
+                  Escolher {planNames[id]}
+                </button>
+              )}
+            </div>
+          </article>
+        ))}
       </div>
-      <button disabled={busy} onClick={() => void refresh()}>
-        Consultar assinatura
-      </button>
-      {!status && !error && <p>Carregando assinatura...</p>}
+      {status && !canCheckout && (
+        <p>
+          A troca direta entre planos está indisponível durante a assinatura
+          vigente.
+        </p>
+      )}
+      {billingDisabled ? (
+        <p role="status">As assinaturas estão desativadas neste ambiente.</p>
+      ) : (
+        <>
+          <button disabled={busy} onClick={() => void refresh()}>
+            Consultar assinatura
+          </button>
+          {!status && !error && <p>Carregando assinatura...</p>}
+        </>
+      )}
       {status && (
         <>
           <div className="info-card subscription-status">
-            <h3>Plano {status.plan.toLocaleLowerCase('pt-BR')}</h3>
+            <h3>Situação da assinatura</h3>
             <p>
-              Situação: {status.status}
+              Situação: {statusLabels[status.status] ?? 'Em verificação'}
               {status.cancelAtPeriodEnd && ' · cancelamento ao fim do período'}
             </p>
             {status.validUntil && (
@@ -172,31 +278,10 @@ export function SubscriptionPanel({
               </p>
             )}
           </div>
-          {['inactive', 'canceled', 'incomplete_expired'].includes(
-            status.status,
-          ) ? (
-            <div className="button-row">
-              <button
-                disabled={busy}
-                onClick={() => void checkout('ESTUDANTE')}
-              >
-                <img className="plan-button-art" src={estudante} alt="" />
-                Checkout Estudante
-              </button>
-              <button
-                disabled={busy}
-                onClick={() => void checkout('ACADEMICO')}
-              >
-                <img className="plan-button-art" src={academico} alt="" />
-                Checkout Acadêmico
-              </button>
-            </div>
-          ) : (
-            !status.cancelAtPeriodEnd && (
-              <button disabled={busy} onClick={() => void cancel()}>
-                Cancelar renovação
-              </button>
-            )
+          {!canCheckout && !status.cancelAtPeriodEnd && (
+            <button disabled={busy} onClick={() => void cancel()}>
+              Cancelar renovação
+            </button>
           )}
         </>
       )}

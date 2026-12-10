@@ -58,6 +58,7 @@ export function LearningScreen() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [profileError, setProfileError] = useState(false);
   const [profileRetry, setProfileRetry] = useState(0);
+  const [planRevision, setPlanRevision] = useState(0);
   const [effectivePlan, setEffectivePlan] = useState<LearningPlan | null>(null);
   const [draftDirty, setDraftDirty] = useState(false);
   const [editorDirty, setEditorDirty] = useState(false);
@@ -71,6 +72,12 @@ export function LearningScreen() {
   const [progressRevision, setProgressRevision] = useState(0);
   const saveDraft = useRef<(() => Promise<boolean>) | null>(null);
   const currentUserId = useRef<string | null>(null);
+  const authDestination = useRef<{ path: string; search: string } | null>(null);
+
+  const onPlanConfirmed = useCallback((plan: LearningPlan) => {
+    setEffectivePlan(plan);
+    setPlanRevision((value) => value + 1);
+  }, []);
 
   const onProgressChanged = useCallback(() => {
     setProgressRevision((value) => value + 1);
@@ -221,7 +228,12 @@ export function LearningScreen() {
     const hasInvite = new URLSearchParams(window.location.hash.slice(1)).has(
       'convite-turma',
     );
-    void navigate(hasInvite ? '/turmas' : '/');
+    const destination = authDestination.current;
+    authDestination.current = null;
+    if (hasInvite) void navigate('/turmas');
+    else if (destination)
+      void navigate(destination.path, true, destination.search);
+    else void navigate('/');
   }, [navigate]);
 
   function follow(event: MouseEvent<HTMLAnchorElement>, target: string) {
@@ -234,8 +246,17 @@ export function LearningScreen() {
     )
       return;
     event.preventDefault();
+    const signInDestination =
+      !user && target === '/conta' && path !== '/conta' && path !== '/'
+        ? { path, search: path === '/planos' ? window.location.search : '' }
+        : null;
     void navigate(target).then((allowed) => {
-      if (allowed) setMenuOpen(false);
+      if (!allowed) return;
+      if (target === '/conta' && path !== '/conta')
+        authDestination.current = signInDestination;
+      else if (path === '/conta' && target !== '/conta')
+        authDestination.current = null;
+      setMenuOpen(false);
     });
   }
 
@@ -600,6 +621,7 @@ export function LearningScreen() {
             revision={progressRevision}
             progress={trackProgress}
             onOpenTrack={openTrack}
+            onOpenActivity={openHistoryActivity}
             onOpenTracks={() => void navigate('/trilhas')}
             onOpenChallenges={() => void navigate('/desafios')}
           />
@@ -777,11 +799,9 @@ export function LearningScreen() {
                             <h2>{item.title}</h2>
                             <p>{item.description}</p>
                             <small>
-                              {item.activityCount}{' '}
-                              {item.activityCount === 1
-                                ? 'atividade disponível'
-                                : 'atividades disponíveis'}{' '}
-                              para você
+                              {item.activityCount === 0
+                                ? 'Sem atividades disponíveis para o seu acesso'
+                                : `${!user ? 'Prévia gratuita · ' : ''}${item.activityCount} ${item.activityCount === 1 ? 'atividade disponível' : 'atividades disponíveis'}`}
                             </small>
                             {progressFor(item.id) &&
                               progressFor(item.id)!.total > 0 && (
@@ -859,11 +879,20 @@ export function LearningScreen() {
               )}
               <h2 className="track-activities-title">Atividades</h2>
               {track.activities.length === 0 ? (
-                <p>
-                  Nenhuma atividade disponível para seu acesso no momento. A
-                  disponibilidade depende do plano ou de atividades atribuídas
-                  em turma.
-                </p>
+                <>
+                  <p>
+                    O acesso às atividades pode ser liberado pelo plano ou por
+                    uma atribuição de turma.
+                  </p>
+                  <a
+                    href={user ? '/planos' : '/conta'}
+                    onClick={(event) =>
+                      follow(event, user ? '/planos' : '/conta')
+                    }
+                  >
+                    {user ? 'Ver planos' : 'Entrar para verificar meu acesso'}
+                  </a>
+                </>
               ) : (
                 <ol className="track-activities">
                   {track.activities.map((item) => (
@@ -978,7 +1007,14 @@ export function LearningScreen() {
                   )
                 )}
                 {activity.kind === 'CODING' && !user && (
-                  <p>Entre para editar e salvar seu código.</p>
+                  <p>
+                    <a
+                      href="/conta"
+                      onClick={(event) => follow(event, '/conta')}
+                    >
+                      Entre para editar e salvar seu código.
+                    </a>
+                  </p>
                 )}
                 {activity.kind === 'THEORY' && user && (
                   <TheoryCompletion
@@ -997,7 +1033,14 @@ export function LearningScreen() {
                   />
                 )}
                 {activity.kind === 'MULTIPLE_CHOICE' && !user && (
-                  <p>Entre para responder à atividade.</p>
+                  <p>
+                    <a
+                      href="/conta"
+                      onClick={(event) => follow(event, '/conta')}
+                    >
+                      Entre para responder à atividade.
+                    </a>
+                  </p>
                 )}
                 {routeTrackId && (previousActivity || nextActivity) && (
                   <nav
@@ -1065,6 +1108,8 @@ export function LearningScreen() {
             <ChallengesPanel
               key={`challenges:${user.id}`}
               revision={progressRevision}
+              onOpenActivity={openHistoryActivity}
+              onOpenTracks={() => void navigate('/trilhas')}
             />
           </div>
         )}
@@ -1101,6 +1146,7 @@ export function LearningScreen() {
             visible={path === '/turmas'}
             onOpenActivity={openHistoryActivity}
             onInviteLink={onInviteLink}
+            onOpenAccount={(event) => follow(event, '/conta')}
           />
         </div>
         {user && path === '/planos' && (
@@ -1117,6 +1163,8 @@ export function LearningScreen() {
             <AcademicTestPlan
               key={`plan:${user.id}`}
               view={path === '/turmas' ? 'classrooms' : 'plans'}
+              onOpenPlans={() => void navigate('/planos')}
+              revision={planRevision}
               onPlanLoaded={setEffectivePlan}
               beforePlanChange={async () => {
                 if (assessmentDirty || assessmentBusy) {
@@ -1141,6 +1189,9 @@ export function LearningScreen() {
           {user && (
             <SubscriptionPanel
               key={`subscription:${user.id}`}
+              visible={path === '/planos'}
+              effectivePlan={effectivePlan}
+              onPlanConfirmed={onPlanConfirmed}
               canLeave={canLeaveSession}
             />
           )}

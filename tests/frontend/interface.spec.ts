@@ -247,7 +247,7 @@ test('prova preserva alterações locais e impede encerramento até salvar', asy
   );
   await page.goto('/provas');
   page.once('dialog', (dialog) => dialog.accept());
-  await page.getByRole('button', { name: 'Iniciar ou retomar' }).click();
+  await page.getByRole('button', { name: 'Iniciar prova' }).click();
   await page.getByLabel('B', { exact: true }).check();
   await expect(page.getByText('Alterações não salvas')).toBeVisible();
   await expect(
@@ -320,7 +320,7 @@ test('prova expirada libera a consulta e preserva o código não salvo até a no
 
   await page.goto('/provas');
   page.once('dialog', (dialog) => dialog.accept());
-  await page.getByRole('button', { name: 'Iniciar ou retomar' }).click();
+  await page.getByRole('button', { name: 'Iniciar prova' }).click();
   const input = page.getByRole('textbox', { name: 'Sua resposta em C' });
   const update = page.getByRole('button', { name: 'Atualizar prova' });
   const save = page.getByRole('button', { name: 'Salvar resposta' });
@@ -417,6 +417,27 @@ test('gestão editorial preserva o formulário em conflito e envia a revisão co
     );
   });
   await page.goto('/administracao');
+  const activities = page.getByRole('region', {
+    name: 'Administração de conteúdo',
+  });
+  const activityButton = activities.getByRole('button', {
+    name: '1. Uma questão',
+  });
+  await expect(activityButton).toBeVisible();
+  await activities
+    .getByRole('combobox', { name: 'Publicação' })
+    .selectOption('unpublished');
+  await expect(
+    activities.getByText('Nenhuma atividade corresponde aos filtros.'),
+  ).toBeVisible();
+  await activities
+    .getByRole('combobox', { name: 'Publicação' })
+    .selectOption('published');
+  await expect(activityButton).toBeVisible();
+  await activities
+    .getByRole('searchbox', { name: 'Buscar atividade' })
+    .fill('sem resultado');
+  await expect(activityButton).toHaveCount(0);
   const panel = page.getByRole('region', { name: 'Gestão editorial' });
   await panel
     .getByRole('button', { name: 'Carregar gestão editorial' })
@@ -500,7 +521,7 @@ test('prova permite usar o código inicial e salva o texto editado', async ({
   );
   await page.goto('/provas');
   page.once('dialog', (dialog) => dialog.accept());
-  await page.getByRole('button', { name: 'Iniciar ou retomar' }).click();
+  await page.getByRole('button', { name: 'Iniciar prova' }).click();
   await page.getByRole('button', { name: 'Usar código inicial' }).click();
   const input = page.getByLabel('Sua resposta em C');
   await expect(input).toHaveValue('int main(void) { return 0; }');
@@ -557,7 +578,7 @@ test('voltar respeita respostas não salvas da prova', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('link', { name: 'Provas', exact: true }).click();
   page.once('dialog', (dialog) => dialog.accept());
-  await page.getByRole('button', { name: 'Iniciar ou retomar' }).click();
+  await page.getByRole('button', { name: 'Iniciar prova' }).click();
   await page.getByLabel('B', { exact: true }).check();
   page.once('dialog', (dialog) => dialog.dismiss());
   await page.goBack();
@@ -593,7 +614,7 @@ test('assinatura ativa mantém gestão de turmas sem oferecer seleção de plano
   ).toHaveCount(0);
   await page.getByRole('link', { name: 'Turmas', exact: true }).click();
   await expect(
-    page.getByRole('region', { name: 'Minhas turmas' }),
+    page.getByRole('region', { name: 'Turmas que gerencio' }),
   ).toBeVisible();
 });
 
@@ -698,8 +719,30 @@ test('assinatura é carregada ao entrar na tela e não em páginas ocultas', asy
   ).toBeVisible();
   expect(requests).toBe(0);
   await page.getByRole('link', { name: 'Planos', exact: true }).click();
-  await expect(page.getByText('Situação: active')).toBeVisible();
+  await expect(page.getByText('Situação: Ativa')).toBeVisible();
   expect(requests).toBe(1);
+});
+
+test('Planos distingue falha temporária de assinaturas desativadas', async ({
+  page,
+}) => {
+  await mockApi(page);
+  let requests = 0;
+  await page.route('**/api/billing/subscription', (route) =>
+    route.fulfill({ status: ++requests === 1 ? 503 : 204 }),
+  );
+  await page.goto('/planos');
+  await expect(
+    page.getByText('Não foi possível consultar a assinatura. Tente novamente.'),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Consultar assinatura' }).click();
+  await expect(
+    page.getByText('As assinaturas estão desativadas neste ambiente.'),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: /Checkout|Consultar assinatura/ }),
+  ).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Estudante' })).toBeVisible();
 });
 
 test('atividades atribuídas aparecem automaticamente e permitem recuperação de erro', async ({
@@ -1070,4 +1113,178 @@ test('distingue retomar o código registrado de enviar o rascunho alterado', asy
   expect(registrations[0].sourceCode).toBe(changedCode);
   expect(registrations[0].requestKey).not.toBe(itemId);
   expect(enqueued).toEqual([newId]);
+});
+
+test('Planos vincula a escolha ao cartão e atualiza a assinatura após o retorno', async ({
+  page,
+}) => {
+  await mockApi(page);
+  let confirmAfterNextRead = false;
+  let readsAfterReturn = 0;
+  let selectedPlan = '';
+  await page.route('**/api/billing/subscription', (route) => {
+    const active = confirmAfterNextRead && ++readsAfterReturn > 1;
+    return route.fulfill({
+      json: {
+        plan: active ? 'ACADEMICO' : 'ENTUSIASTA',
+        status: active ? 'active' : 'inactive',
+        validUntil: active ? '2035-01-01T00:00:00.000Z' : null,
+        cancelAtPeriodEnd: false,
+      },
+    });
+  });
+  await page.route('**/api/billing/checkout', (route) => {
+    selectedPlan = route.request().postDataJSON().plan;
+    return route.fulfill({ status: 503 });
+  });
+  await page.goto('/planos');
+  const academic = page.getByRole('article', { name: 'Acadêmico' });
+  await expect(page.getByRole('article', { name: 'Entusiasta' })).toContainText(
+    'Seu plano atual',
+  );
+  await academic.getByRole('button', { name: 'Escolher Acadêmico' }).click();
+  await expect(page.getByRole('alert')).toContainText(
+    'Não foi possível abrir o Checkout',
+  );
+  expect(selectedPlan).toBe('ACADEMICO');
+
+  confirmAfterNextRead = true;
+  await page.goto('/?assinatura=sucesso');
+  await expect(page).toHaveURL(/\/planos\?assinatura=sucesso$/);
+  await expect(
+    page.getByText('Aguardando confirmação da assinatura.'),
+  ).toBeVisible();
+  await expect(academic).toContainText('Seu plano atual', { timeout: 10000 });
+  await expect(
+    page.getByText('Assinatura confirmada. Seu plano Acadêmico está ativo.'),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/\/planos$/);
+  await expect(
+    page.getByRole('button', { name: 'Escolher Estudante' }),
+  ).toHaveCount(0);
+});
+
+test('Início e Desafios levam diretamente à próxima atividade', async ({
+  page,
+}) => {
+  await mockApi(page);
+  const nextActivity = { id: activityId, title: activity.title };
+  await page.route('**/api/tracks', (route) =>
+    route.fulfill({ json: [{ ...track, nextActivity }] }),
+  );
+  await page.route('**/api/challenges', (route) =>
+    route.fulfill({
+      json: [
+        {
+          id: assessmentId,
+          title: 'Desafio de C',
+          endsAt: '2035-01-01T00:00:00.000Z',
+          completed: 0,
+          activityIds: [activityId],
+          activities: [{ ...nextActivity, trackId, completed: false }],
+        },
+      ],
+    }),
+  );
+  const activityUrl = new RegExp(
+    `/trilhas/${trackId}/atividades/${activityId}$`,
+  );
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Começar: Uma questão' }).click();
+  await expect(page).toHaveURL(activityUrl);
+  await page.getByRole('link', { name: 'Desafios', exact: true }).click();
+  await expect(page.getByText('Uma questão · Pendente')).toBeVisible();
+  await page.getByRole('button', { name: 'Começar desafio' }).click();
+  await expect(page).toHaveURL(activityUrl);
+});
+
+test('entrar a partir de uma atividade preserva o destino', async ({
+  page,
+}) => {
+  await mockApi(page);
+  let signedIn = false;
+  const student = {
+    id: trackId,
+    name: 'Aluna Exemplo',
+    email: 'aluna@example.test',
+    canManageContent: false,
+  };
+  await page.route('**/api/auth/me', (route) =>
+    route.fulfill({
+      status: signedIn ? 200 : 401,
+      json: signedIn ? student : {},
+    }),
+  );
+  await page.route('**/api/auth/login', (route) => {
+    signedIn = true;
+    return route.fulfill({ json: student });
+  });
+  const activityPath = `/trilhas/${trackId}/atividades/${activityId}`;
+  await page.goto(activityPath);
+  await page
+    .getByRole('link', { name: 'Entre para responder à atividade.' })
+    .click();
+  await page.getByLabel('E-mail').fill(student.email);
+  await page.getByLabel('Senha', { exact: true }).fill('senha-ficticia');
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`${activityPath}$`));
+  await expect(
+    page.getByRole('heading', { name: 'Escolha uma alternativa' }),
+  ).toBeVisible();
+});
+
+test('salvamento em lote mantém como pendente somente a resposta que falhou', async ({
+  page,
+}) => {
+  await mockApi(page);
+  const secondId = trackId;
+  const activeRun = {
+    ...run,
+    expiresAt: '2035-01-01T00:00:00.000Z',
+    items: [
+      ...run.items,
+      { ...run.items[0], id: secondId, title: 'Outra questão' },
+    ],
+  };
+  await page.route('**/api/assessments/*/runs', (route) =>
+    route.fulfill({ status: 201, json: activeRun }),
+  );
+  await page.route('**/api/assessment-runs/*', (route) =>
+    route.fulfill({ json: activeRun }),
+  );
+  let writes = 0;
+  await page.route('**/api/assessment-runs/*/items/*', (route) =>
+    route.fulfill({
+      status: ++writes === 2 ? 503 : 200,
+      json: { saved: true },
+    }),
+  );
+  await page.goto('/provas');
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Iniciar prova' }).click();
+  await page
+    .locator('.assessment-item')
+    .nth(0)
+    .getByLabel('A', { exact: true })
+    .check();
+  await page
+    .locator('.assessment-item')
+    .nth(1)
+    .getByLabel('B', { exact: true })
+    .check();
+  const saveAll = page.getByRole('button', {
+    name: 'Salvar todas as alterações',
+  });
+  await saveAll.click();
+  await expect(
+    page.getByText('1 de 2 questões com resposta salva'),
+  ).toBeVisible();
+  await expect(
+    page.getByText('Alterações não salvas', { exact: true }),
+  ).toHaveCount(1);
+  await saveAll.click();
+  await expect(
+    page.getByText('2 de 2 questões com resposta salva'),
+  ).toBeVisible();
+  expect(writes).toBe(3);
 });

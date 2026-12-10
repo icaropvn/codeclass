@@ -31,24 +31,27 @@ export function usePageNavigation(guard: Guard) {
     guardRef.current = guard;
   }, [guard]);
 
-  const navigate = useCallback(async (to: string, replace = false) => {
-    if (navigating.current) return false;
-    if (to === pathRef.current) return true;
-    navigating.current = true;
-    try {
-      if (!(await guardRef.current(pathRef.current, to))) return false;
-      if (!replace) indexRef.current += 1;
-      const state = { ...window.history.state, [indexKey]: indexRef.current };
-      const url = `${to}${invitationFragment()}`;
-      if (replace) window.history.replaceState(state, '', url);
-      else window.history.pushState(state, '', url);
-      pathRef.current = to;
-      setPath(to);
-      return true;
-    } finally {
-      navigating.current = false;
-    }
-  }, []);
+  const navigate = useCallback(
+    async (to: string, replace = false, search = '') => {
+      if (navigating.current) return false;
+      if (to === pathRef.current) return true;
+      navigating.current = true;
+      try {
+        if (!(await guardRef.current(pathRef.current, to))) return false;
+        if (!replace) indexRef.current += 1;
+        const state = { ...window.history.state, [indexKey]: indexRef.current };
+        const url = `${to}${search}${invitationFragment()}`;
+        if (replace) window.history.replaceState(state, '', url);
+        else window.history.pushState(state, '', url);
+        pathRef.current = to;
+        setPath(to);
+        return true;
+      } finally {
+        navigating.current = false;
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     window.history.replaceState(

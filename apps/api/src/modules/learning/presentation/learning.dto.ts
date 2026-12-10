@@ -20,6 +20,11 @@ export class ActivitySummaryDto {
   position!: number;
 }
 
+class NextActivityDto {
+  @ApiProperty({ format: 'uuid' }) id!: string;
+  @ApiProperty() title!: string;
+}
+
 export class TrackSummaryDto {
   @ApiProperty() topic!: string;
   @ApiProperty({ enum: ['BEGINNER', 'INTERMEDIATE', 'ADVANCED'] })
@@ -32,6 +37,8 @@ export class TrackSummaryDto {
   description!: string;
   @ApiProperty({ type: 'integer' })
   activityCount!: number;
+  @ApiProperty({ type: NextActivityDto, required: false, nullable: true })
+  nextActivity?: NextActivityDto | null;
 }
 
 export class TrackDetailDto extends TrackSummaryDto {

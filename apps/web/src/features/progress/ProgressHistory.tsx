@@ -95,7 +95,12 @@ export function ProgressHistory({
                     onOpenActivity(item.trackId!, item.activityId!)
                   }
                 >
-                  Abrir atividade
+                  {item.status === 'WRONG_ANSWER' ||
+                  item.status === 'COMPILATION_ERROR' ||
+                  item.status === 'RUNTIME_ERROR' ||
+                  item.status === 'TIME_LIMIT'
+                    ? 'Revisar atividade'
+                    : 'Abrir atividade'}
                 </button>
               ) : (
                 <span>Atividade indisponível.</span>

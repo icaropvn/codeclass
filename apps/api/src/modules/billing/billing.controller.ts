@@ -4,15 +4,22 @@ import {
   Controller,
   Headers,
   HttpCode,
+  HttpStatus,
   Inject,
   Post,
   Get,
   Req,
+  Res,
   UseGuards,
   type RawBodyRequest,
 } from '@nestjs/common';
-import type { Request } from 'express';
-import { ApiOkResponse, ApiProperty, ApiTags } from '@nestjs/swagger';
+import type { Request, Response } from 'express';
+import {
+  ApiNoContentResponse,
+  ApiOkResponse,
+  ApiProperty,
+  ApiTags,
+} from '@nestjs/swagger';
 import { IsIn, IsUUID } from 'class-validator';
 import {
   SessionGuard,
@@ -41,8 +48,14 @@ export class BillingController {
   @Get('subscription')
   @UseGuards(SessionGuard)
   @ApiOkResponse({ type: BillingStatusDto })
-  status(@Req() r: AuthenticatedRequest) {
-    return this.billing.status(r.auth.user.id);
+  @ApiNoContentResponse({ description: 'Assinaturas desativadas no ambiente.' })
+  async status(
+    @Req() r: AuthenticatedRequest,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const subscription = await this.billing.status(r.auth.user.id);
+    if (subscription === null) res.status(HttpStatus.NO_CONTENT);
+    return subscription;
   }
   @Post('checkout')
   @UseGuards(OriginGuard, SessionGuard, AuthRateGuard)

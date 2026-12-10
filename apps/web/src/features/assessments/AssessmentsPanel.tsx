@@ -7,6 +7,26 @@ type Assessment = components['schemas']['AssessmentSummaryDto'];
 type Run = components['schemas']['RunResultDto'];
 type RunSummary = components['schemas']['RunSummaryDto'];
 
+function AssessmentCountdown({ expiresAt }: { expiresAt: string }) {
+  const deadline = Date.parse(expiresAt);
+  const [seconds, setSeconds] = useState(() =>
+    Math.max(0, Math.ceil((deadline - Date.now()) / 1000)),
+  );
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      setSeconds(remaining);
+      if (!remaining) window.clearInterval(timer);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [deadline]);
+  return (
+    <p>
+      Tempo restante: {Math.floor(seconds / 60)} min {seconds % 60} s
+    </p>
+  );
+}
+
 export function AssessmentsPanel({
   visible,
   onDirtyChange,
@@ -18,6 +38,7 @@ export function AssessmentsPanel({
   onCopyAvailableChange: (available: boolean) => void;
   onBusyChange: (busy: boolean) => void;
 }) {
+  const [checkedAt, setCheckedAt] = useState(0);
   const [items, setItems] = useState<Assessment[] | null>(null);
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [run, setRun] = useState<Run | null>(null);
@@ -50,6 +71,7 @@ export function AssessmentsPanel({
     return () => onBusyChange(false);
   }, [busy, onBusyChange]);
   useEffect(() => {
+    if (!visible) return;
     let active = true;
     void Promise.all([
       api.GET('/api/assessments'),
@@ -64,6 +86,7 @@ export function AssessmentsPanel({
         )
           throw new Error();
         if (active) {
+          setCheckedAt(Date.now());
           setItems(catalog.data);
           setRuns(attempts.data);
           setError('');
@@ -75,7 +98,7 @@ export function AssessmentsPanel({
     return () => {
       active = false;
     };
-  }, [retry]);
+  }, [retry, visible]);
   useEffect(() => {
     if (
       !visible ||
@@ -98,7 +121,16 @@ export function AssessmentsPanel({
           setRun((current) =>
             current?.id === id && current.status === runStatus ? data : current,
           );
-          if (data.status !== runStatus) return;
+          if (data.status !== runStatus) {
+            setRuns((current) =>
+              current.map((attempt) =>
+                attempt.id === id
+                  ? { ...attempt, finishedAt: data.finishedAt }
+                  : attempt,
+              ),
+            );
+            return;
+          }
         }
       } catch {
         // Uma falha transitória mantém o estado visível e permite nova consulta.
@@ -114,6 +146,17 @@ export function AssessmentsPanel({
   }, [visible, runId, runStatus, busy]);
   function showRun(data: Run) {
     setRun(data);
+    setRuns((current) =>
+      current.map((attempt) =>
+        attempt.id === data.id
+          ? {
+              ...attempt,
+              finishedAt: data.finishedAt,
+              expiresAt: data.expiresAt,
+            }
+          : attempt,
+      ),
+    );
     // A consulta atualiza o resultado oficial sem substituir a cópia local.
     if (run?.id === data.id && (answeringClosed || data.status !== 'ACTIVE'))
       return;
@@ -149,7 +192,13 @@ export function AssessmentsPanel({
       showRun(data);
       if (!existing)
         setRuns((current) => [
-          { id: data.id, assessmentId: id, title: data.title },
+          {
+            id: data.id,
+            assessmentId: id,
+            title: data.title,
+            finishedAt: data.finishedAt,
+            expiresAt: data.expiresAt,
+          },
           ...current.filter((item) => item.id !== data.id),
         ]);
     } catch {
@@ -160,27 +209,31 @@ export function AssessmentsPanel({
       setBusy(false);
     }
   }
-  async function save(itemId: string) {
-    if (!run || !canEdit) return;
+  async function save(itemIds: string[]) {
+    if (!run || !canEdit || busy || itemIds.length === 0) return;
     setBusy(true);
     setError('');
     setMessage('');
     try {
-      const answer = answers[itemId];
-      const { response } = await api.PUT(
-        '/api/assessment-runs/{id}/items/{itemId}',
-        { params: { path: { id: run.id, itemId } }, body: { answer } },
-      );
-      if (response.status === 409) {
-        setAnsweringClosed(true);
-        return;
+      for (const itemId of itemIds) {
+        const answer = answers[itemId];
+        const { response } = await api.PUT(
+          '/api/assessment-runs/{id}/items/{itemId}',
+          { params: { path: { id: run.id, itemId } }, body: { answer } },
+        );
+        if (response.status === 409) {
+          setAnsweringClosed(true);
+          return;
+        }
+        if (!response.ok) throw new Error();
+        setSaved((current) => ({ ...current, [itemId]: answer }));
       }
-      if (!response.ok) throw new Error();
-      setSaved((current) => ({ ...current, [itemId]: answer }));
-      setMessage('Resposta salva.');
+      setMessage(
+        itemIds.length === 1 ? 'Resposta salva.' : 'Respostas salvas.',
+      );
     } catch {
       setError(
-        'Não foi possível salvar a resposta. Confira o prazo e seu acesso; o texto permanece na tela.',
+        'Não foi possível salvar todas as respostas selecionadas. Confira o prazo e seu acesso. As alterações pendentes permanecem na tela.',
       );
     } finally {
       setBusy(false);
@@ -253,7 +306,13 @@ export function AssessmentsPanel({
                 disabled={busy || runId === attempt.id}
                 onClick={() => void open(attempt.id, true)}
               >
-                Abrir tentativa
+                {attempt.finishedAt ||
+                (attempt.expiresAt &&
+                  Date.parse(attempt.expiresAt) <= checkedAt)
+                  ? 'Ver resultado'
+                  : attempt.expiresAt
+                    ? 'Retomar prova'
+                    : 'Abrir tentativa'}
               </button>
             </div>
           ))}
@@ -262,7 +321,7 @@ export function AssessmentsPanel({
               <h3>{item.title}</h3>
               <p>Duração: {Math.ceil(item.durationSeconds / 60)} min</p>
               <button disabled={busy} onClick={() => void open(item.id, false)}>
-                Iniciar ou retomar
+                Iniciar prova
               </button>
             </div>
           ))}
@@ -272,6 +331,20 @@ export function AssessmentsPanel({
         <div className="assessment-run">
           <h3>{run.title}</h3>
           <p>Prazo: {new Date(run.expiresAt).toLocaleString('pt-BR')}</p>
+          {canEdit && (
+            <>
+              {visible && (
+                <AssessmentCountdown
+                  key={run.expiresAt}
+                  expiresAt={run.expiresAt}
+                />
+              )}
+              <p>
+                {run.items.filter((item) => saved[item.id]?.trim()).length} de{' '}
+                {run.items.length} questões com resposta salva
+              </p>
+            </>
+          )}
           <p role="status">
             {run.status === 'ACTIVE'
               ? answeringClosed
@@ -363,7 +436,7 @@ export function AssessmentsPanel({
                     answers[item.id] === saved[item.id] ||
                     (item.kind === 'MULTIPLE_CHOICE' && answers[item.id] === '')
                   }
-                  onClick={() => void save(item.id)}
+                  onClick={() => void save([item.id])}
                 >
                   Salvar resposta
                 </button>
@@ -374,6 +447,14 @@ export function AssessmentsPanel({
             ))}
           {message && <p role="status">{message}</p>}
           <div className="button-row">
+            {canEdit && (
+              <button
+                disabled={busy || !dirty}
+                onClick={() => void save(localChanges.map(({ id }) => id))}
+              >
+                Salvar todas as alterações
+              </button>
+            )}
             <button
               disabled={busy || (canEdit && dirty)}
               onClick={() => void refresh(false)}

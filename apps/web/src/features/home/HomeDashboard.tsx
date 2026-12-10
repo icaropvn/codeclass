@@ -12,6 +12,7 @@ export function HomeDashboard({
   revision,
   progress,
   onOpenTrack,
+  onOpenActivity,
   onOpenChallenges,
   onOpenTracks,
 }: {
@@ -19,6 +20,7 @@ export function HomeDashboard({
   revision: number;
   progress: TrackProgress[] | null;
   onOpenTrack: (id: string) => void;
+  onOpenActivity: (trackId: string, activityId: string) => void;
   onOpenChallenges: () => void;
   onOpenTracks: () => void;
 }) {
@@ -66,11 +68,19 @@ export function HomeDashboard({
       ?.filter(({ completed, total }) => completed > 0 && completed < total)
       .map(({ trackId }) => trackId),
   );
+  const accessibleTracks = tracks?.filter(
+    ({ activityCount }) => activityCount > 0,
+  );
   const featured =
-    tracks &&
+    accessibleTracks &&
     [
-      ...tracks.filter(({ id }) => inProgress.has(id)),
-      ...tracks.filter(({ id }) => !inProgress.has(id)),
+      ...accessibleTracks.filter(
+        ({ id, nextActivity }) => nextActivity && inProgress.has(id),
+      ),
+      ...accessibleTracks.filter(
+        ({ id, nextActivity }) => nextActivity && !inProgress.has(id),
+      ),
+      ...accessibleTracks.filter(({ nextActivity }) => !nextActivity),
     ].slice(0, 2);
 
   return (
@@ -99,6 +109,7 @@ export function HomeDashboard({
               const completion = progress?.find(
                 ({ trackId }) => trackId === track.id,
               );
+              const nextActivity = track.nextActivity;
               return (
                 <article
                   className={`home-track${index === 0 ? ' featured' : ''}`}
@@ -126,10 +137,18 @@ export function HomeDashboard({
                         />
                       </div>
                     )}
+                    {nextActivity && (
+                      <button
+                        onClick={() =>
+                          onOpenActivity(track.id, nextActivity.id)
+                        }
+                      >
+                        {inProgress.has(track.id) ? 'Retomar' : 'Começar'}:{' '}
+                        {nextActivity.title}
+                      </button>
+                    )}{' '}
                     <button onClick={() => onOpenTrack(track.id)}>
-                      {inProgress.has(track.id)
-                        ? 'Continuar trilha'
-                        : 'Ver trilha'}
+                      Ver trilha
                     </button>
                   </div>
                   <img src={artForTrack(track.topic)} alt="" />

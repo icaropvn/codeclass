@@ -7,7 +7,15 @@ import { achievementNames } from './achievement-names';
 type Challenge = components['schemas']['ChallengeResultDto'];
 type Achievement = components['schemas']['AchievementDto'];
 
-export function ChallengesPanel({ revision }: { revision: number }) {
+export function ChallengesPanel({
+  revision,
+  onOpenActivity,
+  onOpenTracks,
+}: {
+  revision: number;
+  onOpenActivity: (trackId: string, activityId: string) => void;
+  onOpenTracks: () => void;
+}) {
   const [challenges, setChallenges] = useState<Challenge[] | null>(null);
   const [achievements, setAchievements] = useState<Achievement[] | null>(null);
   const [error, setError] = useState(false);
@@ -61,33 +69,60 @@ export function ChallengesPanel({ revision }: { revision: number }) {
         <>
           <h3>Desafios</h3>
           {challenges.length === 0 ? (
-            <p>Nenhum desafio disponível no momento.</p>
+            <>
+              <p>Nenhum desafio disponível no momento.</p>
+              <button onClick={onOpenTracks}>Explorar trilhas</button>
+            </>
           ) : (
             <div className="cards-grid challenge-grid">
-              {challenges.map((item) => (
-                <article
-                  className={
-                    item.completed === item.activityIds.length
-                      ? 'info-card challenge-complete'
-                      : 'info-card'
-                  }
-                  key={item.id}
-                >
-                  <small>
-                    Até {new Date(item.endsAt).toLocaleString('pt-BR')}
-                  </small>
-                  <h4>{item.title}</h4>
-                  <p>
-                    {item.completed} de {item.activityIds.length} atividades
-                    concluídas
-                  </p>
-                  <progress
-                    max={item.activityIds.length || 1}
-                    value={item.completed}
-                    aria-label={`Progresso em ${item.title}`}
-                  />
-                </article>
-              ))}
+              {challenges.map((item) => {
+                const next = item.activities?.find(
+                  (activity) => !activity.completed,
+                );
+                return (
+                  <article
+                    className={
+                      item.completed === item.activityIds.length
+                        ? 'info-card challenge-complete'
+                        : 'info-card'
+                    }
+                    key={item.id}
+                  >
+                    <small>
+                      Até {new Date(item.endsAt).toLocaleString('pt-BR')}
+                    </small>
+                    <h4>{item.title}</h4>
+                    <p>
+                      {item.completed} de {item.activityIds.length} atividades
+                      concluídas
+                    </p>
+                    <progress
+                      max={item.activityIds.length || 1}
+                      value={item.completed}
+                      aria-label={`Progresso em ${item.title}`}
+                    />
+                    {item.activities && (
+                      <ul>
+                        {item.activities.map((activity) => (
+                          <li key={activity.id}>
+                            {activity.title} ·{' '}
+                            {activity.completed ? 'Concluída' : 'Pendente'}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {next && (
+                      <button
+                        onClick={() => onOpenActivity(next.trackId, next.id)}
+                      >
+                        {item.completed > 0
+                          ? 'Continuar desafio'
+                          : 'Começar desafio'}
+                      </button>
+                    )}
+                  </article>
+                );
+              })}
             </div>
           )}
         </>

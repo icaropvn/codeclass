@@ -127,9 +127,22 @@ test('catalogo omite rascunhos e conta somente atividades publicadas', async () 
   const tracks = (await response.json()) as {
     id: string;
     activityCount: number;
+    nextActivity: { id: string; title: string } | null;
   }[];
   assert.ok(!tracks.some((track) => track.id === draftTrackId));
-  assert.equal(tracks.find((track) => track.id === trackId)?.activityCount, 1);
+  const listed = tracks.find((track) => track.id === trackId);
+  assert.equal(listed?.activityCount, 1);
+  assert.deepEqual(listed?.nextActivity, {
+    id: activityId,
+    title: 'Atividade publicada',
+  });
+  const publicTracks = (await (
+    await fetch(baseUrl + '/api/tracks')
+  ).json()) as typeof tracks;
+  assert.equal(
+    publicTracks.find((track) => track.id === trackId)?.nextActivity,
+    null,
+  );
   const detail = await fetch(baseUrl + '/api/tracks/' + trackId, { headers });
   assert.equal(detail.status, 200);
   const body = (await detail.json()) as { activities: { id: string }[] };

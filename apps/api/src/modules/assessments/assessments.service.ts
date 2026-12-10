@@ -393,6 +393,8 @@ export class AssessmentsService implements OnModuleInit, OnModuleDestroy {
             id: true,
             assessmentId: true,
             title: true,
+            finishedAt: true,
+            expiresAt: true,
             items: { select: { activityId: true, trackId: true } },
           },
         });

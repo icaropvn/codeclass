@@ -84,6 +84,26 @@ export function ContentEditor({
   onBusyChange: (busy: boolean) => void;
 }) {
   const [tracks, setTracks] = useState<Track[] | null>(null);
+  const [activitySearch, setActivitySearch] = useState('');
+  const [trackFilter, setTrackFilter] = useState('');
+  const [publicationFilter, setPublicationFilter] = useState('');
+  const searchTerm = activitySearch.trim().toLocaleLowerCase('pt-BR');
+  const visibleTracks = tracks
+    ?.filter((track) => !trackFilter || track.id === trackFilter)
+    .map((track) => ({
+      ...track,
+      activities: track.activities.filter(
+        (item) =>
+          item.title.toLocaleLowerCase('pt-BR').includes(searchTerm) &&
+          (!publicationFilter ||
+            item.published === (publicationFilter === 'published')),
+      ),
+    }))
+    .filter(
+      (track) =>
+        (!publicationFilter && !searchTerm) || track.activities.length > 0,
+    );
+
   const [activity, setActivity] = useState<Activity | null>(null);
   const [versions, setVersions] = useState<Version[]>([]);
   const [title, setTitle] = useState('');
@@ -319,7 +339,50 @@ export function ContentEditor({
         <>
           <p>A edição é restrita a administradores de conteúdo.</p>
           {tracks.length === 0 && <p>Nenhuma trilha cadastrada.</p>}
-          {tracks.map((track) => (
+          {tracks.length > 0 && (
+            <fieldset>
+              <legend>Filtrar atividades</legend>
+              <label>
+                Buscar atividade{' '}
+                <input
+                  type="search"
+                  value={activitySearch}
+                  onChange={(event) => setActivitySearch(event.target.value)}
+                />
+              </label>{' '}
+              <label>
+                Filtrar por trilha{' '}
+                <select
+                  value={trackFilter}
+                  onChange={(event) => setTrackFilter(event.target.value)}
+                >
+                  <option value="">Todas as trilhas</option>
+                  {tracks.map((track) => (
+                    <option key={track.id} value={track.id}>
+                      {track.title}
+                    </option>
+                  ))}
+                </select>
+              </label>{' '}
+              <label>
+                Publicação{' '}
+                <select
+                  value={publicationFilter}
+                  onChange={(event) => setPublicationFilter(event.target.value)}
+                >
+                  <option value="">Todos os estados</option>
+                  <option value="published">Publicadas</option>
+                  <option value="unpublished">
+                    Rascunhos ou despublicadas
+                  </option>
+                </select>
+              </label>
+            </fieldset>
+          )}
+          {tracks.length > 0 && visibleTracks?.length === 0 && (
+            <p role="status">Nenhuma atividade corresponde aos filtros.</p>
+          )}
+          {visibleTracks?.map((track) => (
             <div key={track.id}>
               <h3>
                 {track.title}

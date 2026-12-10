@@ -73,10 +73,18 @@ export class ManagedChallengeDto extends SelectionResultDto {
   @ApiProperty() endsAt!: Date;
   @ApiProperty({ type: [String] }) activityIds!: string[];
 }
+class ChallengeActivityResultDto {
+  @ApiProperty({ format: 'uuid' }) id!: string;
+  @ApiProperty({ format: 'uuid' }) trackId!: string;
+  @ApiProperty() title!: string;
+  @ApiProperty() completed!: boolean;
+}
 export class ChallengeResultDto extends SelectionResultDto {
   @ApiProperty() startsAt!: Date;
   @ApiProperty() endsAt!: Date;
   @ApiProperty() completed!: number;
+  @ApiProperty({ type: [ChallengeActivityResultDto], required: false })
+  activities?: ChallengeActivityResultDto[];
   @ApiProperty({ type: [String] }) activityIds!: string[];
 }
 export class AchievementDto {
@@ -97,6 +105,9 @@ export class RunSummaryDto {
   @ApiProperty() id!: string;
   @ApiProperty() assessmentId!: string;
   @ApiProperty() title!: string;
+  @ApiProperty({ type: Date, nullable: true, required: false })
+  finishedAt?: Date | null;
+  @ApiProperty({ type: Date, required: false }) expiresAt?: Date;
 }
 export class RunResultDto {
   @ApiProperty() id!: string;

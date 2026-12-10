@@ -98,7 +98,7 @@ test('responde atividade e prova de múltipla escolha com resultados do servidor
       .locator('.info-card')
       .filter({ hasText: 'Prova integrada' });
     page.once('dialog', (dialog) => dialog.accept());
-    await card.getByRole('button', { name: 'Iniciar ou retomar' }).click();
+    await card.getByRole('button', { name: 'Iniciar prova' }).click();
     await assessment.getByLabel('Opção correta').check();
     await assessment.getByRole('button', { name: 'Salvar resposta' }).click();
     await expect(assessment.getByText('Resposta salva.')).toBeVisible();
@@ -119,7 +119,7 @@ test('responde atividade e prova de múltipla escolha com resultados do servidor
     );
     page.once('dialog', (dialog) => dialog.accept());
     await page.reload();
-    await assessment.getByRole('button', { name: 'Abrir tentativa' }).click();
+    await assessment.getByRole('button', { name: 'Ver resultado' }).click();
     await expect(assessment.getByText('Resultado: 100%')).toBeVisible();
 
     const summary = await (await page.request.get('/api/progress')).json();

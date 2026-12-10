@@ -59,7 +59,9 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
     await plan.getByRole('button', { name: 'Ativar plano de teste' }).click();
     await expect(plan).toContainText('Ativo');
     await page.getByRole('link', { name: 'Turmas', exact: true }).click();
-    const classrooms = page.getByRole('region', { name: 'Minhas turmas' });
+    const classrooms = page.getByRole('region', {
+      name: 'Turmas que gerencio',
+    });
     await classrooms.getByLabel('Nome da turma').fill('Turma de teste');
     await classrooms.getByRole('button', { name: 'Criar turma' }).click();
     await expect(classrooms).toContainText('Turma de teste');

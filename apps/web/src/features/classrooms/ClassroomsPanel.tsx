@@ -68,7 +68,7 @@ export function ClassroomsPanel() {
 
   return (
     <section aria-labelledby="classrooms-title">
-      <h2 id="classrooms-title">Minhas turmas</h2>
+      <h2 id="classrooms-title">Turmas que gerencio</h2>
       <form onSubmit={(event) => void create(event)}>
         <label>
           Nome da turma{' '}

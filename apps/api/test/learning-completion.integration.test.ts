@@ -604,9 +604,21 @@ test('desafios usam conclusões normais e respeitam período e acesso', async ()
   const challenge = await created.json();
   try {
     const rows = await (await request('challenges', 1)).json();
-    assert.equal(
-      rows.find((r: { id: string }) => r.id === challenge.id).completed,
-      1,
+    const listed = rows.find((r: { id: string }) => r.id === challenge.id);
+    assert.equal(listed.completed, 1);
+    assert.deepEqual(
+      listed.activities.map(
+        ({
+          id,
+          trackId: track,
+          completed,
+        }: {
+          id: string;
+          trackId: string;
+          completed: boolean;
+        }) => ({ id, track, completed }),
+      ),
+      [{ id: activityId, track: trackId, completed: true }],
     );
     await prisma.user.update({
       where: { id: users[1] },
@@ -729,7 +741,13 @@ test('prova revoga acesso durante execução e não calcula nota se o executor f
       await request(`assessments/${assessment.id}/runs`, 1, 'POST')
     ).json();
     assert.deepEqual(await (await request('assessment-runs', 1)).json(), [
-      { id: run.id, assessmentId: assessment.id, title: 'Falha de executor' },
+      {
+        id: run.id,
+        assessmentId: assessment.id,
+        title: 'Falha de executor',
+        finishedAt: null,
+        expiresAt: run.expiresAt,
+      },
     ]);
     assert.deepEqual(await (await request('assessment-runs', 0)).json(), []);
     await prisma.user.update({
