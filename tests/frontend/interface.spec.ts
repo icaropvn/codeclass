@@ -103,12 +103,12 @@ test('imagens dos temas aparecem no catálogo, na trilha e no início', async ({
 }) => {
   const subjects = [
     ['Arquivos em C', 'capa-trilha-arquivos-c.webp'],
-    ['Busca e ordenação em C', 'trilha-busca-ordenacao-c.png'],
+    ['Busca e ordenação em C', 'trilha-busca-ordenacao-c.webp'],
     ['Funções e modularização em C', 'capa-trilha-funcoes-c.webp'],
-    ['Ponteiros em C', 'trilha-ponteiros-c.png'],
-    ['Strings em C', 'trilha-strings-em-c.png'],
-    ['Structs e registros em C', 'trilha-struct-registros-c.png'],
-    ['Vetores e matrizes em C', 'trilha-vetores-matrizes-c.png'],
+    ['Ponteiros em C', 'trilha-ponteiros-c.webp'],
+    ['Strings em C', 'trilha-strings-em-c.webp'],
+    ['Structs e registros em C', 'trilha-struct-registros-c.webp'],
+    ['Vetores e matrizes em C', 'trilha-vetores-matrizes-c.webp'],
   ];
   await mockApi(page);
   await page.route('**/api/tracks', (route) =>
@@ -150,7 +150,7 @@ test('imagens dos temas aparecem no catálogo, na trilha e no início', async ({
   await page.goto('/');
   await expect(page.locator('.home-track img').first()).toHaveAttribute(
     'src',
-    /trilha-arquivos-c\.png/,
+    /trilha-arquivos-c\.webp/,
   );
 });
 
@@ -186,6 +186,10 @@ test('resposta de múltipla escolha mantém a chave ao tentar novamente', async 
   page,
 }) => {
   await mockApi(page);
+  let releaseFirstResponse!: () => void;
+  const firstResponse = new Promise<void>((resolve) => {
+    releaseFirstResponse = resolve;
+  });
   const requests: {
     requestKey: string;
     option: number;
@@ -195,6 +199,7 @@ test('resposta de múltipla escolha mantém a chave ao tentar novamente', async 
     `**/api/tracks/${trackId}/activities/${activityId}/answers`,
     async (route) => {
       requests.push(route.request().postDataJSON());
+      if (requests.length === 1) await firstResponse;
       await route.fulfill(
         requests.length === 1
           ? { status: 503, json: {} }
@@ -206,7 +211,13 @@ test('resposta de múltipla escolha mantém a chave ao tentar novamente', async 
   await page.getByRole('button', { name: 'Fundamentos C' }).click();
   await page.getByRole('button', { name: 'Uma questão' }).click();
   await page.getByLabel('Segunda').check();
-  await page.getByRole('button', { name: 'Enviar resposta' }).click();
+  const send = page.getByRole('button', { name: 'Enviar resposta' });
+  await send.click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Enviando resposta...' }),
+  ).toBeVisible();
+  await expect(send).toBeDisabled();
+  releaseFirstResponse();
   await expect(page.getByRole('alert')).toContainText(
     'Não foi possível enviar',
   );
@@ -1450,4 +1461,169 @@ test('salvamento em lote mantém como pendente somente a resposta que falhou', a
     page.getByText('2 de 2 questões com resposta salva'),
   ).toBeVisible();
   expect(writes).toBe(3);
+});
+
+test('acompanha a correção ao sair do editor e preserva as páginas do histórico', async ({
+  page,
+}) => {
+  await mockCodingExercise(page);
+  let accepted = false;
+  let queued = false;
+  let polling = 0;
+  const base = `/api/tracks/${trackId}/activities/${activityId}/submissions`;
+  const submission = {
+    id: runId,
+    requestKey: itemId,
+    sourceCode: 'int main(void) { return 0; }',
+    createdAt: new Date().toISOString(),
+  };
+  const event = {
+    id: runId,
+    kind: 'SUBMISSION',
+    occurredAt: submission.createdAt,
+    activityTitle: 'Exercício em correção',
+    trackTitle: track.title,
+    trackId,
+    activityId,
+  };
+  await page.route(`**${base}`, (route) =>
+    route.fulfill({
+      json:
+        route.request().method() === 'GET'
+          ? []
+          : { ...submission, status: 'RECORDED' },
+    }),
+  );
+  await page.route(`**${base}/${runId}/queue`, (route) => {
+    queued = true;
+    return route.fulfill({ json: { ...submission, status: 'QUEUED' } });
+  });
+  await page.route(`**${base}/${runId}`, (route) => {
+    polling += 1;
+    return route.fulfill({
+      json: { ...submission, status: accepted ? 'ACCEPTED' : 'QUEUED' },
+    });
+  });
+  await page.route('**/api/progress', (route) =>
+    route.fulfill({
+      json: {
+        xp: accepted ? 10 : 0,
+        points: accepted ? 10 : 0,
+        level: 1,
+        completedActivityCount: accepted ? 1 : 0,
+        averageActiveTimeMs: null,
+        timedActivityCount: 0,
+      },
+    }),
+  );
+  let historyReads = 0;
+  await page.route(/\/api\/progress\/history(?:\?.*)?$/, (route) => {
+    historyReads += 1;
+    const cursor = new URL(route.request().url()).searchParams.get('cursor');
+    return route.fulfill({
+      json: cursor
+        ? {
+            items: [
+              {
+                ...event,
+                id: itemId,
+                activityTitle: 'Tentativa anterior',
+                status: 'WRONG_ANSWER',
+              },
+            ],
+            nextCursor: null,
+          }
+        : {
+            items: queued
+              ? [{ ...event, status: accepted ? 'ACCEPTED' : 'QUEUED' }]
+              : [],
+            nextCursor: 'previous',
+          },
+    });
+  });
+
+  await page.goto(`/trilhas/${trackId}/atividades/${activityId}`);
+  const send = page.getByRole('button', {
+    name: 'Enviar para correção',
+    exact: true,
+  });
+  await expect(send).toBeEnabled();
+  expect(historyReads).toBe(0);
+  await send.click();
+  await expect(
+    page.getByText('Tentativa na fila, aguardando correção.', { exact: true }),
+  ).toBeVisible();
+  await page.getByRole('link', { name: 'Desempenho', exact: true }).click();
+
+  const progress = page.getByRole('region', { name: 'Seu progresso' });
+  const history = page.getByRole('region', { name: 'Histórico de atividades' });
+  await expect(progress.getByText('0 XP', { exact: true })).toBeVisible();
+  await history.getByRole('button', { name: 'Carregar mais' }).click();
+  await expect(
+    history.getByText('Tentativa anterior', { exact: true }),
+  ).toBeVisible();
+  await expect.poll(() => polling).toBeGreaterThan(0);
+  accepted = true;
+
+  await expect(progress.getByText('10 XP', { exact: true })).toBeVisible();
+  await expect(progress.getByText('10 pontos', { exact: true })).toBeVisible();
+  await expect(
+    history.getByText('Resposta correta. Atividade concluída!', {
+      exact: false,
+    }),
+  ).toBeVisible();
+  await expect(
+    history.getByText('Tentativa anterior', { exact: true }),
+  ).toBeVisible();
+  await expect(history.getByRole('listitem')).toHaveCount(2);
+
+  // Um acesso direto também retoma uma tentativa conhecida pelo histórico.
+  accepted = false;
+  await page.reload();
+  await expect(progress.getByText('0 XP', { exact: true })).toBeVisible();
+  await expect(
+    history.getByText('Tentativa na fila, aguardando correção.', {
+      exact: false,
+    }),
+  ).toBeVisible();
+  accepted = true;
+  await expect(progress.getByText('10 XP', { exact: true })).toBeVisible();
+});
+
+test('aproveita a lista da trilha entre atividades e diferencia acesso indisponível', async ({
+  page,
+}) => {
+  const second = {
+    ...activity,
+    id: itemId,
+    title: 'Outra questão',
+    position: 2,
+  };
+  await mockApi(page);
+  let trackReads = 0;
+  await page.route(`**/api/tracks/${trackId}`, (route) => {
+    trackReads += 1;
+    return route.fulfill({
+      json: { ...track, activities: [activity, second] },
+    });
+  });
+  await page.route(
+    `**/api/tracks/${trackId}/activities/${second.id}`,
+    (route) => route.fulfill({ status: 404, json: {} }),
+  );
+  await page.goto('/conta');
+  await page.getByRole('link', { name: 'Meu perfil' }).waitFor();
+  await page.getByRole('link', { name: 'Trilhas', exact: true }).click();
+  await page.getByRole('button', { name: 'Ver trilha Fundamentos C' }).click();
+  await page.getByRole('button', { name: activity.title }).click();
+  await page.getByRole('link', { name: 'Próxima atividade' }).click();
+  await expect(page.getByRole('alert')).toContainText(
+    'indisponível para seu acesso atual',
+  );
+  expect(trackReads).toBe(1);
+  await page.goBack();
+  await expect(
+    page.getByRole('heading', { name: activity.title }),
+  ).toBeVisible();
+  expect(trackReads).toBe(1);
 });

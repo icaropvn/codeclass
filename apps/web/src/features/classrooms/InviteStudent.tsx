@@ -7,10 +7,12 @@ export function InviteStudent({ classroomId }: { classroomId: string }) {
   const [byCode, setByCode] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
   async function invite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
     setMessage('');
+    setError('');
     try {
       const params = { path: { classroomId } };
       const { response } = byCode
@@ -23,7 +25,7 @@ export function InviteStudent({ classroomId }: { classroomId: string }) {
             body: { email },
           });
       if (byCode && response.status === 404) {
-        setMessage('Código ou turma indisponível. Confira os dados.');
+        setError('Código ou turma indisponível. Confira os dados.');
         return;
       }
       if (!response.ok) throw new Error();
@@ -31,7 +33,7 @@ export function InviteStudent({ classroomId }: { classroomId: string }) {
       setCode('');
       setMessage('Convite enviado.');
     } catch {
-      setMessage('Não foi possível enviar o convite. Tente novamente.');
+      setError('Não foi possível enviar o convite. Tente novamente.');
     } finally {
       setBusy(false);
     }
@@ -73,10 +75,13 @@ export function InviteStudent({ classroomId }: { classroomId: string }) {
         onClick={() => {
           setByCode(!byCode);
           setMessage('');
+          setError('');
         }}
       >
         {byCode ? 'Usar e-mail' : 'Usar código de convite'}
       </button>
+      {busy && <span role="status">Enviando convite...</span>}
+      {error && <span role="alert">{error}</span>}
       {message && <span role="status"> {message}</span>}
     </form>
   );

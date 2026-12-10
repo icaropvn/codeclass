@@ -1,5 +1,36 @@
 import { expect, test } from '@playwright/test';
 
+test('as capas do catálogo respeitam o limite de 150 kB', async ({ page }) => {
+  const maxCoverBytes = 150_000;
+  await page.goto('/trilhas');
+  const cards = page.locator('.track-card');
+  await expect(cards.first()).toBeVisible();
+  const covers = cards.locator('img.track-cover');
+  await expect(covers).toHaveCount(await cards.count());
+
+  for (const cover of await covers.all()) await cover.scrollIntoViewIfNeeded();
+  const sizes = await covers.evaluateAll(async (elements) => {
+    const images = elements as HTMLImageElement[];
+    await Promise.all(images.map((image) => image.decode()));
+    const urls = new Set(images.map((image) => image.currentSrc));
+    return Promise.all(
+      [...urls].map(async (url) => {
+        const response = await fetch(url);
+        if (!response.ok)
+          throw new Error(`Falha ao carregar a capa (${response.status}).`);
+        return (await response.arrayBuffer()).byteLength;
+      }),
+    );
+  });
+
+  const totalBytes = sizes.reduce((total, size) => total + size, 0);
+  expect(totalBytes).toBeGreaterThan(0);
+  expect(
+    totalBytes,
+    `Tamanho total de ${sizes.length} capas distintas`,
+  ).toBeLessThanOrEqual(maxCoverBytes);
+});
+
 test('consulta trilha e enunciado atraves da interface simples', async ({
   page,
 }) => {

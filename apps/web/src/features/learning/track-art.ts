@@ -6,13 +6,13 @@ import functionsCover from '../../assets/capa-trilha-funcoes-c.webp';
 import trackArt from '../../assets/trilha-fundamentos-c.webp';
 import memoryArt from '../../assets/trilha-ponteiros-e-memoria.webp';
 import structuresArt from '../../assets/trilha-estruturas-de-dados.webp';
-import filesArt from '../../assets/trilha-arquivos-c.png';
-import algorithmsArt from '../../assets/trilha-busca-ordenacao-c.png';
-import functionsArt from '../../assets/trilha-funcoes-modularizacao-c.png';
-import pointersArt from '../../assets/trilha-ponteiros-c.png';
-import stringsArt from '../../assets/trilha-strings-em-c.png';
-import structsArt from '../../assets/trilha-struct-registros-c.png';
-import arraysArt from '../../assets/trilha-vetores-matrizes-c.png';
+import filesArt from '../../assets/trilha-arquivos-c.webp';
+import algorithmsArt from '../../assets/trilha-busca-ordenacao-c.webp';
+import functionsArt from '../../assets/trilha-funcoes-modularizacao-c.webp';
+import pointersArt from '../../assets/trilha-ponteiros-c.webp';
+import stringsArt from '../../assets/trilha-strings-em-c.webp';
+import structsArt from '../../assets/trilha-struct-registros-c.webp';
+import arraysArt from '../../assets/trilha-vetores-matrizes-c.webp';
 
 const subjectArt: Record<string, string> = {
   'arquivos em c': filesArt,

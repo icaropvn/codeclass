@@ -6,7 +6,9 @@ import {
   useRef,
   useState,
 } from 'react';
-import { api } from '../../shared/api/client';
+import { api, isAccessFailure } from '../../shared/api/client';
+import { useProgressSummary } from '../progress/useProgressSummary';
+import { useSubmissionTracking } from './useSubmissionTracking';
 import { Icon } from '../../shared/ui/Icon';
 import { coverForTrack } from './track-art';
 import { HomeDashboard } from '../home/HomeDashboard';
@@ -47,12 +49,24 @@ export function LearningScreen() {
   } | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [track, setTrack] = useState<TrackDetail | null>(null);
+  const loadedTrack = useRef<{
+    id: string;
+    userId: string | undefined;
+    planRevision: number;
+    retry: number;
+  } | null>(null);
   const [activity, setActivity] = useState<ActivityDetail | null>(null);
   const [activityRevision, setActivityRevision] = useState(0);
   const [routeRetry, setRouteRetry] = useState(0);
   const [catalogRetry, setCatalogRetry] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [catalogBusy, setCatalogBusy] = useState(false);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [trackBusy, setTrackBusy] = useState(false);
+  const [activityBusy, setActivityBusy] = useState(false);
+  const [trackError, setTrackError] = useState<'access' | 'retry' | null>(null);
+  const [activityError, setActivityError] = useState<'access' | 'retry' | null>(
+    null,
+  );
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [profileError, setProfileError] = useState(false);
@@ -106,6 +120,12 @@ export function LearningScreen() {
   }, []);
 
   const userId = user?.id;
+  const { summary, summaryError, retrySummary } = useProgressSummary(
+    userId,
+    progressRevision,
+  );
+  const { watch: watchSubmission, updates: submissionUpdates } =
+    useSubmissionTracking(userId, onProgressChanged);
   useEffect(() => {
     if (!userId) return;
     let active = true;
@@ -313,35 +333,39 @@ export function LearningScreen() {
 
   useEffect(() => {
     if (path !== '/trilhas') return;
-    let active = true;
+    const controller = new AbortController();
     queueMicrotask(() => {
-      if (active) {
-        setBusy(true);
-        setError(null);
+      if (!controller.signal.aborted) {
+        setCatalogBusy(true);
+        setCatalogError(null);
       }
     });
     void api
-      .GET('/api/tracks')
+      .GET('/api/tracks', { signal: controller.signal })
       .then(({ data, response }) => {
         if (!response.ok || !data) throw new Error();
-        if (active) setTracks(data);
+        if (!controller.signal.aborted) setTracks(data);
       })
       .catch(() => {
-        if (active)
-          setError('Não foi possível carregar os dados. Tente novamente.');
+        if (!controller.signal.aborted)
+          setCatalogError(
+            'Não foi possível carregar os dados. Tente novamente.',
+          );
       })
       .finally(() => {
-        if (active) setBusy(false);
+        if (!controller.signal.aborted) setCatalogBusy(false);
       });
     return () => {
-      active = false;
-      setBusy(false);
+      controller.abort();
     };
-  }, [path, catalogRetry, user?.id]);
+  }, [path, catalogRetry, userId, planRevision]);
 
+  const showsTrackProgress =
+    path === '/' ||
+    path === '/trilhas' ||
+    (path.startsWith('/trilhas/') && !path.includes('/atividades/'));
   useEffect(() => {
-    if (!user || (path !== '/' && !path.startsWith('/trilhas'))) return;
-    const userId = user.id;
+    if (!userId || !showsTrackProgress) return;
     let active = true;
     void api
       .GET('/api/progress/tracks/completion')
@@ -353,7 +377,7 @@ export function LearningScreen() {
     return () => {
       active = false;
     };
-  }, [path, user, progressRevision]);
+  }, [showsTrackProgress, userId, progressRevision]);
 
   const trackProgress =
     user && progress?.userId === user.id ? progress.tracks : null;
@@ -383,6 +407,7 @@ export function LearningScreen() {
   const route = /^\/trilhas\/([^/]+)(?:\/atividades\/([^/]+))?$/.exec(path);
   const routeTrackId = route?.[1];
   const routeActivityId = route?.[2];
+  const showsTrackOverview = Boolean(routeTrackId && !routeActivityId);
   const activityIndex =
     track?.id === routeTrackId
       ? (track?.activities.findIndex(({ id }) => id === routeActivityId) ?? -1)
@@ -392,50 +417,122 @@ export function LearningScreen() {
   const nextActivity =
     activityIndex >= 0 ? track?.activities[activityIndex + 1] : undefined;
   useEffect(() => {
-    if (!routeTrackId) return;
-    let active = true;
+    if (!routeTrackId) {
+      loadedTrack.current = null;
+      return;
+    }
+    const cached = loadedTrack.current;
+    if (
+      !showsTrackOverview &&
+      cached?.id === routeTrackId &&
+      cached.userId === userId &&
+      cached.planRevision === planRevision &&
+      cached.retry === routeRetry
+    )
+      return;
+
+    loadedTrack.current = null;
+    const controller = new AbortController();
+    const { signal } = controller;
     queueMicrotask(() => {
-      if (active) {
-        setBusy(true);
-        setError(null);
+      if (!signal.aborted) {
+        setTrackBusy(true);
+        setTrackError(null);
       }
     });
-    void (async () => {
-      try {
-        const [trackResult, activityResult] = await Promise.all([
-          api.GET('/api/tracks/{trackId}', {
-            params: { path: { trackId: routeTrackId } },
-          }),
-          routeActivityId
-            ? api.GET('/api/tracks/{trackId}/activities/{activityId}', {
-                params: {
-                  path: { trackId: routeTrackId, activityId: routeActivityId },
-                },
-              })
-            : Promise.resolve(null),
-        ]);
-        if (!trackResult.data || (routeActivityId && !activityResult?.data))
-          throw new Error();
-        if (active) {
-          setTrack(trackResult.data);
-          if (activityResult?.data) {
-            setActivity(activityResult.data);
-            setActivityRevision((value) => value + 1);
-          }
+    void api
+      .GET('/api/tracks/{trackId}', {
+        params: { path: { trackId: routeTrackId } },
+        signal,
+      })
+      .then(({ data, response }) => {
+        if (signal.aborted) return;
+        if (!data || !response.ok) {
+          if (!isAccessFailure(response)) throw new Error();
+          setTrack(null);
+          setTrackError('access');
+          return;
         }
-      } catch {
-        if (active)
-          setError('Não foi possível carregar os dados. Tente novamente.');
-      } finally {
-        if (active) setBusy(false);
+        loadedTrack.current = {
+          id: routeTrackId,
+          userId,
+          planRevision,
+          retry: routeRetry,
+        };
+        setTrack(data);
+      })
+      .catch(() => {
+        if (!signal.aborted) setTrackError('retry');
+      })
+      .finally(() => {
+        if (!signal.aborted) setTrackBusy(false);
+      });
+    return () => controller.abort();
+  }, [routeTrackId, showsTrackOverview, userId, planRevision, routeRetry]);
+
+  useEffect(() => {
+    if (!routeTrackId || !routeActivityId) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    queueMicrotask(() => {
+      if (!signal.aborted) {
+        setActivityBusy(true);
+        setActivityError(null);
       }
-    })();
-    return () => {
-      active = false;
-      setBusy(false);
-      setError(null);
-    };
-  }, [routeTrackId, routeActivityId, user?.id, routeRetry]);
+    });
+    void api
+      .GET('/api/tracks/{trackId}/activities/{activityId}', {
+        params: {
+          path: { trackId: routeTrackId, activityId: routeActivityId },
+        },
+        signal,
+      })
+      .then(({ data, response }) => {
+        if (signal.aborted) return;
+        if (!response.ok || !data) {
+          if (!isAccessFailure(response)) throw new Error();
+          setActivity(null);
+          setActivityError('access');
+          return;
+        }
+        setActivity(data);
+        setActivityRevision((value) => value + 1);
+      })
+      .catch(() => {
+        if (!signal.aborted) setActivityError('retry');
+      })
+      .finally(() => {
+        if (!signal.aborted) setActivityBusy(false);
+      });
+    return () => controller.abort();
+  }, [routeTrackId, routeActivityId, userId, planRevision, routeRetry]);
+
+  const busy =
+    path === '/trilhas'
+      ? catalogBusy
+      : Boolean(
+          routeTrackId && (trackBusy || (routeActivityId && activityBusy)),
+        );
+  const routeError = trackError ?? (routeActivityId ? activityError : null);
+  const routeFeedback = busy ? (
+    <p role="status">
+      {routeActivityId ? 'Carregando atividade...' : 'Carregando trilha...'}
+    </p>
+  ) : routeError === 'access' ? (
+    <p role="alert">
+      Esta trilha ou atividade está indisponível para seu acesso atual.{' '}
+      <a href="/trilhas" onClick={(event) => follow(event, '/trilhas')}>
+        Explorar trilhas
+      </a>
+    </p>
+  ) : routeError === 'retry' ? (
+    <p role="alert">
+      Não foi possível carregar os dados. Tente novamente.{' '}
+      <button onClick={() => setRouteRetry((value) => value + 1)}>
+        Tentar novamente
+      </button>
+    </p>
+  ) : null;
 
   useEffect(() => {
     document.getElementById('conteudo')?.focus();
@@ -606,7 +703,7 @@ export function LearningScreen() {
             name={user.name}
             photo={profile?.avatar}
             plan={effectivePlan}
-            revision={progressRevision}
+            summary={summary}
             onOpen={() => {
               void navigate('/conta').then((allowed) => {
                 if (allowed && menuOpen && path === '/conta') closeMenu();
@@ -618,7 +715,6 @@ export function LearningScreen() {
       <main
         id="conteudo"
         className="main-content"
-        aria-busy={busy}
         inert={menuOpen}
         tabIndex={-1}
       >
@@ -686,7 +782,7 @@ export function LearningScreen() {
           tabIndex={-1}
           hidden={path !== '/conta'}
         >
-          {!user && (
+          {!user && path === '/conta' && (
             <aside className="access-art" aria-hidden="true">
               <div className="access-message">
                 <h2>
@@ -714,6 +810,10 @@ export function LearningScreen() {
                   profileError={profileError}
                   plan={effectivePlan}
                   retryProfile={() => setProfileRetry((value) => value + 1)}
+                  summary={summary}
+                  summaryError={summaryError}
+                  retrySummary={retrySummary}
+                  progressRevision={progressRevision}
                   onSave={onProfileSaved}
                   follow={follow}
                 />
@@ -778,10 +878,10 @@ export function LearningScreen() {
               </div>
             )}
           </div>
-          {busy && <p role="status">Carregando...</p>}
-          {error && (
+          {catalogBusy && <p role="status">Carregando...</p>}
+          {catalogError && (
             <p role="alert">
-              {error}{' '}
+              {catalogError}{' '}
               <button
                 onClick={() => setCatalogRetry((value) => value + 1)}
                 disabled={busy || draftBusy}
@@ -895,16 +995,8 @@ export function LearningScreen() {
           <a href="/trilhas" onClick={(event) => follow(event, '/trilhas')}>
             Voltar para trilhas
           </a>
-          {busy && <p role="status">Carregando...</p>}
-          {error && (
-            <p role="alert">
-              {error}{' '}
-              <button onClick={() => setRouteRetry((value) => value + 1)}>
-                Tentar novamente
-              </button>
-            </p>
-          )}
-          {track && track.id === routeTrackId && (
+          {routeTrackId && !routeActivityId && routeFeedback}
+          {!routeError && track && track.id === routeTrackId && (
             <section className="track-detail" aria-labelledby="track-title">
               <div className="track-detail-header">
                 <div>
@@ -1004,16 +1096,8 @@ export function LearningScreen() {
               </a>
             </header>
           )}
-          {busy && <p role="status">Carregando...</p>}
-          {error && (
-            <p role="alert">
-              {error}{' '}
-              <button onClick={() => setRouteRetry((value) => value + 1)}>
-                Tentar novamente
-              </button>
-            </p>
-          )}
-          {activity && activity.id === routeActivityId && (
+          {routeActivityId && routeFeedback}
+          {!routeError && activity && activity.id === routeActivityId && (
             <div className="study-layout">
               <aside
                 className="study-context"
@@ -1051,6 +1135,8 @@ export function LearningScreen() {
                       onBusyChange={setDraftBusy}
                       onProgressChanged={onProgressChanged}
                       saveRef={saveDraft}
+                      watchSubmission={watchSubmission}
+                      submissionUpdates={submissionUpdates}
                     />
                   </Suspense>
                 ) : (
@@ -1148,6 +1234,12 @@ export function LearningScreen() {
           {user && (
             <ProgressPanel
               key={`progress:${user.id}`}
+              visible={path === '/progresso'}
+              summary={summary}
+              summaryError={summaryError}
+              retrySummary={retrySummary}
+              watchSubmission={watchSubmission}
+              submissionUpdates={submissionUpdates}
               revision={progressRevision}
               disabled={busy || draftBusy}
               onOpenActivity={openHistoryActivity}
@@ -1202,6 +1294,7 @@ export function LearningScreen() {
             key={user?.id ?? 'anonymous'}
             signedIn={user !== null}
             visible={path === '/turmas'}
+            progressRevision={progressRevision}
             onOpenActivity={openHistoryActivity}
             onInviteLink={onInviteLink}
             onOpenAccount={(event) => follow(event, '/conta')}
@@ -1241,6 +1334,7 @@ export function LearningScreen() {
                 setTrack(null);
                 setActivity(null);
                 setDraftDirty(false);
+                setPlanRevision((value) => value + 1);
                 onProgressChanged();
               }}
             />

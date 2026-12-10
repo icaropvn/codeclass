@@ -45,5 +45,6 @@ jobs:
       - run: npm run test:integration
       - run: npx playwright install --with-deps chromium
       - run: npm run test:frontend
-      - run: npm run test:e2e
+      - name: Jornadas no navegador e orçamento das capas
+        run: npm run test:e2e
       - run: npm run test:production

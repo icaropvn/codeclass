@@ -126,6 +126,9 @@ export function AcademicTestPlan({
 
   return (
     <>
+      {busy && (view === 'classrooms' || plansVisible) && (
+        <p role="status">Alterando plano de teste...</p>
+      )}
       <SubscriptionPanel
         visible={plansVisible}
         effectivePlan={learning?.plan ?? null}

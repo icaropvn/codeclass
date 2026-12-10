@@ -3,32 +3,41 @@ import { api } from '../../shared/api/client';
 import type { components } from '../../shared/api/schema';
 
 type Track = components['schemas']['TrackCompletionDto'];
-export function TrackCompletion({ revision }: { revision: number }) {
+export function TrackCompletion({
+  revision,
+  visible,
+}: {
+  revision: number;
+  visible: boolean;
+}) {
   const [tracks, setTracks] = useState<Track[] | null>(null);
   const [error, setError] = useState(false);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
-    let active = true;
+    if (!visible) return;
+    const controller = new AbortController();
     void api
-      .GET('/api/progress/tracks/completion')
+      .GET('/api/progress/tracks/completion', { signal: controller.signal })
       .then(({ data, response }) => {
         if (!response.ok || !data) throw new Error();
-        if (active) {
+        if (!controller.signal.aborted) {
           setTracks(data);
           setError(false);
         }
       })
       .catch(() => {
-        if (active) setError(true);
+        if (!controller.signal.aborted) setError(true);
       });
     return () => {
-      active = false;
+      controller.abort();
     };
-  }, [revision, retry]);
+  }, [revision, retry, visible]);
   return (
     <section aria-labelledby="track-completion-title">
       <h3 id="track-completion-title">Progresso por trilha</h3>
-      {!tracks && !error && <p>Carregando progresso das trilhas...</p>}
+      {!tracks && !error && (
+        <p role="status">Carregando progresso das trilhas...</p>
+      )}
       {tracks?.length === 0 && <p>Nenhuma trilha disponível.</p>}
       {tracks && tracks.length > 0 && (
         <ul className="track-metrics">

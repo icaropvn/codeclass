@@ -1,45 +1,36 @@
-import { useEffect, useState } from 'react';
-import { api } from '../../shared/api/client';
 import type { components } from '../../shared/api/schema';
 import { ProgressHistory } from './ProgressHistory';
 import { TrackAccuracy } from './TrackAccuracy';
 import { StudyStreak } from './StudyStreak';
 import { TrackCompletion } from './TrackCompletion';
+import type {
+  PendingSubmission,
+  SubmissionUpdates,
+} from '../learning/useSubmissionTracking';
 
 type Summary = components['schemas']['ProgressSummaryDto'];
 
 export function ProgressPanel({
   revision,
+  visible,
+  summary,
+  summaryError,
+  retrySummary,
+  watchSubmission,
+  submissionUpdates,
   disabled,
   onOpenActivity,
 }: {
   revision: number;
+  visible: boolean;
+  summary: Summary | null;
+  summaryError: boolean;
+  retrySummary: () => void;
+  watchSubmission: (submission: PendingSubmission) => void;
+  submissionUpdates?: SubmissionUpdates;
   disabled: boolean;
   onOpenActivity: (trackId: string, activityId: string) => void;
 }) {
-  const [summary, setSummary] = useState<Summary | null>(null);
-  const [error, setError] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    let active = true;
-    void api
-      .GET('/api/progress')
-      .then(({ data, response }) => {
-        if (!response.ok || !data) throw new Error('Progresso indisponível');
-        if (active) {
-          setSummary(data);
-          setError(false);
-        }
-      })
-      .catch(() => {
-        if (active) setError(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, [revision, attempt]);
-
   return (
     <section className="progress-panel" aria-labelledby="progress-title">
       <h2 id="progress-title">Seu progresso</h2>
@@ -72,21 +63,24 @@ export function ProgressPanel({
           .
         </p>
       )}
-      {error && (
-        <p>
+      {summaryError && (
+        <p role="alert">
           Não foi possível carregar o progresso.{' '}
-          <button onClick={() => setAttempt((value) => value + 1)}>
-            Tentar novamente
-          </button>
+          <button onClick={retrySummary}>Tentar novamente</button>
         </p>
       )}
-      {!summary && !error && <p>Carregando progresso...</p>}
+      {!summary && !summaryError && (
+        <p role="status">Carregando progresso...</p>
+      )}
       <div className="progress-breakdown">
-        <TrackAccuracy revision={revision} />
-        <TrackCompletion revision={revision} />
+        <TrackAccuracy revision={revision} visible={visible} />
+        <TrackCompletion revision={revision} visible={visible} />
       </div>
-      <StudyStreak revision={revision} />
+      <StudyStreak revision={revision} visible={visible} />
       <ProgressHistory
+        visible={visible}
+        watchSubmission={watchSubmission}
+        submissionUpdates={submissionUpdates}
         revision={revision}
         disabled={disabled}
         onOpenActivity={onOpenActivity}

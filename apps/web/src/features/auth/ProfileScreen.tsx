@@ -22,6 +22,10 @@ export function ProfileScreen({
   profileError,
   plan,
   retryProfile,
+  summary,
+  summaryError,
+  retrySummary,
+  progressRevision,
   onSave,
   follow,
 }: {
@@ -30,10 +34,13 @@ export function ProfileScreen({
   profileError: boolean;
   plan: LearningPlan | null;
   retryProfile: () => void;
+  summary: Summary | null;
+  summaryError: boolean;
+  retrySummary: () => void;
+  progressRevision: number;
   onSave: (profile: Profile) => void;
   follow: (event: MouseEvent<HTMLAnchorElement>, path: string) => void;
 }) {
-  const [summary, setSummary] = useState<Summary | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
   const [medals, setMedals] = useState<Medal[] | null>(null);
   const [error, setError] = useState(false);
@@ -47,19 +54,16 @@ export function ProfileScreen({
     let active = true;
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     void Promise.allSettled([
-      api.GET('/api/progress'),
       api.GET('/api/progress/study-stats', { params: { query: { timeZone } } }),
       api.GET('/api/achievements'),
-    ]).then(([progress, study, awards]) => {
+    ]).then(([study, awards]) => {
       if (!active) return;
-      if (progress.status === 'fulfilled' && progress.value.data)
-        setSummary(progress.value.data);
       if (study.status === 'fulfilled' && study.value.data)
         setStats(study.value.data);
       if (awards.status === 'fulfilled' && awards.value.data)
         setMedals(awards.value.data);
       setError(
-        [progress, study, awards].some(
+        [study, awards].some(
           (result) =>
             result.status === 'rejected' ||
             !result.value.response.ok ||
@@ -70,7 +74,7 @@ export function ProfileScreen({
     return () => {
       active = false;
     };
-  }, [retry]);
+  }, [retry, progressRevision]);
 
   async function copyCode() {
     if (!profile) return;
@@ -148,6 +152,12 @@ export function ProfileScreen({
                 {summary.level + 1}.
               </p>
             </div>
+          )}
+          {summaryError && (
+            <p role="alert">
+              Não foi possível carregar o progresso.{' '}
+              <button onClick={retrySummary}>Tentar novamente</button>
+            </p>
           )}
           {saveMessage && <p role="status">{saveMessage}</p>}
         </section>

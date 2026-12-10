@@ -1,4 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { api } from '../../shared/api/client';
 import { Icon } from '../../shared/ui/Icon';
 import type { components } from '../../shared/api/schema';
@@ -20,7 +26,13 @@ function pendingAnswers(run: Run, drafts: Record<string, string>) {
   );
 }
 
-function AssessmentCountdown({ expiresAt }: { expiresAt: string }) {
+function AssessmentCountdown({
+  expiresAt,
+  onElapsed,
+}: {
+  expiresAt: string;
+  onElapsed: (expiresAt: string) => void;
+}) {
   const deadline = Date.parse(expiresAt);
   const [seconds, setSeconds] = useState(() =>
     Math.max(0, Math.ceil((deadline - Date.now()) / 1000)),
@@ -33,6 +45,13 @@ function AssessmentCountdown({ expiresAt }: { expiresAt: string }) {
     }, 1000);
     return () => window.clearInterval(timer);
   }, [deadline]);
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => onElapsed(expiresAt),
+      Math.max(0, deadline - Date.now()),
+    );
+    return () => window.clearTimeout(timer);
+  }, [deadline, expiresAt, onElapsed]);
   return (
     <p>
       Tempo restante: {Math.floor(seconds / 60)} min {seconds % 60} s
@@ -61,7 +80,15 @@ export function AssessmentsPanel({
   const [position, setPosition] = useState(0);
   const stepHeading = useRef<HTMLHeadingElement>(null);
   const [answeringClosed, setAnsweringClosed] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState('');
+  const busy = pending !== '';
+  const [elapsedDeadline, setElapsedDeadline] = useState<string | null>(null);
+  const onElapsed = useCallback(
+    (expiresAt: string) => setElapsedDeadline(expiresAt),
+    [],
+  );
+  const runDeadlineElapsed =
+    elapsedDeadline !== null && elapsedDeadline === run?.expiresAt;
   const [catalogError, setCatalogError] = useState('');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -164,12 +191,15 @@ export function AssessmentsPanel({
       if (!controller.signal.aborted)
         timer = setTimeout(() => void poll(id), 5000);
     }
-    timer = setTimeout(() => void poll(runId), 5000);
+    timer = setTimeout(
+      () => void poll(runId),
+      runDeadlineElapsed && runStatus === 'ACTIVE' ? 0 : 5000,
+    );
     return () => {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [visible, runId, runStatus, busy]);
+  }, [visible, runId, runStatus, busy, runDeadlineElapsed]);
   function showRun(data: Run, opening = false) {
     setAttempt((current) => ({
       run: data,
@@ -214,7 +244,7 @@ export function AssessmentsPanel({
       )
     )
       return;
-    setBusy(true);
+    setPending(existing ? 'Consultando tentativa...' : 'Iniciando prova...');
     setCatalogError('');
     setError('');
     setMessage('');
@@ -244,12 +274,14 @@ export function AssessmentsPanel({
         'Não foi possível iniciar ou retomar a prova. Verifique seu acesso e tente novamente.',
       );
     } finally {
-      setBusy(false);
+      setPending('');
     }
   }
   async function save(itemIds: string[], advance = false) {
     if (!run || !canEdit || busy || itemIds.length === 0) return;
-    setBusy(true);
+    setPending(
+      itemIds.length === 1 ? 'Salvando resposta...' : 'Salvando respostas...',
+    );
     setError('');
     setMessage('');
     try {
@@ -294,7 +326,7 @@ export function AssessmentsPanel({
           : 'Não foi possível salvar todas as respostas. As alterações pendentes continuam na tela.',
       );
     } finally {
-      setBusy(false);
+      setPending('');
     }
   }
   async function refresh(finish: boolean) {
@@ -309,7 +341,7 @@ export function AssessmentsPanel({
       )
     )
       return;
-    setBusy(true);
+    setPending(finish ? 'Encerrando prova...' : 'Consultando resultado...');
     setError('');
     setMessage('');
     try {
@@ -325,11 +357,12 @@ export function AssessmentsPanel({
     } catch {
       setError('Não foi possível atualizar a prova. Tente novamente.');
     } finally {
-      setBusy(false);
+      setPending('');
     }
   }
   return (
     <section aria-labelledby="assessments-heading">
+      {pending && <p role="status">{pending}</p>}
       <div className="panel-heading">
         <div>
           <p className="panel-kicker">Avaliações</p>
@@ -394,6 +427,7 @@ export function AssessmentsPanel({
                 <AssessmentCountdown
                   key={run.expiresAt}
                   expiresAt={run.expiresAt}
+                  onElapsed={onElapsed}
                 />
               )}
               <p>

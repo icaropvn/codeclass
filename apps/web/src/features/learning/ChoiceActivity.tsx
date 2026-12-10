@@ -87,6 +87,7 @@ export function ChoiceActivity({
       >
         Enviar resposta
       </button>
+      {busy && <p role="status">Enviando resposta...</p>}
       {message && <p role="status">{message}</p>}
       {error && <p role="alert">{error}</p>}
     </section>

@@ -1,5 +1,3 @@
-import { useEffect, useState } from 'react';
-import { api } from '../../shared/api/client';
 import type { components } from '../../shared/api/schema';
 import avatar from '../../assets/avatar-padrao.webp';
 import { xpPerLevel } from '../progress/level-progress';
@@ -10,28 +8,15 @@ export function SidebarUser({
   name,
   photo,
   plan,
-  revision,
+  summary,
   onOpen,
 }: {
   name: string;
   photo?: string | null;
   plan: LearningPlan | null;
-  revision: number;
+  summary: Summary | null;
   onOpen: () => void;
 }) {
-  const [summary, setSummary] = useState<Summary | null>(null);
-  useEffect(() => {
-    let active = true;
-    void api
-      .GET('/api/progress')
-      .then(({ data, response }) => {
-        if (active && response.ok && data) setSummary(data);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [revision]);
   return (
     <div className="sidebar-user">
       <button

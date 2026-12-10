@@ -59,13 +59,16 @@ export function TheoryCompletion({
 
   return (
     <section aria-label="Conclusão da atividade">
-      {completed === true && <p>Atividade concluída.</p>}
+      {completed === true && <p role="status">Atividade concluída.</p>}
       {completed === false && (
         <button disabled={busy || disabled} onClick={() => void complete()}>
           Marcar como concluída
         </button>
       )}
-      {completed === null && !error && <p>Carregando conclusão...</p>}
+      {busy && <p role="status">Registrando conclusão...</p>}
+      {completed === null && !error && (
+        <p role="status">Carregando conclusão...</p>
+      )}
       {error && (
         <p role="alert">
           {error}{' '}

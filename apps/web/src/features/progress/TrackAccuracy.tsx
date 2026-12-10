@@ -3,32 +3,39 @@ import { api } from '../../shared/api/client';
 import type { components } from '../../shared/api/schema';
 
 type Accuracy = components['schemas']['TrackAccuracyDto'];
-export function TrackAccuracy({ revision }: { revision: number }) {
+export function TrackAccuracy({
+  revision,
+  visible,
+}: {
+  revision: number;
+  visible: boolean;
+}) {
   const [items, setItems] = useState<Accuracy[] | null>(null);
   const [error, setError] = useState(false);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
-    let active = true;
+    if (!visible) return;
+    const controller = new AbortController();
     void api
-      .GET('/api/progress/tracks')
+      .GET('/api/progress/tracks', { signal: controller.signal })
       .then(({ data, response }) => {
         if (!response.ok || !data) throw new Error();
-        if (active) {
+        if (!controller.signal.aborted) {
           setItems(data);
           setError(false);
         }
       })
       .catch(() => {
-        if (active) setError(true);
+        if (!controller.signal.aborted) setError(true);
       });
     return () => {
-      active = false;
+      controller.abort();
     };
-  }, [revision, retry]);
+  }, [revision, retry, visible]);
   return (
     <section aria-labelledby="accuracy-title">
       <h3 id="accuracy-title">Taxa de acerto por trilha</h3>
-      {!items && !error && <p>Carregando taxas...</p>}
+      {!items && !error && <p role="status">Carregando taxas...</p>}
       {items?.length === 0 && <p>Sem resultados para calcular a taxa.</p>}
       {items && items.length > 0 && (
         <ul className="track-metrics">

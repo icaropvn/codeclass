@@ -15,12 +15,14 @@ function currentToken() {
 export function StudentClassrooms({
   signedIn,
   visible,
+  progressRevision,
   onOpenActivity,
   onInviteLink,
   onOpenAccount,
 }: {
   signedIn: boolean;
   visible: boolean;
+  progressRevision: number;
   onOpenActivity: (trackId: string, activityId: string) => void;
   onInviteLink: () => void;
   onOpenAccount: (event: MouseEvent<HTMLAnchorElement>) => void;
@@ -116,6 +118,7 @@ export function StudentClassrooms({
       {token && (
         <div className="classroom-callout">
           <strong>Convite para turma</strong>
+          {busy && <p role="status">Aceitando convite...</p>}
           {signedIn ? (
             <button disabled={busy} onClick={() => void accept()}>
               Aceitar convite
@@ -166,6 +169,7 @@ export function StudentClassrooms({
               </div>
               <AssignedActivities
                 classroomId={item.id}
+                revision={progressRevision}
                 student
                 onOpenActivity={onOpenActivity}
               />

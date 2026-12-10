@@ -117,7 +117,7 @@ test('responde atividade e prova de múltipla escolha com resultados do servidor
       name: 'Gabarito da prova',
     });
     await expect(gabarito.getByText('Qual alternativa?')).toBeVisible();
-    await expect(gabarito.locator('dd').allTextContents()).resolves.toEqual([
+    await expect(gabarito.locator('dd')).toHaveText([
       'Opção correta',
       'Correta',
       'Opção correta',

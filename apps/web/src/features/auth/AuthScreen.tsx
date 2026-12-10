@@ -33,7 +33,20 @@ export function AuthScreen({
   const [mode, setMode] = useState<Mode>(
     resetToken ? 'reset' : verificationToken ? 'verify' : 'login',
   );
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<Mode | 'demo' | 'logout' | null>(null);
+  const busy = pending !== null;
+  const pendingMessage =
+    pending &&
+    {
+      login: 'Entrando...',
+      register: 'Criando conta...',
+      resend: 'Solicitando reenvio da confirmação...',
+      verify: 'Confirmando e-mail...',
+      forgot: 'Solicitando instruções de recuperação...',
+      reset: 'Alterando senha...',
+      demo: 'Entrando com o perfil de teste...',
+      logout: 'Encerrando sessão...',
+    }[pending];
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const emailField = useRef<HTMLInputElement>(null);
@@ -90,7 +103,7 @@ export function AuthScreen({
     key: string;
     pendingEmail?: string;
   }) {
-    setBusy(true);
+    setPending('demo');
     setError('');
     setMessage('');
     try {
@@ -118,7 +131,7 @@ export function AuthScreen({
         'Não foi possível entrar com o perfil de teste. Tente novamente.',
       );
     } finally {
-      setBusy(false);
+      setPending(null);
     }
   }
 
@@ -128,7 +141,7 @@ export function AuthScreen({
     const email = String(form.get('email') ?? '');
     const password = String(form.get('password') ?? '');
     if ((mode === 'reset' || mode === 'verify') && !(await canLeave())) return;
-    setBusy(true);
+    setPending(mode);
     setError('');
     setMessage('');
     try {
@@ -198,13 +211,13 @@ export function AuthScreen({
         'Não foi possível concluir. Verifique os dados e tente novamente.',
       );
     } finally {
-      setBusy(false);
+      setPending(null);
     }
   }
 
   async function logout() {
     if (!(await canLeave())) return;
-    setBusy(true);
+    setPending('logout');
     setError('');
     try {
       const { response } = await api.POST('/api/auth/logout');
@@ -215,7 +228,7 @@ export function AuthScreen({
     } catch {
       setError('Não foi possível sair. Tente novamente.');
     } finally {
-      setBusy(false);
+      setPending(null);
     }
   }
 
@@ -230,6 +243,7 @@ export function AuthScreen({
           >
             Sair
           </button>
+          {pendingMessage && <p role="status">{pendingMessage}</p>}
           {error && <p role="alert">{error}</p>}
           {message && <p role="status">{message}</p>}
         </div>
@@ -326,6 +340,7 @@ export function AuthScreen({
           </button>
         </p>
       )}
+      {pendingMessage && <p role="status">{pendingMessage}</p>}
       {message && <p role="status">{message}</p>}
       {!showDemo && error && <p role="alert">{error}</p>}
     </section>

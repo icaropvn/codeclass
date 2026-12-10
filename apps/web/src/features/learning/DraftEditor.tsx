@@ -13,6 +13,11 @@ import { api } from '../../shared/api/client';
 import type { components } from '../../shared/api/schema';
 import { useActiveTime } from './useActiveTime';
 import { submissionMessages } from './submission-status';
+import {
+  isGrading,
+  type PendingSubmission,
+  type SubmissionUpdates,
+} from './useSubmissionTracking';
 import SubmissionFeedback from './SubmissionFeedback';
 
 self.MonacoEnvironment = { getWorker: () => new EditorWorker() };
@@ -27,6 +32,8 @@ export default function DraftEditor({
   onDirtyChange,
   onBusyChange,
   onProgressChanged,
+  watchSubmission,
+  submissionUpdates,
   saveRef,
 }: {
   activity: Activity;
@@ -34,6 +41,8 @@ export default function DraftEditor({
   onDirtyChange: (dirty: boolean) => void;
   onBusyChange: (busy: boolean) => void;
   onProgressChanged: () => void;
+  watchSubmission: (submission: PendingSubmission) => void;
+  submissionUpdates?: SubmissionUpdates;
   saveRef: RefObject<(() => Promise<boolean>) | null>;
 }) {
   const [attempt, setAttempt] = useState(0);
@@ -46,7 +55,12 @@ export default function DraftEditor({
   const [error, setError] = useState('');
   const [conflict, setConflict] = useState(false);
   const [draftVersionWarning, setDraftVersionWarning] = useState('');
-  const [submission, setSubmission] = useState<Submission | null>(null);
+  const [initialSubmission, setSubmission] = useState<Submission | null>(null);
+  const update = initialSubmission && submissionUpdates?.[initialSubmission.id];
+  const submission =
+    initialSubmission && isGrading(initialSubmission.status)
+      ? (update?.submission ?? initialSubmission)
+      : initialSubmission;
   const [submissionError, setSubmissionError] = useState('');
   const [unresumableId, setUnresumableId] = useState<string | null>(null);
   const [historyChecked, setHistoryChecked] = useState(false);
@@ -116,56 +130,14 @@ export default function DraftEditor({
   }, [submissionId, submissionStatus, submissionCreatedAt]);
 
   useEffect(() => {
-    if (
-      !submissionId ||
-      !submissionStatus ||
-      !['QUEUED', 'RUNNING'].includes(submissionStatus)
-    )
-      return;
-    const id = submissionId;
-    let active = true;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      try {
-        const { data, response } = await api.GET(
-          '/api/tracks/{trackId}/activities/{activityId}/submissions/{submissionId}',
-          {
-            params: {
-              path: {
-                trackId: activity.trackId,
-                activityId: activity.id,
-                submissionId: id,
-              },
-            },
-          },
-        );
-        if (!response.ok || !data) throw new Error('Consulta indisponível');
-        if (active) {
-          setSubmission((current) => (current?.id === id ? data : current));
-          setSubmissionError('');
-        }
-      } catch {
-        if (active)
-          setSubmissionError(
-            'Não foi possível consultar a tentativa; nova consulta será feita.',
-          );
-      }
-      if (active) timer = setTimeout(() => void poll(), 2000);
-    };
-    timer = setTimeout(() => void poll(), 2000);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [activity.id, activity.trackId, submissionId, submissionStatus]);
-
-  useEffect(() => {
-    if (
-      submissionStatus &&
-      !['RECORDED', 'QUEUED', 'RUNNING'].includes(submissionStatus)
-    )
-      onProgressChanged();
-  }, [submissionId, submissionStatus, onProgressChanged]);
+    if (initialSubmission && isGrading(initialSubmission.status)) {
+      watchSubmission({
+        id: initialSubmission.id,
+        trackId: activity.trackId,
+        activityId: activity.id,
+      });
+    }
+  }, [initialSubmission, activity.id, activity.trackId, watchSubmission]);
 
   useEffect(() => {
     let active = true;
@@ -365,6 +337,12 @@ export default function DraftEditor({
         if (!queued.response.ok || !queued.data)
           throw new Error('Fila indisponível');
         setSubmission(queued.data);
+        if (isGrading(queued.data.status))
+          watchSubmission({
+            id: queued.data.id,
+            trackId: activity.trackId,
+            activityId: activity.id,
+          });
       }
       onProgressChanged();
     } catch {
@@ -528,7 +506,10 @@ export default function DraftEditor({
             </button>
           </p>
         )}
-        {submissionError && <p role="alert">{submissionError}</p>}
+        {(submissionError ||
+          (isGrading(submissionStatus ?? 'RECORDED') && update?.error)) && (
+          <p role="alert">{submissionError || update?.error}</p>
+        )}
       </div>
     </section>
   );
