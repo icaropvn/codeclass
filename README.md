@@ -38,6 +38,17 @@ Para experimentar, crie uma conta na aplicação, abra o e-mail de confirmação
 Mailpit e siga o link. Depois entre, carregue uma trilha e abra uma atividade.
 Convites e mensagens de recuperação também chegam ao Mailpit.
 
+### Perfis de demonstração
+
+Após o setup, execute `npm run dev:demo` e abra <http://localhost:5175/conta>. Use os botões em
+**Perfis de teste** para experimentar as permissões sem digitar senha. O perfil
+com e-mail pendente segue a confirmação normal pelo Mailpit.
+
+A demonstração usa o Docker local, o banco separado `codeclass_demo` e planos sem
+cobrança. Pode rodar junto da aplicação em `http://127.0.0.1:5173`. Na demonstração,
+turmas, progresso, desafio e prova de exemplo são criados com o catálogo inicial.
+O login rápido é servido pelo Vite apenas com `dev:demo`.
+
 ### Acesso ao catálogo durante testes
 
 Com `BILLING_MODE=disabled`, o plano Entusiasta oferece uma prévia das três

@@ -68,89 +68,129 @@ export function ClassroomsPanel() {
 
   return (
     <section aria-labelledby="classrooms-title">
-      <h2 id="classrooms-title">Turmas que gerencio</h2>
-      <form onSubmit={(event) => void create(event)}>
+      <div className="classroom-section-heading">
+        <h2 id="classrooms-title">Turmas que gerencio</h2>
+        {items && items.length > 0 && (
+          <span className="room-count">
+            {items.length} {items.length === 1 ? 'turma' : 'turmas'}
+          </span>
+        )}
+      </div>
+      <form
+        className="classroom-create"
+        onSubmit={(event) => void create(event)}
+      >
         <label>
-          Nome da turma{' '}
+          Nome da turma
           <input
             value={name}
             onChange={(event) => setName(event.target.value)}
             maxLength={100}
             required
           />
-        </label>{' '}
-        <button disabled={busy || items === null} type="submit">
+        </label>
+        <button
+          className="classroom-primary"
+          disabled={busy || items === null}
+          type="submit"
+        >
           Criar turma
         </button>
       </form>
       {items === null && !error && <p>Carregando turmas...</p>}
-      {items?.length === 0 && <p>Nenhuma turma criada.</p>}
+      {items?.length === 0 && (
+        <p className="classroom-empty">Nenhuma turma criada.</p>
+      )}
       {items && items.length > 0 && (
         <ul className="classroom-list managed-rooms">
           {items.map((item) => (
             <li key={item.id}>
-              <strong className="classroom-name">
-                <Icon name="group" />
-                <span>
-                  {item.name}
-                  {item.archivedAt && ' (Arquivada)'}
+              <div className="classroom-card-header">
+                <h3 className="classroom-name">
+                  <Icon name="group" />
+                  <span>{item.name}</span>
+                </h3>
+                <span
+                  className={
+                    item.archivedAt ? 'room-status' : 'room-status active'
+                  }
+                >
+                  {item.archivedAt ? 'Arquivada' : 'Ativa'}
                 </span>
-              </strong>
-              {!item.archivedAt && (
-                <RenameClassroom
+              </div>
+              <div className="classroom-settings">
+                {!item.archivedAt && (
+                  <RenameClassroom
+                    classroom={item}
+                    onRenamed={(updated) =>
+                      setItems(
+                        (current) =>
+                          current?.map((classroom) =>
+                            classroom.id === updated.id ? updated : classroom,
+                          ) ?? null,
+                      )
+                    }
+                  />
+                )}
+                <ClassroomActions
                   classroom={item}
-                  onRenamed={(updated) =>
+                  onChanged={(updated) => {
                     setItems(
                       (current) =>
                         current?.map((classroom) =>
                           classroom.id === updated.id ? updated : classroom,
                         ) ?? null,
+                    );
+                    changed(item.id);
+                  }}
+                  onRemoved={() =>
+                    setItems(
+                      (current) =>
+                        current?.filter(
+                          (classroom) => classroom.id !== item.id,
+                        ) ?? null,
                     )
                   }
                 />
-              )}
-              <ClassroomActions
-                classroom={item}
-                onChanged={(updated) => {
-                  setItems(
-                    (current) =>
-                      current?.map((classroom) =>
-                        classroom.id === updated.id ? updated : classroom,
-                      ) ?? null,
-                  );
-                  changed(item.id);
-                }}
-                onRemoved={() =>
-                  setItems(
-                    (current) =>
-                      current?.filter(
-                        (classroom) => classroom.id !== item.id,
-                      ) ?? null,
-                  )
-                }
-              />
-              {!item.archivedAt && <InviteStudent classroomId={item.id} />}
-              <ClassroomMembers
-                classroomId={item.id}
-                archived={Boolean(item.archivedAt)}
-                revision={revisions[item.id] ?? 0}
-                onMemberRemoved={() => changed(item.id)}
-              />
-              {!item.archivedAt && (
-                <AssignActivity
+              </div>
+              <div className="classroom-workspace">
+                <section
+                  className="classroom-work-area"
+                  aria-labelledby={`members-${item.id}`}
+                >
+                  <h4 id={`members-${item.id}`}>Alunos</h4>
+                  {!item.archivedAt && <InviteStudent classroomId={item.id} />}
+                  <ClassroomMembers
+                    classroomId={item.id}
+                    archived={Boolean(item.archivedAt)}
+                    revision={revisions[item.id] ?? 0}
+                    onMemberRemoved={() => changed(item.id)}
+                  />
+                </section>
+                <AssignedActivities
                   classroomId={item.id}
-                  onAssigned={() => changed(item.id)}
+                  student={false}
+                  revision={revisions[item.id] ?? 0}
+                  assignmentAction={
+                    !item.archivedAt && (
+                      <AssignActivity
+                        classroomId={item.id}
+                        onAssigned={() => changed(item.id)}
+                      />
+                    )
+                  }
                 />
-              )}
-              <AssignedActivities
-                classroomId={item.id}
-                student={false}
-                revision={revisions[item.id] ?? 0}
-              />
-              <ClassroomSummary
-                classroomId={item.id}
-                revision={revisions[item.id] ?? 0}
-              />
+                <section
+                  className="classroom-work-area classroom-report"
+                  aria-labelledby={`report-${item.id}`}
+                >
+                  <h4 id={`report-${item.id}`}>Desempenho da turma</h4>
+                  <ClassroomSummary
+                    classroomId={item.id}
+                    revision={revisions[item.id] ?? 0}
+                  />
+                </section>
+              </div>
             </li>
           ))}
         </ul>

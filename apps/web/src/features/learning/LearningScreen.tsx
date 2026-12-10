@@ -24,7 +24,6 @@ import { ContentEditor } from './ContentEditor';
 import { ChoiceActivity } from './ChoiceActivity';
 import { ChallengesPanel } from '../assessments/ChallengesPanel';
 import { AssessmentsPanel } from '../assessments/AssessmentsPanel';
-import { SubscriptionPanel } from '../plans/SubscriptionPanel';
 import { ContentManagement } from '../content/ContentManagement';
 import { usePageNavigation } from '../../shared/navigation/usePageNavigation';
 import type { MouseEvent } from 'react';
@@ -73,6 +72,9 @@ export function LearningScreen() {
   const saveDraft = useRef<(() => Promise<boolean>) | null>(null);
   const currentUserId = useRef<string | null>(null);
   const authDestination = useRef<{ path: string; search: string } | null>(null);
+  const menuToggle = useRef<HTMLButtonElement>(null);
+  const navigation = useRef<HTMLElement>(null);
+  const trailSearch = useRef<HTMLInputElement>(null);
 
   const onPlanConfirmed = useCallback((plan: LearningPlan) => {
     setEffectivePlan(plan);
@@ -187,6 +189,7 @@ export function LearningScreen() {
       )
         return false;
     }
+    setMenuOpen(false);
     return true;
   });
 
@@ -236,6 +239,32 @@ export function LearningScreen() {
     else void navigate('/');
   }, [navigate]);
 
+  function closeMenu() {
+    setMenuOpen(false);
+    menuToggle.current?.focus();
+  }
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const desktop = window.matchMedia('(min-width: 761px)');
+    function closeOnDesktop(event: MediaQueryListEvent) {
+      if (event.matches) {
+        setMenuOpen(false);
+        navigation.current?.querySelector('a')?.focus();
+      }
+    }
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === 'Escape') closeMenu();
+    }
+    navigation.current?.querySelector('a')?.focus();
+    desktop.addEventListener('change', closeOnDesktop);
+    window.addEventListener('keydown', closeOnEscape);
+    return () => {
+      desktop.removeEventListener('change', closeOnDesktop);
+      window.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [menuOpen]);
+
   function follow(event: MouseEvent<HTMLAnchorElement>, target: string) {
     if (
       event.button !== 0 ||
@@ -256,7 +285,7 @@ export function LearningScreen() {
         authDestination.current = signInDestination;
       else if (path === '/conta' && target !== '/conta')
         authDestination.current = null;
-      setMenuOpen(false);
+      if (menuOpen && target === path) closeMenu();
     });
   }
 
@@ -412,12 +441,20 @@ export function LearningScreen() {
     document.getElementById('conteudo')?.focus();
   }, [path]);
 
+  const navigationTheme = !user
+    ? 'visitor'
+    : user.canManageContent
+      ? 'administrator'
+      : (effectivePlan ?? 'ENTUSIASTA');
+
   return (
     <div
       className={`app-shell${path === '/conta' && !user ? ' account-layout' : ''}${routeActivityId ? ' is-studying' : ''}`}
+      data-navigation-theme={navigationTheme}
     >
       <a
         className="skip-link"
+        inert={menuOpen}
         href="#conteudo"
         onClick={(event) => {
           event.preventDefault();
@@ -438,6 +475,7 @@ export function LearningScreen() {
           CodeClass
         </a>
         <button
+          ref={menuToggle}
           type="button"
           className="menu-toggle"
           aria-expanded={menuOpen}
@@ -452,19 +490,11 @@ export function LearningScreen() {
           type="button"
           className="mobile-backdrop"
           aria-label="Fechar navegação"
-          onClick={() => setMenuOpen(false)}
+          tabIndex={-1}
+          onClick={closeMenu}
         />
       )}
-      <aside
-        id="sidebar"
-        className={`sidebar${menuOpen ? ' is-open' : ''}`}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape' && menuOpen) {
-            setMenuOpen(false);
-            document.querySelector<HTMLButtonElement>('.menu-toggle')?.focus();
-          }
-        }}
-      >
+      <aside id="sidebar" className={`sidebar${menuOpen ? ' is-open' : ''}`}>
         <a
           href="/"
           className="brand"
@@ -478,7 +508,11 @@ export function LearningScreen() {
             Code<span>Class</span>
           </span>
         </a>
-        <nav aria-label="Menu principal" className="navigation">
+        <nav
+          ref={navigation}
+          aria-label="Menu principal"
+          className="navigation"
+        >
           <a
             href="/"
             aria-current={path === '/' ? 'page' : undefined}
@@ -575,7 +609,7 @@ export function LearningScreen() {
             revision={progressRevision}
             onOpen={() => {
               void navigate('/conta').then((allowed) => {
-                if (allowed) setMenuOpen(false);
+                if (allowed && menuOpen && path === '/conta') closeMenu();
               });
             }}
           />
@@ -585,6 +619,7 @@ export function LearningScreen() {
         id="conteudo"
         className="main-content"
         aria-busy={busy}
+        inert={menuOpen}
         tabIndex={-1}
       >
         <header className="welcome home-welcome" hidden={path !== '/'}>
@@ -710,6 +745,7 @@ export function LearningScreen() {
               </span>
               <Icon name="search" />
               <input
+                ref={trailSearch}
                 type="search"
                 placeholder="Buscar por trilha ou assunto"
                 value={search}
@@ -774,7 +810,22 @@ export function LearningScreen() {
                       : 'trilhas encontradas'}
                   </p>
                   {visible.length === 0 ? (
-                    <p>Nenhuma trilha encontrada.</p>
+                    <div className="panel trail-empty">
+                      <Icon name="search" />
+                      <p>Nenhuma trilha encontrada.</p>
+                      {(search.trim() || trackFilter !== 'all') && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSearch('');
+                            setTrackFilter('all');
+                            trailSearch.current?.focus();
+                          }}
+                        >
+                          Limpar busca e filtros
+                        </button>
+                      )}
+                    </div>
                   ) : (
                     <ul className="track-grid">
                       {visible.map((item) => (
@@ -783,6 +834,8 @@ export function LearningScreen() {
                             className="track-cover"
                             src={coverForTrack(item.topic)}
                             alt=""
+                            loading="lazy"
+                            decoding="async"
                           />
                           <div className="track-copy">
                             {statusFor(item.id) && (
@@ -980,6 +1033,7 @@ export function LearningScreen() {
                 )}
               </aside>
               <article
+                key={activity.id}
                 className="panel activity-panel"
                 aria-labelledby="activity-title"
               >
@@ -1138,6 +1192,10 @@ export function LearningScreen() {
           {user && (
             <header className="page-welcome">
               <h1>Turmas</h1>
+              <p>
+                Veja suas atividades atribuídas e acompanhe as turmas que você
+                gerencia.
+              </p>
             </header>
           )}
           <StudentClassrooms
@@ -1163,6 +1221,9 @@ export function LearningScreen() {
             <AcademicTestPlan
               key={`plan:${user.id}`}
               view={path === '/turmas' ? 'classrooms' : 'plans'}
+              plansVisible={path === '/planos'}
+              onPlanConfirmed={onPlanConfirmed}
+              canLeaveSession={canLeaveSession}
               onOpenPlans={() => void navigate('/planos')}
               revision={planRevision}
               onPlanLoaded={setEffectivePlan}
@@ -1182,17 +1243,6 @@ export function LearningScreen() {
                 setDraftDirty(false);
                 onProgressChanged();
               }}
-            />
-          )}
-        </div>
-        <div className="feature-panels" hidden={path !== '/planos'}>
-          {user && (
-            <SubscriptionPanel
-              key={`subscription:${user.id}`}
-              visible={path === '/planos'}
-              effectivePlan={effectivePlan}
-              onPlanConfirmed={onPlanConfirmed}
-              canLeave={canLeaveSession}
             />
           )}
         </div>

@@ -69,8 +69,12 @@ export function ClassroomInsights({
     revision,
   );
   return (
-    <div ref={ref} aria-busy={busy} className="insights">
-      <button disabled={busy} onClick={() => void refresh()}>
+    <div ref={ref} aria-busy={busy} className="room-insights">
+      <button
+        className="room-refresh"
+        disabled={busy}
+        onClick={() => void refresh()}
+      >
         Consultar indicadores da turma
       </button>
       {!results && !error && <p>Carregando indicadores da turma...</p>}

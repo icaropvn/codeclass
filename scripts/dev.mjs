@@ -34,7 +34,11 @@ for (const command of commands) {
       timer = setTimeout(async () => {
         if (commands.every((child) => child.state === 'started')) {
           announced = true;
-          console.log(`\nAcesse o CodeClass: ${address}\n`);
+          const displayAddress =
+            process.env.CODECLASS_DEMO === '1'
+              ? `${process.env.FRONTEND_ORIGIN}/`
+              : address;
+          console.log(`\nAcesse o CodeClass: ${displayAddress}\n`);
           try {
             const response = await fetch(`${address}api/health/ready`, {
               signal: AbortSignal.timeout(3000),

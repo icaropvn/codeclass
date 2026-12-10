@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { api } from '../../shared/api/client';
 import type { components } from '../../shared/api/schema';
+import { DemoProfiles, signInDemo } from './DemoProfiles';
 
 type User = components['schemas']['SessionUserDto'];
 type Mode = 'login' | 'register' | 'forgot' | 'reset' | 'resend' | 'verify';
@@ -35,6 +36,9 @@ export function AuthScreen({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const emailField = useRef<HTMLInputElement>(null);
+  const showDemo =
+    import.meta.env.DEV && import.meta.env.CODECLASS_DEMO && mode === 'login';
 
   useEffect(() => {
     function readResetLink() {
@@ -77,6 +81,45 @@ export function AuthScreen({
     setMode(next);
     setError('');
     setMessage('');
+  }
+
+  async function openDemo({
+    key,
+    pendingEmail,
+  }: {
+    key: string;
+    pendingEmail?: string;
+  }) {
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      const result = await signInDemo(key);
+      if (result.status === 403 && pendingEmail && emailField.current) {
+        emailField.current.value = pendingEmail;
+        setError(
+          'O e-mail deste perfil está pendente. Use Reenviar confirmação e abra o link no Mailpit.',
+        );
+        return;
+      }
+      if (result.status === 429) {
+        setError(
+          'Muitas tentativas de entrada. Aguarde um minuto e tente novamente.',
+        );
+        return;
+      }
+      if (!result.ok) throw new Error();
+      const { data, response } = await api.GET('/api/auth/me');
+      if (!response.ok || !data) throw new Error();
+      onUserChange(data);
+      onSignedIn();
+    } catch {
+      setError(
+        'Não foi possível entrar com o perfil de teste. Tente novamente.',
+      );
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -208,6 +251,8 @@ export function AuthScreen({
                   ? 'Definir nova senha'
                   : 'Entrar'}
       </h2>
+      {showDemo && <DemoProfiles busy={busy} onSelect={openDemo} />}
+      {showDemo && error && <p role="alert">{error}</p>}
       <form onSubmit={(event) => void submit(event)}>
         {mode === 'register' && (
           <p>
@@ -222,6 +267,7 @@ export function AuthScreen({
             <label>
               E-mail{' '}
               <input
+                ref={emailField}
                 name="email"
                 type="email"
                 required
@@ -281,7 +327,7 @@ export function AuthScreen({
         </p>
       )}
       {message && <p role="status">{message}</p>}
-      {error && <p role="alert">{error}</p>}
+      {!showDemo && error && <p role="alert">{error}</p>}
     </section>
   );
 }

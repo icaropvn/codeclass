@@ -57,14 +57,18 @@ export function ClassroomActions({
     }
   }
   return (
-    <div>
+    <div className="room-lifecycle">
       <button
         disabled={busy}
         onClick={() => void archive(!classroom.archivedAt)}
       >
         {classroom.archivedAt ? 'Reativar turma' : 'Arquivar turma'}
       </button>{' '}
-      <button disabled={busy} onClick={() => void remove()}>
+      <button
+        className="room-danger"
+        disabled={busy}
+        onClick={() => void remove()}
+      >
         Excluir turma
       </button>
       {error && <p role="alert">{error}</p>}

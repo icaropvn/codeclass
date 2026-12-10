@@ -31,7 +31,7 @@ test('troca planos de teste e atualiza a prévia de atividades', async ({
     ]);
     await page.goto('/planos');
     const plan = page.getByRole('region', { name: 'Plano Acadêmico de teste' });
-    await expect(plan).toContainText('Plano de aprendizagem atual: ENTUSIASTA');
+    await expect(plan).toContainText('Plano de aprendizagem atual: Entusiasta');
     const adminLink = page.locator('a[href="/administracao"]');
     const classroomManagement = page.getByRole('button', {
       name: 'Criar turma',
@@ -58,7 +58,7 @@ test('troca planos de teste e atualiza a prévia de atividades', async ({
     await plan
       .getByRole('button', { name: 'Selecionar plano de teste' })
       .click();
-    await expect(plan).toContainText('Plano de aprendizagem atual: ESTUDANTE');
+    await expect(plan).toContainText('Plano de aprendizagem atual: Estudante');
     const adminRequests: string[] = [];
     page.on('request', (request) => {
       if (new URL(request.url()).pathname.startsWith('/api/content/'))
@@ -107,7 +107,7 @@ test('troca planos de teste e atualiza a prévia de atividades', async ({
     await plan
       .getByRole('button', { name: 'Selecionar plano de teste' })
       .click();
-    await expect(plan).toContainText('Plano de aprendizagem atual: ENTUSIASTA');
+    await expect(plan).toContainText('Plano de aprendizagem atual: Entusiasta');
     await page.getByRole('link', { name: 'Desempenho', exact: true }).click();
     await expect(historicalItem).toContainText('Atividade indisponível.');
     await expect(page.getByRole('article')).toHaveCount(0);
@@ -120,7 +120,7 @@ test('troca planos de teste e atualiza a prévia de atividades', async ({
     ).toHaveCount(0);
     await page.getByRole('link', { name: 'Planos', exact: true }).click();
     await plan.getByRole('button', { name: 'Ativar plano de teste' }).click();
-    await expect(plan).toContainText('Plano de aprendizagem atual: ACADEMICO');
+    await expect(plan).toContainText('Plano de aprendizagem atual: Acadêmico');
     await page.getByRole('link', { name: 'Turmas', exact: true }).click();
     await expect(classroomManagement).toBeEnabled();
     await expect(adminLink).toHaveCount(0);

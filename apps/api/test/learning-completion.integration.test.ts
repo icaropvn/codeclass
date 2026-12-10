@@ -253,6 +253,22 @@ test('prova preserva versões, retoma, encerra uma vez e não concede recompensa
     assert.equal(JSON.stringify(run).includes('correctOption'), false);
     assert.equal(JSON.stringify(run).includes('expectedOutput'), false);
     assert.equal((await request(`assessment-runs/${run.id}`, 0)).status, 404);
+    assert.equal(
+      (
+        await request(
+          `assessment-runs/${run.id}/items/${run.items[1].id}`,
+          1,
+          'PUT',
+          {
+            answer: ' \n ',
+          },
+        )
+      ).status,
+      200,
+    );
+    const blank = await (await request(`assessment-runs/${run.id}`, 1)).json();
+    assert.equal(blank.items[1].answer, null);
+    assert.equal('result' in blank.items[1], false);
     for (const item of run.items) {
       assert.equal(
         (
@@ -291,7 +307,15 @@ test('prova preserva versões, retoma, encerra uma vez e não concede recompensa
       request(`assessment-runs/${run.id}/finish`, 1, 'POST'),
     ]);
     assert.equal(finished[0].status, 201);
-    assert.equal((await finished[0].json()).status, 'GRADING');
+    const grading = await finished[0].json();
+    assert.equal(grading.status, 'GRADING');
+    assert.equal(grading.items[0].answer, '1');
+    assert.equal(grading.items[0].correctOption, 1);
+    assert.equal(grading.items[0].result, 'CORRECT');
+    assert.equal(grading.items[1].result, 'PENDING');
+    assert.equal('correctOption' in grading.items[1], false);
+    assert.equal(JSON.stringify(grading).includes('expectedOutput'), false);
+    assert.equal((await request(`assessment-runs/${run.id}`, 0)).status, 404);
     assert.equal(
       (
         await request(
@@ -337,6 +361,7 @@ test('prova preserva versões, retoma, encerra uma vez e não concede recompensa
     const result = await (await request(`assessment-runs/${run.id}`, 1)).json();
     assert.equal(result.scorePercent, 100);
     assert.equal(result.items[0].title, 'Questão');
+    assert.equal(result.items[1].result, 'CORRECT');
     assert.equal(
       await prisma.activityCompletion.count({
         where: { activityId: coding.id, userId: users[1] },
@@ -567,6 +592,9 @@ test('prazo da prova é do servidor; resposta tardia recusada e encerramento rec
     const result = await (await request(`assessment-runs/${run.id}`, 1)).json();
     assert.equal(result.status, 'FINISHED');
     assert.equal(result.scorePercent, 0);
+    assert.equal(result.items[0].result, 'UNANSWERED');
+    assert.equal(result.items[0].answer, null);
+    assert.equal(typeof result.items[0].correctOption, 'number');
     const repeated = await (
       await request(`assessments/${assessment.id}/runs`, 1, 'POST')
     ).json();

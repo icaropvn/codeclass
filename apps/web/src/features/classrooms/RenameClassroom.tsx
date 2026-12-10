@@ -45,7 +45,7 @@ export function RenameClassroom({
       </button>
     );
   return (
-    <form onSubmit={(event) => void rename(event)}>
+    <form className="room-form" onSubmit={(event) => void rename(event)}>
       <label>
         Novo nome da turma{' '}
         <input

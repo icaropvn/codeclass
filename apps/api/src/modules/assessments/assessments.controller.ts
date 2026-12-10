@@ -115,6 +115,7 @@ export class AssessmentsController {
     return this.selections.write(actor(r), input, 'challenge', id);
   }
   @Post('assessments/:id/runs')
+  @Header('Cache-Control', 'no-store')
   @UseGuards(SubmissionRateGuard)
   @ApiCreatedResponse({ type: RunResultDto })
   start(@Req() r: AuthenticatedRequest, @Param('id', uuid) id: string) {
@@ -146,6 +147,7 @@ export class AssessmentsController {
     return this.assessments.answer(r.auth.user.id, id, itemId, input.answer);
   }
   @Post('assessment-runs/:id/finish')
+  @Header('Cache-Control', 'no-store')
   @ApiCreatedResponse({ type: RunResultDto })
   async finish(@Req() r: AuthenticatedRequest, @Param('id', uuid) id: string) {
     await this.assessments.finish(r.auth.user.id, id);

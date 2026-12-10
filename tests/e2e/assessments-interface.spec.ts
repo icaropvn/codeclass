@@ -102,6 +102,7 @@ test('responde atividade e prova de múltipla escolha com resultados do servidor
     await assessment.getByLabel('Opção correta').check();
     await assessment.getByRole('button', { name: 'Salvar resposta' }).click();
     await expect(assessment.getByText('Resposta salva.')).toBeVisible();
+    await assessment.getByRole('button', { name: 'Questão anterior' }).click();
     await assessment.getByLabel('Opção incorreta').check();
     await client.query(
       'UPDATE "AssessmentRun" SET "expiresAt" = now() - interval \'1 second\' WHERE "assessmentId" = $1 AND "userId" = $2',
@@ -112,6 +113,15 @@ test('responde atividade e prova de múltipla escolha com resultados do servidor
     });
     await expect(assessment.getByText('Respostas não salvas')).toBeVisible();
     await expect(assessment.getByText('Opção incorreta')).toBeVisible();
+    const gabarito = assessment.getByRole('region', {
+      name: 'Gabarito da prova',
+    });
+    await expect(gabarito.getByText('Qual alternativa?')).toBeVisible();
+    await expect(gabarito.locator('dd').allTextContents()).resolves.toEqual([
+      'Opção correta',
+      'Correta',
+      'Opção correta',
+    ]);
 
     await client.query(
       'UPDATE "Assessment" SET published = false WHERE id = $1',

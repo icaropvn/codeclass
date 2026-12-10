@@ -101,41 +101,69 @@ export function StudentClassrooms({
 
   if (!signedIn && !token) return null;
   return (
-    <section aria-labelledby="student-classrooms-title">
-      <h2 id="student-classrooms-title">Turmas como aluno</h2>
-      {token &&
-        (signedIn ? (
-          <button disabled={busy} onClick={() => void accept()}>
-            Aceitar convite
-          </button>
-        ) : (
-          <>
-            <p>
-              Entre ou crie uma conta com o e-mail convidado para aceitar o
-              convite.
-            </p>
-            <a
-              href={`/conta#${new URLSearchParams({ 'convite-turma': token })}`}
-              onClick={onOpenAccount}
-            >
-              Entrar para aceitar o convite
-            </a>
-          </>
-        ))}
+    <section
+      className="classroom-student-section"
+      aria-labelledby="student-classrooms-title"
+    >
+      <div className="classroom-section-heading">
+        <h2 id="student-classrooms-title">Turmas como aluno</h2>
+        {items && items.length > 0 && (
+          <span className="room-count">
+            {items.length} {items.length === 1 ? 'turma' : 'turmas'}
+          </span>
+        )}
+      </div>
+      {token && (
+        <div className="classroom-callout">
+          <strong>Convite para turma</strong>
+          {signedIn ? (
+            <button disabled={busy} onClick={() => void accept()}>
+              Aceitar convite
+            </button>
+          ) : (
+            <>
+              <p>
+                Entre ou crie uma conta com o e-mail convidado para aceitar o
+                convite.
+              </p>
+              <a
+                className="page-link"
+                href={`/conta#${new URLSearchParams({ 'convite-turma': token })}`}
+                onClick={onOpenAccount}
+              >
+                Entrar para aceitar o convite
+              </a>
+            </>
+          )}
+        </div>
+      )}
+      {signedIn && !items && !error && (
+        <p role="status">Carregando suas turmas...</p>
+      )}
       {signedIn && items?.length === 0 && (
-        <p>Você ainda não participa de turmas.</p>
+        <div className="classroom-empty">
+          <span className="panel-icon">
+            <Icon name="group" />
+          </span>
+          <div>
+            <strong>Você ainda não participa de turmas.</strong>
+            <p>Quando receber um convite, abra o link enviado ao seu e-mail.</p>
+          </div>
+        </div>
       )}
       {signedIn && items && items.length > 0 && (
         <ul className="classroom-list student-rooms">
           {items.map((item) => (
             <li key={item.id}>
-              <strong className="classroom-name">
-                <Icon name="group" />
-                <span>
-                  {item.name}
-                  {item.archivedAt && ' (Arquivada)'}
-                </span>
-              </strong>
+              <div className="classroom-card-header">
+                <h3 className="classroom-name">
+                  <Icon name="group" />
+                  <span>{item.name}</span>
+                </h3>
+                {item.archivedAt && (
+                  <span className="room-status">Arquivada</span>
+                )}
+              </div>
               <AssignedActivities
                 classroomId={item.id}
                 student

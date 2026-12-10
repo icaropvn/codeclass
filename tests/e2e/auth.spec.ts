@@ -324,7 +324,7 @@ test('aluno administra a conta e recebe convites por e-mail e código', async ({
       .getByRole('button', { name: 'Desativar plano de teste' })
       .click();
     await expect(
-      page.getByText('Plano de aprendizagem atual: ENTUSIASTA.'),
+      page.getByText('Plano de aprendizagem atual: Entusiasta.'),
     ).toBeVisible();
     await studentPage.goto(renewedInvitation!);
     await studentPage.getByRole('button', { name: 'Aceitar convite' }).click();
@@ -333,7 +333,7 @@ test('aluno administra a conta e recebe convites por e-mail e código', async ({
     );
     await page.getByRole('button', { name: 'Ativar plano de teste' }).click();
     await expect(
-      page.getByText('Plano de aprendizagem atual: ACADEMICO.'),
+      page.getByText('Plano de aprendizagem atual: Acadêmico.'),
     ).toBeVisible();
     await page.getByRole('link', { name: 'Turmas', exact: true }).click();
     await studentPage.getByRole('button', { name: 'Aceitar convite' }).click();
@@ -353,7 +353,7 @@ test('aluno administra a conta e recebe convites por e-mail e código', async ({
       .getByRole('button', { name: 'Ativar plano de teste' })
       .click();
     await expect(
-      studentPage.getByText('Plano de aprendizagem atual: ACADEMICO.'),
+      studentPage.getByText('Plano de aprendizagem atual: Acadêmico.'),
     ).toBeVisible();
     await studentPage
       .getByRole('link', { name: 'Turmas', exact: true })
@@ -367,7 +367,7 @@ test('aluno administra a conta e recebe convites por e-mail e código', async ({
       .getByRole('button', { name: 'Desativar plano de teste' })
       .click();
     await expect(
-      studentPage.getByText('Plano de aprendizagem atual: ENTUSIASTA.'),
+      studentPage.getByText('Plano de aprendizagem atual: Entusiasta.'),
     ).toBeVisible();
     await studentPage
       .getByRole('link', { name: 'Turmas', exact: true })

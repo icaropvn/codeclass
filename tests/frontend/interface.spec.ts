@@ -219,48 +219,94 @@ test('resposta de múltipla escolha mantém a chave ao tentar novamente', async 
   expect(requests[0]).toMatchObject({ option: 1, contentVersion: version });
 });
 
-test('prova preserva alterações locais e impede encerramento até salvar', async ({
+test('prova avança após salvar, permite corrigir e mostra o gabarito registrado', async ({
   page,
 }) => {
   await mockApi(page);
-  let answer: string | undefined;
+  const second = {
+    ...run.items[0],
+    id: trackId,
+    title: 'Outra questão',
+    choiceOptions: ['Terceira', 'Quarta'],
+  };
+  const activeRun = { ...run, items: [...run.items, second] };
+  const answers: Record<string, string> = {};
   await page.route(`**/api/assessments/${assessmentId}/runs`, (route) =>
-    route.fulfill({ status: 201, json: run }),
+    route.fulfill({ status: 201, json: activeRun }),
   );
-  await page.route(
-    `**/api/assessment-runs/${runId}/items/${itemId}`,
-    async (route) => {
-      answer = route.request().postDataJSON().answer;
-      await route.fulfill({ status: 200, json: { saved: true } });
-    },
-  );
+  await page.route(`**/api/assessment-runs/${runId}/items/*`, (route) => {
+    answers[new URL(route.request().url()).pathname.split('/').at(-1)!] = route
+      .request()
+      .postDataJSON().answer;
+    return route.fulfill({ json: { saved: true } });
+  });
   await page.route(`**/api/assessment-runs/${runId}/finish`, (route) =>
     route.fulfill({
       status: 201,
       json: {
-        ...run,
+        ...activeRun,
         status: 'FINISHED',
         finishedAt: '2029-01-01T12:00:00.000Z',
-        scorePercent: 100,
+        scorePercent: 50,
+        items: activeRun.items.map((item, index) => ({
+          ...item,
+          answer: answers[item.id],
+          correctOption: 1,
+          result: index === 0 ? 'CORRECT' : 'INCORRECT',
+        })),
       },
     }),
   );
   await page.goto('/provas');
   page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Iniciar prova' }).click();
+  const firstHeading = page.getByRole('heading', { name: /Questão 1 de 2/ });
+  const secondHeading = page.getByRole('heading', { name: /Questão 2 de 2/ });
+  const save = page.getByRole('button', { name: 'Salvar resposta e avançar' });
+  await expect(firstHeading).toBeFocused();
+  await page.getByLabel('A', { exact: true }).check();
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await page.getByRole('link', { name: 'Meu perfil', exact: true }).click();
+  await expect(page.getByLabel('A', { exact: true })).toBeChecked();
+  await save.click();
+  await expect(secondHeading).toBeFocused();
+  await expect(firstHeading).toHaveCount(0);
+  expect(answers[itemId]).toBe('0');
+
+  await page.getByRole('button', { name: 'Questão anterior' }).click();
+  await expect(firstHeading).toBeFocused();
+  await expect(page.getByLabel('A', { exact: true })).toBeChecked();
   await page.getByLabel('B', { exact: true }).check();
-  await expect(page.getByText('Alterações não salvas')).toBeVisible();
+  await page.getByRole('button', { name: 'Revisar prova' }).click();
   await expect(
     page.getByRole('button', { name: 'Encerrar prova' }),
   ).toBeDisabled();
-  page.once('dialog', (dialog) => dialog.dismiss());
-  await page.getByRole('link', { name: 'Meu perfil', exact: true }).click();
+  await expect(page.getByText('Alterações não salvas')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Voltar à questão 1' }).click();
   await expect(page.getByLabel('B', { exact: true })).toBeChecked();
-  await page.getByRole('button', { name: 'Salvar resposta' }).click();
-  expect(answer).toBe('1');
+  await save.click();
+  expect(answers[itemId]).toBe('1');
+  await expect(secondHeading).toBeFocused();
+  await page.getByLabel('Terceira').check();
+  await save.click();
+  await expect(
+    page.getByRole('heading', { name: 'Revise suas respostas' }),
+  ).toBeFocused();
+  await expect(page.getByText('Gabarito da prova')).toHaveCount(0);
   page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Encerrar prova' }).click();
-  await expect(page.getByText('Resultado: 100%')).toBeVisible();
+  await expect(page.getByText('Resultado: 50%')).toBeVisible();
+  const gabarito = page.getByRole('region', { name: 'Gabarito da prova' });
+  const secondResult = gabarito
+    .getByRole('article')
+    .filter({ hasText: 'Outra questão' });
+  await expect(secondResult.getByText('Escolha uma opção')).toBeVisible();
+  await expect(secondResult.locator('dd')).toHaveText([
+    'Terceira',
+    'Incorreta',
+    'Quarta',
+  ]);
 });
 
 test('prova expirada libera a consulta e preserva o código não salvo até a nota chegar', async ({
@@ -324,18 +370,21 @@ test('prova expirada libera a consulta e preserva o código não salvo até a no
   const input = page.getByRole('textbox', { name: 'Sua resposta em C' });
   const update = page.getByRole('button', { name: 'Atualizar prova' });
   const save = page.getByRole('button', { name: 'Salvar resposta' });
+  await page.getByRole('button', { name: 'Questão anterior' }).click();
   await expect(input).toHaveValue(acceptedCode);
   await input.fill(localCode);
-  await expect(update).toBeDisabled();
+  await expect(update).toBeEnabled();
   await save.click();
   await expect(page.getByRole('alert')).toContainText(
     'Não foi possível salvar',
   );
-  await expect(update).toBeDisabled();
+  await expect(update).toBeEnabled();
   await expect(input).toHaveValue(localCode);
 
   await save.click();
-  await expect(page.getByRole('status')).toContainText('Prova encerrada');
+  await expect(
+    page.getByRole('status', { name: 'Situação da prova' }),
+  ).toContainText('Prova encerrada');
   await expect(save).toHaveCount(0);
   await expect(
     page.getByRole('button', { name: 'Encerrar prova' }),
@@ -352,9 +401,13 @@ test('prova expirada libera a consulta e preserva o código não salvo até a no
   );
   await expect(preserved).toHaveValue(localCode);
   await update.click();
-  await expect(page.getByRole('status')).toHaveText('Correção em andamento');
+  await expect(
+    page.getByRole('status', { name: 'Situação da prova' }),
+  ).toHaveText('Correção em andamento');
   await expect(preserved).toHaveValue(localCode);
-  await expect(page.getByRole('status')).toHaveText('Resultado: 75%', {
+  await expect(
+    page.getByRole('status', { name: 'Situação da prova' }),
+  ).toHaveText('Resultado: 75%', {
     timeout: 10000,
   });
   await expect(preserved).toHaveValue(localCode);
@@ -646,11 +699,21 @@ test('busca e filtro usam os dados de progresso das trilhas', async ({
   ).toBeVisible();
   await page.getByRole('button', { name: 'Em andamento' }).click();
   await expect(page.getByText('Nenhuma trilha encontrada.')).toBeVisible();
-  await page.getByRole('button', { name: 'Todas', exact: true }).click();
-  await page
-    .getByRole('searchbox', { name: 'Buscar por trilha ou assunto' })
-    .fill('inexistente');
+  const search = page.getByRole('searchbox', {
+    name: 'Buscar por trilha ou assunto',
+  });
+  await search.fill('inexistente');
   await expect(page.getByText('Nenhuma trilha encontrada.')).toBeVisible();
+  await page.getByRole('button', { name: 'Limpar busca e filtros' }).click();
+  await expect(search).toHaveValue('');
+  await expect(search).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Todas' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(
+    page.getByRole('button', { name: 'Ver trilha Fundamentos C' }),
+  ).toBeVisible();
 });
 
 test('menu móvel permite navegar e fechar com Escape', async ({ page }) => {
@@ -662,12 +725,18 @@ test('menu móvel permite navegar e fechar com Escape', async ({ page }) => {
   await expect(
     page.getByRole('button', { name: 'Fechar menu' }),
   ).toHaveAttribute('aria-expanded', 'true');
+  await expect(
+    page.getByRole('link', { name: 'Início', exact: true }),
+  ).toBeFocused();
+  await expect(page.locator('#conteudo')).toHaveAttribute('inert', '');
   await page.getByRole('link', { name: 'Desafios', exact: true }).focus();
   await page.keyboard.press('Escape');
   await expect(menu).toBeFocused();
+  await expect(page.locator('#conteudo')).not.toHaveAttribute('inert', '');
   await menu.click();
   await page.getByRole('link', { name: 'Desafios', exact: true }).click();
   await expect(page).toHaveURL(/\/desafios$/);
+  await expect(page.locator('#conteudo')).toBeFocused();
   await expect(
     page.getByRole('button', { name: 'Abrir menu' }),
   ).toHaveAttribute('aria-expanded', 'false');
@@ -719,7 +788,11 @@ test('assinatura é carregada ao entrar na tela e não em páginas ocultas', asy
   ).toBeVisible();
   expect(requests).toBe(0);
   await page.getByRole('link', { name: 'Planos', exact: true }).click();
-  await expect(page.getByText('Situação: Ativa')).toBeVisible();
+  await expect(
+    page
+      .getByRole('region', { name: 'Assinatura' })
+      .getByText('Ativa', { exact: true }),
+  ).toBeVisible();
   expect(requests).toBe(1);
 });
 
@@ -1164,6 +1237,94 @@ test('Planos vincula a escolha ao cartão e atualiza a assinatura após o retorn
   ).toHaveCount(0);
 });
 
+test('a navegação usa um azul progressivo por perfil no desktop e no celular', async ({
+  page,
+}) => {
+  await mockApi(page);
+  let user: { id: string; name: string; canManageContent: boolean } | null =
+    null;
+  let plan = 'ENTUSIASTA';
+  await page.route('**/api/auth/me', (route) =>
+    user
+      ? route.fulfill({ json: user })
+      : route.fulfill({ status: 401, json: {} }),
+  );
+  await page.route('**/api/plans/learning-test', (route) =>
+    route.fulfill({ json: { available: true, plan } }),
+  );
+  const sidebar = page.locator('#sidebar');
+  const mobileHeader = page.locator('.mobile-head');
+  await page.goto('/');
+  await expect(sidebar).toHaveCSS(
+    'background-image',
+    'linear-gradient(165deg, rgb(25, 54, 184), rgb(32, 52, 160) 66%)',
+  );
+
+  user = { id: trackId, name: 'Aluna Exemplo', canManageContent: false };
+  for (const [profile, color] of [
+    ['ENTUSIASTA', 'rgb(27, 50, 159), rgb(27, 45, 131)'],
+    ['ESTUDANTE', 'rgb(32, 50, 132), rgb(25, 38, 95)'],
+    ['ACADEMICO', 'rgb(34, 49, 111), rgb(21, 34, 71)'],
+  ]) {
+    plan = profile;
+    await page.reload();
+    await expect(sidebar).toHaveCSS(
+      'background-image',
+      `linear-gradient(165deg, ${color} 66%)`,
+    );
+  }
+
+  user = { ...user, canManageContent: true };
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  const administrator =
+    'linear-gradient(165deg, rgb(30, 46, 96), rgb(17, 28, 56) 66%)';
+  await expect(sidebar).toHaveCSS('background-image', administrator);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(mobileHeader).toHaveCSS(
+    'background-image',
+    'linear-gradient(95deg, rgb(30, 46, 96), rgb(17, 28, 56))',
+  );
+  await page.getByRole('button', { name: 'Abrir menu' }).click();
+  await expect(sidebar).toBeVisible();
+  await expect(sidebar).toHaveCSS('background-image', administrator);
+  user = { ...user, canManageContent: false };
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(mobileHeader).toHaveCSS(
+    'background-image',
+    'linear-gradient(95deg, rgb(34, 49, 111), rgb(21, 34, 71))',
+  );
+});
+
+test('cartão seleciona o plano de teste e indica o plano atual', async ({
+  page,
+}) => {
+  await mockApi(page);
+  let selectedPlan = 'ENTUSIASTA';
+  await page.route('**/api/billing/subscription', (route) =>
+    route.fulfill({ status: 204 }),
+  );
+  await page.route('**/api/plans/learning-test', (route) => {
+    if (route.request().method() === 'PUT')
+      selectedPlan = route.request().postDataJSON().plan;
+    return route.fulfill({ json: { available: true, plan: selectedPlan } });
+  });
+  await page.goto('/planos');
+  const academic = page.getByRole('article', { name: 'Acadêmico' });
+  await academic.getByRole('button', { name: 'Testar Acadêmico' }).click();
+  await expect(academic).toContainText('Seu plano atual');
+  await expect(page.locator('.app-shell')).toHaveAttribute(
+    'data-navigation-theme',
+    'ACADEMICO',
+  );
+  await expect(page.getByRole('article', { name: 'Entusiasta' })).toContainText(
+    'Testar Entusiasta',
+  );
+  await expect(
+    page.getByRole('table', { name: 'Compare os planos' }),
+  ).toContainText('Criar turmas e convidar alunos');
+  expect(selectedPlan).toBe('ACADEMICO');
+});
+
 test('Início e Desafios levam diretamente à próxima atividade', async ({
   page,
 }) => {
@@ -1267,11 +1428,13 @@ test('salvamento em lote mantém como pendente somente a resposta que falhou', a
     .nth(0)
     .getByLabel('A', { exact: true })
     .check();
+  await page.getByRole('button', { name: 'Avançar sem salvar' }).click();
   await page
     .locator('.assessment-item')
-    .nth(1)
+    .nth(0)
     .getByLabel('B', { exact: true })
     .check();
+  await page.getByRole('button', { name: 'Revisar sem salvar' }).click();
   const saveAll = page.getByRole('button', {
     name: 'Salvar todas as alterações',
   });

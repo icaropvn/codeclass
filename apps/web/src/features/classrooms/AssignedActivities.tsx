@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { api, isAccessFailure } from '../../shared/api/client';
 import { useVisibleLoad } from '../../shared/ui/useVisibleLoad';
 import type { components } from '../../shared/api/schema';
@@ -9,11 +9,13 @@ export function AssignedActivities({
   revision = 0,
   student,
   onOpenActivity,
+  assignmentAction,
 }: {
   classroomId: string;
   revision?: number;
   student: boolean;
   onOpenActivity?: (trackId: string, activityId: string) => void;
+  assignmentAction?: ReactNode;
 }) {
   const [items, setItems] = useState<Assignment[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -65,41 +67,68 @@ export function AssignedActivities({
     revision,
   );
   return (
-    <section ref={ref} aria-busy={busy} aria-label="Atividades atribuídas">
-      <h3>Atividades atribuídas</h3>
-      <button disabled={busy} onClick={() => void refresh()}>
-        Consultar atividades da turma
-      </button>
-      {!items && !error && <p>Carregando atividades da turma...</p>}
+    <section
+      className="classroom-work-area room-assignments"
+      ref={ref}
+      aria-busy={busy}
+      aria-label="Atividades atribuídas"
+    >
+      <div className="classroom-section-heading">
+        <h4>Atividades atribuídas</h4>
+        <button
+          className="room-refresh"
+          disabled={busy}
+          onClick={() => void refresh()}
+        >
+          Consultar atividades da turma
+        </button>
+      </div>
+      {assignmentAction}
+      {!items && !error && (
+        <p role="status">Carregando atividades da turma...</p>
+      )}
       {items?.length === 0 && <p>Nenhuma atividade atribuída.</p>}
       {items && items.length > 0 && (
-        <ul>
+        <ul className="room-activity-list">
           {items.map((item) => (
             <li key={item.id}>
-              {item.activityTitle} — {item.trackTitle}{' '}
-              {item.dueAt && (
-                <>
-                  · Prazo: {new Date(item.dueAt).toLocaleString('pt-BR')}{' '}
-                  (horário local){' '}
-                </>
-              )}
-              {student && (
-                <>
-                  ·{' '}
-                  {item.completedAt
-                    ? item.late
-                      ? 'Concluída após o prazo'
-                      : 'Concluída'
-                    : 'Pendente'}{' '}
-                </>
-              )}
-              {item.trackId && item.activityId && onOpenActivity ? (
-                <button disabled={busy} onClick={() => void open(item.id)}>
-                  Abrir atividade
-                </button>
-              ) : (
-                !item.activityId && <span>Atividade indisponível.</span>
-              )}
+              <div className="room-activity-copy">
+                <strong>{item.activityTitle}</strong>
+                <span>{item.trackTitle}</span>
+                {item.dueAt && (
+                  <span>
+                    Prazo:{' '}
+                    <time dateTime={item.dueAt}>
+                      {new Date(item.dueAt).toLocaleString('pt-BR')}
+                    </time>{' '}
+                    (horário local)
+                  </span>
+                )}
+              </div>
+              <div className="room-activity-actions">
+                {student && (
+                  <span
+                    className={`room-status ${item.completedAt && !item.late ? 'active' : 'pending'}`}
+                  >
+                    {item.completedAt
+                      ? item.late
+                        ? 'Concluída após o prazo'
+                        : 'Concluída'
+                      : 'Pendente'}
+                  </span>
+                )}
+                {item.trackId && item.activityId && onOpenActivity ? (
+                  <button
+                    className="room-open-activity"
+                    disabled={busy}
+                    onClick={() => void open(item.id)}
+                  >
+                    Abrir atividade
+                  </button>
+                ) : (
+                  !item.activityId && <span>Atividade indisponível.</span>
+                )}
+              </div>
             </li>
           ))}
         </ul>

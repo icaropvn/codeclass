@@ -137,19 +137,22 @@ export function HomeDashboard({
                         />
                       </div>
                     )}
-                    {nextActivity && (
-                      <button
-                        onClick={() =>
-                          onOpenActivity(track.id, nextActivity.id)
-                        }
-                      >
-                        {inProgress.has(track.id) ? 'Retomar' : 'Começar'}:{' '}
-                        {nextActivity.title}
+                    <div className="home-track-actions">
+                      {nextActivity && (
+                        <button
+                          className="home-track-next"
+                          onClick={() =>
+                            onOpenActivity(track.id, nextActivity.id)
+                          }
+                        >
+                          {inProgress.has(track.id) ? 'Retomar' : 'Começar'}:{' '}
+                          {nextActivity.title}
+                        </button>
+                      )}
+                      <button onClick={() => onOpenTrack(track.id)}>
+                        Ver trilha
                       </button>
-                    )}{' '}
-                    <button onClick={() => onOpenTrack(track.id)}>
-                      Ver trilha
-                    </button>
+                    </div>
                   </div>
                   <img src={artForTrack(track.topic)} alt="" />
                 </article>

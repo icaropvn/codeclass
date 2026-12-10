@@ -31,6 +31,8 @@ type AssessmentItem = {
 };
 
 const minimumTopicAttempts = 10;
+const pendingStatuses = ['QUEUED', 'RUNNING', 'RECORDED'];
+const failedStatuses = ['UNKNOWN', 'EXECUTOR_ERROR'];
 
 @Injectable()
 export class AssessmentsService implements OnModuleInit, OnModuleDestroy {
@@ -327,7 +329,7 @@ export class AssessmentsService implements OnModuleInit, OnModuleDestroy {
       )
         throw new BadRequestException('Alternativa inválida.');
       const changed =
-        await tx.$executeRaw`UPDATE "AssessmentRunItem" SET answer=${answer}, "answeredAt"=clock_timestamp() WHERE id=${itemId}::uuid AND EXISTS(SELECT 1 FROM "AssessmentRun" WHERE id=${id}::uuid AND "finishedAt" IS NULL AND "expiresAt">clock_timestamp())`;
+        await tx.$executeRaw`UPDATE "AssessmentRunItem" SET answer=${answer.trim() ? answer : null}, "answeredAt"=clock_timestamp() WHERE id=${itemId}::uuid AND EXISTS(SELECT 1 FROM "AssessmentRun" WHERE id=${id}::uuid AND "finishedAt" IS NULL AND "expiresAt">clock_timestamp())`;
       if (!changed) throw new ConflictException('Prazo encerrado.');
     });
     return { saved: true };
@@ -351,7 +353,7 @@ export class AssessmentsService implements OnModuleInit, OnModuleDestroy {
         },
       });
       for (const item of run.items) {
-        if (item.answer === null) continue;
+        if (!item.answer?.trim()) continue;
         const s = item.snapshot as Snapshot;
         const submission = await tx.submission.create({
           data: {
@@ -449,14 +451,10 @@ export class AssessmentsService implements OnModuleInit, OnModuleDestroy {
         for (const item of run.items)
           await this.access.require(userId, item.trackId, item.activityId, tx);
         const pending = run.items.some(
-          (i) =>
-            i.submission &&
-            ['QUEUED', 'RUNNING', 'RECORDED'].includes(i.submission.status),
+          (i) => i.submission && pendingStatuses.includes(i.submission.status),
         );
         const failed = run.items.some(
-          (i) =>
-            i.submission &&
-            ['UNKNOWN', 'EXECUTOR_ERROR'].includes(i.submission.status),
+          (i) => i.submission && failedStatuses.includes(i.submission.status),
         );
         const status = !run.finishedAt
           ? 'ACTIVE'
@@ -483,6 +481,17 @@ export class AssessmentsService implements OnModuleInit, OnModuleDestroy {
           scorePercent,
           items: run.items.map((item) => {
             const s = item.snapshot as Snapshot;
+            const answer = item.answer?.trim() ? item.answer : null;
+            const submissionStatus = item.submission?.status;
+            const result = !answer
+              ? 'UNANSWERED'
+              : !submissionStatus || failedStatuses.includes(submissionStatus)
+                ? 'UNAVAILABLE'
+                : pendingStatuses.includes(submissionStatus)
+                  ? 'PENDING'
+                  : submissionStatus === 'ACCEPTED'
+                    ? 'CORRECT'
+                    : 'INCORRECT';
             return {
               id: item.id,
               activityId: item.activityId,
@@ -491,7 +500,14 @@ export class AssessmentsService implements OnModuleInit, OnModuleDestroy {
               kind: s.kind,
               starterCode: s.starterCode,
               choiceOptions: s.choiceOptions,
-              answer: item.answer,
+              answer,
+              ...(run.finishedAt && {
+                result,
+                ...(s.kind === 'MULTIPLE_CHOICE' &&
+                  s.correctOption !== null && {
+                    correctOption: s.correctOption,
+                  }),
+              }),
             };
           }),
         };

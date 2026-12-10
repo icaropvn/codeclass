@@ -70,22 +70,38 @@ export function ClassroomMembers({
     revision,
   );
   return (
-    <div ref={ref} aria-busy={busy}>
-      <button disabled={busy} onClick={() => void refresh()}>
+    <div className="room-members" ref={ref} aria-busy={busy}>
+      <button
+        className="room-refresh"
+        disabled={busy}
+        onClick={() => void refresh()}
+      >
         Consultar alunos
       </button>
       {!members && !error && <p>Carregando alunos...</p>}
       {members?.length === 0 && <p>Nenhum aluno vinculado.</p>}
       {members && members.length > 0 && (
-        <ul>
+        <ul className="room-member-list">
           {members.map((member) => (
             <li key={member.id}>
-              {member.name} ({member.email})
-              {!archived && (
-                <button disabled={busy} onClick={() => void remove(member)}>
-                  Remover aluno
-                </button>
-              )}
+              <div className="room-member-header">
+                <span className="room-initial" aria-hidden="true">
+                  {member.name.trim().charAt(0).toLocaleUpperCase('pt-BR')}
+                </span>
+                <div>
+                  <strong>{member.name}</strong>
+                  <span>{member.email}</span>
+                </div>
+                {!archived && (
+                  <button
+                    className="room-danger"
+                    disabled={busy}
+                    onClick={() => void remove(member)}
+                  >
+                    Remover aluno
+                  </button>
+                )}
+              </div>
               <StudentPerformance
                 classroomId={classroomId}
                 studentId={member.id}

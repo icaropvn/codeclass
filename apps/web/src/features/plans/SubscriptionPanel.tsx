@@ -26,20 +26,46 @@ const plans = [
   {
     id: 'ENTUSIASTA',
     image: entusiasta,
-    description: 'Primeiros passos na programação.',
-    benefits: ['Prévia das três primeiras atividades de introdução a C'],
+    description: 'Experimente os fundamentos de C.',
+    highlights: [
+      'Prévia de Introdução a C',
+      'Acesso às atividades que sua turma atribuir',
+    ],
   },
   {
     id: 'ESTUDANTE',
     image: estudante,
-    description: 'Continue estudando no seu ritmo.',
-    benefits: ['Acesso ao catálogo completo'],
+    description: 'Explore todas as trilhas de programação em C.',
+    highlights: [
+      'Catálogo completo de trilhas e atividades',
+      'Progresso e histórico de estudo',
+    ],
   },
   {
     id: 'ACADEMICO',
     image: academico,
-    description: 'Estude e acompanhe suas turmas.',
-    benefits: ['Acesso ao catálogo completo', 'Gestão de turmas'],
+    description: 'Estude e acompanhe seus alunos.',
+    highlights: [
+      'Catálogo completo de trilhas e atividades',
+      'Criação de turmas, convites e acompanhamento',
+    ],
+  },
+] as const;
+
+const comparison = [
+  {
+    label: 'Atividades de estudo',
+    access: [
+      'Prévia com 3 atividades',
+      'Catálogo completo',
+      'Catálogo completo',
+    ],
+  },
+  { label: 'Participar de turmas por convite', access: [true, true, true] },
+  { label: 'Criar turmas e convidar alunos', access: [false, false, true] },
+  {
+    label: 'Atribuir atividades e acompanhar alunos',
+    access: [false, false, true],
   },
 ] as const;
 
@@ -48,11 +74,16 @@ export function SubscriptionPanel({
   visible,
   effectivePlan,
   onPlanConfirmed,
+  localSelection,
 }: {
   visible: boolean;
   effectivePlan: LearningPlan | null;
   onPlanConfirmed: (plan: Plan) => void;
   canLeave: () => Promise<boolean>;
+  localSelection?: {
+    busy: boolean;
+    choose: (plan: LearningPlan) => Promise<void>;
+  };
 }) {
   const [result, setResult] = useState<Status | 'disabled' | null>(null);
   const billingDisabled = result === 'disabled';
@@ -181,36 +212,40 @@ export function SubscriptionPanel({
   }, [visible, checkoutReturn, paidPlan, onPlanConfirmed]);
 
   return (
-    <section ref={ref} aria-busy={busy} aria-labelledby="subscription-heading">
-      <div className="panel-heading">
-        <div>
-          <p className="panel-kicker">Sua conta</p>
-          <h2 id="subscription-heading">Assinatura</h2>
-          <p>Confira os recursos de cada plano.</p>
-        </div>
-        <span className="panel-icon" aria-hidden="true">
-          <Icon name="bolt" />
-        </span>
-      </div>
+    <section
+      ref={ref}
+      hidden={!visible}
+      className="plan-overview"
+      aria-busy={busy}
+      aria-labelledby="subscription-heading"
+    >
+      <h2 id="subscription-heading" className="visually-hidden">
+        Assinatura
+      </h2>
       {checkoutReturn === 'cancelada' && (
-        <p role="status">
+        <p className="plan-feedback" role="status">
           Contratação interrompida. Você pode voltar à escolha do plano.
         </p>
       )}
       {checkoutReturn === 'sucesso' && paidPlan && (
-        <p role="status">
+        <p className="plan-feedback" role="status">
           Assinatura confirmada. Seu plano {planNames[paidPlan]} está ativo.
         </p>
       )}
       {awaitingConfirmation && (
-        <p role="status">
+        <p className="plan-feedback" role="status">
           {polling
             ? 'Aguardando confirmação da assinatura.'
             : 'A confirmação ainda não chegou. Consulte a assinatura novamente daqui a pouco.'}
         </p>
       )}
+      {error && (
+        <p className="plan-feedback" role="alert">
+          {error}
+        </p>
+      )}
       <div className="plan-cards">
-        {plans.map(({ id, image, description, benefits }) => (
+        {plans.map(({ id, image, description, highlights }) => (
           <article
             key={id}
             aria-labelledby={`plan-${id}`}
@@ -218,75 +253,140 @@ export function SubscriptionPanel({
               id === currentPlan ? 'plan-card plan-current' : 'plan-card'
             }
           >
-            <div className="plan-cover">
-              <img src={image} alt="" />
-            </div>
-            <div>
-              <h3 id={`plan-${id}`}>{planNames[id]}</h3>
+            <div className="plan-card-top">
+              <img src={image} alt="" width="64" height="64" />
               {id === currentPlan && (
-                <p className="plan-label">Seu plano atual</p>
-              )}
-              <p>{description}</p>
-              <ul>
-                {benefits.map((benefit) => (
-                  <li key={benefit}>{benefit}</li>
-                ))}
-              </ul>
-              {id !== 'ENTUSIASTA' && canCheckout && !awaitingConfirmation && (
-                <button
-                  disabled={busy}
-                  onClick={() => {
-                    setCheckoutReturn(null);
-                    void checkout(id);
-                  }}
-                >
-                  Escolher {planNames[id]}
-                </button>
+                <span className="plan-label">Seu plano atual</span>
               )}
             </div>
+            <div className="plan-card-title">
+              <h3 id={`plan-${id}`}>{planNames[id]}</h3>
+              <p>{description}</p>
+            </div>
+            <ul>
+              {highlights.map((benefit) => (
+                <li key={benefit}>
+                  <Icon name="check" />
+                  {benefit}
+                </li>
+              ))}
+            </ul>
+            {billingDisabled && localSelection && id !== currentPlan && (
+              <button
+                className="plan-checkout"
+                disabled={localSelection.busy}
+                onClick={() => void localSelection.choose(id)}
+              >
+                Testar {planNames[id]}
+              </button>
+            )}
+            {id !== 'ENTUSIASTA' && canCheckout && !awaitingConfirmation && (
+              <button
+                className="plan-checkout"
+                disabled={busy}
+                onClick={() => {
+                  setCheckoutReturn(null);
+                  void checkout(id);
+                }}
+              >
+                Escolher {planNames[id]}
+              </button>
+            )}
           </article>
         ))}
       </div>
-      {status && !canCheckout && (
-        <p>
-          A troca direta entre planos está indisponível durante a assinatura
-          vigente.
-        </p>
-      )}
-      {billingDisabled ? (
-        <p role="status">As assinaturas estão desativadas neste ambiente.</p>
-      ) : (
-        <>
-          <button disabled={busy} onClick={() => void refresh()}>
-            Consultar assinatura
-          </button>
-          {!status && !error && <p>Carregando assinatura...</p>}
-        </>
-      )}
-      {status && (
-        <>
-          <div className="info-card subscription-status">
-            <h3>Situação da assinatura</h3>
-            <p>
-              Situação: {statusLabels[status.status] ?? 'Em verificação'}
-              {status.cancelAtPeriodEnd && ' · cancelamento ao fim do período'}
+      <div className="plan-subscription">
+        <div>
+          <h3>Situação da assinatura</h3>
+          {billingDisabled ? (
+            <p role="status">
+              As assinaturas estão desativadas neste ambiente.
             </p>
-            {status.validUntil && (
+          ) : status ? (
+            <>
               <p>
-                Válido até{' '}
-                {new Date(status.validUntil).toLocaleDateString('pt-BR')}.
+                <strong>
+                  {statusLabels[status.status] ?? 'Em verificação'}
+                </strong>
+                {status.cancelAtPeriodEnd &&
+                  ' · cancelamento ao fim do período'}
+                {status.validUntil && (
+                  <>
+                    {' '}
+                    · Válido até{' '}
+                    {new Date(status.validUntil).toLocaleDateString('pt-BR')}.
+                  </>
+                )}
               </p>
+              {!canCheckout && (
+                <p>
+                  A troca direta entre planos está indisponível durante a
+                  assinatura vigente.
+                </p>
+              )}
+            </>
+          ) : !error ? (
+            <p role="status">Carregando assinatura...</p>
+          ) : (
+            <p>A consulta da assinatura pode ser refeita.</p>
+          )}
+          {message && <p role="status">{message}</p>}
+        </div>
+        {!billingDisabled && (
+          <div className="plan-subscription-actions">
+            <button disabled={busy} onClick={() => void refresh()}>
+              Consultar assinatura
+            </button>
+            {status && !canCheckout && !status.cancelAtPeriodEnd && (
+              <button disabled={busy} onClick={() => void cancel()}>
+                Cancelar renovação
+              </button>
             )}
           </div>
-          {!canCheckout && !status.cancelAtPeriodEnd && (
-            <button disabled={busy} onClick={() => void cancel()}>
-              Cancelar renovação
-            </button>
-          )}
-        </>
-      )}
-      {message && <p role="status">{message}</p>}
-      {error && <p role="alert">{error}</p>}
+        )}
+      </div>
+      <section
+        className="plan-comparison"
+        aria-labelledby="compare-plans-title"
+      >
+        <h3 id="compare-plans-title">Compare os planos</h3>
+        <table aria-labelledby="compare-plans-title">
+          <thead>
+            <tr>
+              <th scope="col">Recursos</th>
+              {plans.map(({ id }) => (
+                <th key={id} scope="col">
+                  {planNames[id]}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {comparison.map(({ label, access }) => (
+              <tr key={label}>
+                <th scope="row">{label}</th>
+                {access.map((value, index) => (
+                  <td key={plans[index].id}>
+                    {value === true ? (
+                      <>
+                        <Icon name="check" />
+                        <span className="visually-hidden">Incluído</span>
+                      </>
+                    ) : value === false ? (
+                      <>
+                        <span aria-hidden="true">—</span>
+                        <span className="visually-hidden">Indisponível</span>
+                      </>
+                    ) : (
+                      value
+                    )}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
     </section>
   );
 }

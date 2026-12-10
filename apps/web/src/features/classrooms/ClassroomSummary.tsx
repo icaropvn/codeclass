@@ -52,49 +52,58 @@ export function ClassroomSummary({
     revision,
   );
   return (
-    <div ref={ref} aria-busy={busy}>
-      <button disabled={busy} onClick={() => void refresh()}>
-        Consultar resumo da turma
-      </button>
-      {!accuracy && !error && <p>Carregando resumo da turma...</p>}
-      {accuracy && (
-        <p>
-          {accuracy.accuracyPercent === null
-            ? 'Ainda não há tentativas avaliadas para calcular a média de acertos.'
-            : `Média de acertos: ${accuracy.accuracyPercent.toLocaleString('pt-BR')}% (média das taxas de ${accuracy.studentCount} ${accuracy.studentCount === 1 ? 'aluno' : 'alunos'} com tentativas avaliadas).`}
-        </p>
-      )}
-      {items?.length === 0 && <p>Nenhuma atividade atribuída.</p>}
-      {items && items.length > 0 && (
-        <ul>
-          {items.map((item) => (
-            <li key={item.id}>
-              {item.activityTitle} — {item.trackTitle}: {item.completedCount} de{' '}
-              {item.studentCount}{' '}
-              {item.studentCount === 1
-                ? 'aluno concluiu.'
-                : 'alunos concluíram.'}{' '}
-              {item.completionPercent === null
-                ? 'Percentual indisponível: turma sem alunos.'
-                : `${item.completionPercent.toLocaleString('pt-BR')}% de conclusão.`}
-              {item.studentCount > 0 && (
-                <meter
-                  aria-label={`Conclusão de ${item.activityTitle} na trilha ${item.trackTitle}`}
-                  min={0}
-                  max={item.studentCount}
-                  value={item.completedCount}
-                />
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
+    <div className="room-report-body" ref={ref} aria-busy={busy}>
+      <div>
+        <button
+          className="room-refresh"
+          disabled={busy}
+          onClick={() => void refresh()}
+        >
+          Consultar resumo da turma
+        </button>
+        {!accuracy && !error && <p>Carregando resumo da turma...</p>}
+        {accuracy && (
+          <p>
+            {accuracy.accuracyPercent === null
+              ? 'Ainda não há tentativas avaliadas para calcular a média de acertos.'
+              : `Média de acertos: ${accuracy.accuracyPercent.toLocaleString('pt-BR')}% (média das taxas de ${accuracy.studentCount} ${accuracy.studentCount === 1 ? 'aluno' : 'alunos'} com tentativas avaliadas).`}
+          </p>
+        )}
+        {items?.length === 0 && <p>Nenhuma atividade atribuída.</p>}
+        {items && items.length > 0 && (
+          <ul className="room-progress-list">
+            {items.map((item) => (
+              <li key={item.id}>
+                <strong>{item.activityTitle}</strong>
+                <span>{item.trackTitle}</span>
+                <p>
+                  {item.completedCount} de {item.studentCount}{' '}
+                  {item.studentCount === 1
+                    ? 'aluno concluiu.'
+                    : 'alunos concluíram.'}{' '}
+                  {item.completionPercent === null
+                    ? 'Percentual indisponível: turma sem alunos.'
+                    : `${item.completionPercent.toLocaleString('pt-BR')}% de conclusão.`}
+                </p>
+                {item.studentCount > 0 && (
+                  <meter
+                    aria-label={`Conclusão de ${item.activityTitle} na trilha ${item.trackTitle}`}
+                    min={0}
+                    max={item.studentCount}
+                    value={item.completedCount}
+                  />
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {error && (
+          <p role="alert">
+            Não foi possível consultar o resumo. Tente novamente.
+          </p>
+        )}
+      </div>
       <ClassroomInsights classroomId={classroomId} revision={revision} />
-      {error && (
-        <p role="alert">
-          Não foi possível consultar o resumo. Tente novamente.
-        </p>
-      )}
     </div>
   );
 }

@@ -100,6 +100,18 @@ export class RunItemDto {
   @ApiProperty({ type: String, nullable: true }) starterCode!: string | null;
   @ApiProperty({ type: [String] }) choiceOptions!: string[];
   @ApiProperty({ type: String, nullable: true }) answer!: string | null;
+  @ApiProperty({
+    type: Number,
+    required: false,
+    description:
+      'Índice correto da questão de múltipla escolha após o encerramento.',
+  })
+  correctOption?: number;
+  @ApiProperty({
+    enum: ['PENDING', 'CORRECT', 'INCORRECT', 'UNANSWERED', 'UNAVAILABLE'],
+    required: false,
+  })
+  result?: string;
 }
 export class RunSummaryDto {
   @ApiProperty() id!: string;

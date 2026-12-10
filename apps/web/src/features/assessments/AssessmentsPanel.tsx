@@ -1,11 +1,24 @@
-import { useEffect, useLayoutEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../../shared/api/client';
 import { Icon } from '../../shared/ui/Icon';
 import type { components } from '../../shared/api/schema';
+import { AssessmentReview, RecordedAnswer } from './AssessmentReview';
 
 type Assessment = components['schemas']['AssessmentSummaryDto'];
 type Run = components['schemas']['RunResultDto'];
+type RunItem = components['schemas']['RunItemDto'];
 type RunSummary = components['schemas']['RunSummaryDto'];
+
+function pendingAnswers(run: Run, drafts: Record<string, string>) {
+  return Object.fromEntries(
+    run.items.flatMap((item) => {
+      const draft = drafts[item.id];
+      return draft !== undefined && draft !== (item.answer ?? '')
+        ? [[item.id, draft] as const]
+        : [];
+    }),
+  );
+}
 
 function AssessmentCountdown({ expiresAt }: { expiresAt: string }) {
   const deadline = Date.parse(expiresAt);
@@ -41,11 +54,15 @@ export function AssessmentsPanel({
   const [checkedAt, setCheckedAt] = useState(0);
   const [items, setItems] = useState<Assessment[] | null>(null);
   const [runs, setRuns] = useState<RunSummary[]>([]);
-  const [run, setRun] = useState<Run | null>(null);
-  const [answers, setAnswers] = useState<Record<string, string>>({});
-  const [saved, setSaved] = useState<Record<string, string>>({});
+  const [{ run, drafts }, setAttempt] = useState<{
+    run: Run | null;
+    drafts: Record<string, string>;
+  }>({ run: null, drafts: {} });
+  const [position, setPosition] = useState(0);
+  const stepHeading = useRef<HTMLHeadingElement>(null);
   const [answeringClosed, setAnsweringClosed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [catalogError, setCatalogError] = useState('');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [retry, setRetry] = useState(0);
@@ -55,9 +72,16 @@ export function AssessmentsPanel({
     (item) => !runs.some((attempt) => attempt.assessmentId === item.id),
   );
   const canEdit = run?.status === 'ACTIVE' && !answeringClosed;
+  const item = run?.items[position];
+  const answer = item ? (drafts[item.id] ?? item.answer ?? '') : '';
   const localChanges =
-    run?.items.filter((item) => answers[item.id] !== saved[item.id]) ?? [];
+    run?.items.filter(({ id }) => drafts[id] !== undefined) ?? [];
+  const registered =
+    run?.items.filter(({ answer }) => answer !== null).length ?? 0;
   const dirty = localChanges.length > 0;
+  useLayoutEffect(() => {
+    if (visible && runId) stepHeading.current?.focus();
+  }, [visible, runId, position, canEdit]);
   useLayoutEffect(() => {
     onDirtyChange(canEdit && dirty);
     onCopyAvailableChange(!canEdit && dirty);
@@ -89,11 +113,11 @@ export function AssessmentsPanel({
           setCheckedAt(Date.now());
           setItems(catalog.data);
           setRuns(attempts.data);
-          setError('');
+          setCatalogError('');
         }
       })
       .catch(() => {
-        if (active) setError('Não foi possível carregar as provas.');
+        if (active) setCatalogError('Não foi possível carregar as provas.');
       });
     return () => {
       active = false;
@@ -117,9 +141,11 @@ export function AssessmentsPanel({
         });
         if (controller.signal.aborted) return;
         if (response.ok && data) {
-          // Atualizações em segundo plano preservam o formulário e sua base local.
-          setRun((current) =>
-            current?.id === id && current.status === runStatus ? data : current,
+          // Atualiza as respostas oficiais sem descartar edições pendentes.
+          setAttempt((current) =>
+            current.run?.id === id && current.run.status === runStatus
+              ? { run: data, drafts: pendingAnswers(data, current.drafts) }
+              : current,
           );
           if (data.status !== runStatus) {
             setRuns((current) =>
@@ -144,8 +170,11 @@ export function AssessmentsPanel({
       clearTimeout(timer);
     };
   }, [visible, runId, runStatus, busy]);
-  function showRun(data: Run) {
-    setRun(data);
+  function showRun(data: Run, opening = false) {
+    setAttempt((current) => ({
+      run: data,
+      drafts: opening ? {} : pendingAnswers(data, current.drafts),
+    }));
     setRuns((current) =>
       current.map((attempt) =>
         attempt.id === data.id
@@ -157,15 +186,23 @@ export function AssessmentsPanel({
           : attempt,
       ),
     );
-    // A consulta atualiza o resultado oficial sem substituir a cópia local.
-    if (run?.id === data.id && (answeringClosed || data.status !== 'ACTIVE'))
-      return;
-    setAnsweringClosed(false);
-    const values = Object.fromEntries(
-      data.items.map((item) => [item.id, item.answer ?? '']),
-    );
-    setAnswers(values);
-    setSaved(values);
+    if (opening) {
+      setAnsweringClosed(false);
+      const unanswered = data.items.findIndex(({ answer }) => answer === null);
+      setPosition(unanswered === -1 ? data.items.length : unanswered);
+    }
+  }
+  function changeAnswer(item: RunItem, value: string) {
+    setAttempt((current) => {
+      const nextDrafts = { ...current.drafts, [item.id]: value };
+      if (value === (item.answer ?? '')) delete nextDrafts[item.id];
+      return { ...current, drafts: nextDrafts };
+    });
+  }
+  function goTo(index: number) {
+    setPosition(index);
+    setError('');
+    setMessage('');
   }
   async function open(id: string, existing: boolean) {
     if (dirty && !window.confirm('Descartar respostas ainda não salvas?'))
@@ -178,6 +215,7 @@ export function AssessmentsPanel({
     )
       return;
     setBusy(true);
+    setCatalogError('');
     setError('');
     setMessage('');
     try {
@@ -189,7 +227,7 @@ export function AssessmentsPanel({
             params: { path: { id } },
           });
       if (!response.ok || !data) throw new Error();
-      showRun(data);
+      showRun(data, true);
       if (!existing)
         setRuns((current) => [
           {
@@ -202,21 +240,21 @@ export function AssessmentsPanel({
           ...current.filter((item) => item.id !== data.id),
         ]);
     } catch {
-      setError(
+      setCatalogError(
         'Não foi possível iniciar ou retomar a prova. Verifique seu acesso e tente novamente.',
       );
     } finally {
       setBusy(false);
     }
   }
-  async function save(itemIds: string[]) {
+  async function save(itemIds: string[], advance = false) {
     if (!run || !canEdit || busy || itemIds.length === 0) return;
     setBusy(true);
     setError('');
     setMessage('');
     try {
       for (const itemId of itemIds) {
-        const answer = answers[itemId];
+        const answer = drafts[itemId];
         const { response } = await api.PUT(
           '/api/assessment-runs/{id}/items/{itemId}',
           { params: { path: { id: run.id, itemId } }, body: { answer } },
@@ -226,14 +264,34 @@ export function AssessmentsPanel({
           return;
         }
         if (!response.ok) throw new Error();
-        setSaved((current) => ({ ...current, [itemId]: answer }));
+        setAttempt((current) => {
+          if (current.run?.id !== run.id) return current;
+          const nextDrafts = { ...current.drafts };
+          delete nextDrafts[itemId];
+          const items = current.run.items.map((item) =>
+            item.id === itemId
+              ? { ...item, answer: answer.trim() ? answer : null }
+              : item,
+          );
+          return {
+            run: { ...current.run, items },
+            drafts: nextDrafts,
+          };
+        });
       }
+      if (advance) setPosition(position + 1);
       setMessage(
-        itemIds.length === 1 ? 'Resposta salva.' : 'Respostas salvas.',
+        itemIds.length > 1
+          ? 'Respostas salvas.'
+          : drafts[itemIds[0]].trim()
+            ? 'Resposta salva.'
+            : 'Resposta removida.',
       );
     } catch {
       setError(
-        'Não foi possível salvar todas as respostas selecionadas. Confira o prazo e seu acesso. As alterações pendentes permanecem na tela.',
+        itemIds.length === 1
+          ? 'Não foi possível salvar a resposta. Sua edição continua na tela para tentar novamente.'
+          : 'Não foi possível salvar todas as respostas. As alterações pendentes continuam na tela.',
       );
     } finally {
       setBusy(false);
@@ -241,14 +299,13 @@ export function AssessmentsPanel({
   }
   async function refresh(finish: boolean) {
     if (!run || (finish && !canEdit)) return;
-    if (canEdit && dirty) {
-      setError('Salve as respostas alteradas antes de atualizar ou encerrar.');
-      return;
-    }
+    if (finish && dirty) return;
     if (
       finish &&
       !window.confirm(
-        'Encerrar a prova? Questões não respondidas contam como incorretas.',
+        registered === run.items.length
+          ? 'Enviar as respostas registradas e encerrar a prova?'
+          : `Encerrar a prova com ${run.items.length - registered} questão(ões) sem resposta? Elas contam como incorretas.`,
       )
     )
       return;
@@ -283,9 +340,9 @@ export function AssessmentsPanel({
           <Icon name="check" />
         </span>
       </div>
-      {error && (
+      {catalogError && (
         <p role="alert">
-          {error}{' '}
+          {catalogError}{' '}
           {!items && (
             <button onClick={() => setRetry((n) => n + 1)}>
               Tentar novamente
@@ -293,7 +350,7 @@ export function AssessmentsPanel({
           )}
         </p>
       )}
-      {!items && !error && <p>Carregando provas...</p>}
+      {!items && !catalogError && <p>Carregando provas...</p>}
       {available?.length === 0 && runs.length === 0 && (
         <p>Nenhuma prova disponível no momento.</p>
       )}
@@ -340,12 +397,11 @@ export function AssessmentsPanel({
                 />
               )}
               <p>
-                {run.items.filter((item) => saved[item.id]?.trim()).length} de{' '}
-                {run.items.length} questões com resposta salva
+                {registered} de {run.items.length} questões com resposta salva
               </p>
             </>
           )}
-          <p role="status">
+          <p role="status" aria-label="Situação da prova">
             {run.status === 'ACTIVE'
               ? answeringClosed
                 ? 'Prova encerrada. Aguardando resultado.'
@@ -356,118 +412,184 @@ export function AssessmentsPanel({
                   ? 'Resultado indisponível por falha na correção'
                   : `Resultado: ${run.scorePercent?.toLocaleString('pt-BR')}%`}
           </p>
-          {canEdit &&
-            run.items.map((item, index) => (
-              <div className="info-card assessment-item" key={item.id}>
-                <h4>
-                  {index + 1}. {item.title}
-                </h4>
-                <p className="preserve-lines">{item.content}</p>
-                {item.kind === 'MULTIPLE_CHOICE' ? (
-                  <fieldset disabled={busy}>
-                    <legend>Alternativas</legend>
-                    {item.choiceOptions.map((text, choice) => (
-                      <label className="choice-option" key={choice}>
-                        <input
-                          type="radio"
-                          name={`assessment-${item.id}`}
-                          checked={answers[item.id] === String(choice)}
-                          onChange={() =>
-                            setAnswers((current) => ({
-                              ...current,
-                              [item.id]: String(choice),
-                            }))
-                          }
-                        />{' '}
-                        {text}
-                      </label>
-                    ))}
-                  </fieldset>
-                ) : (
-                  <>
-                    {item.starterCode && (
-                      <details open>
-                        <summary>Código inicial</summary>
-                        <pre>
-                          <code>{item.starterCode}</code>
-                        </pre>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => {
-                            if (
-                              answers[item.id] &&
-                              !window.confirm(
-                                'Substituir sua resposta pelo código inicial?',
-                              )
-                            )
-                              return;
-                            setAnswers((current) => ({
-                              ...current,
-                              [item.id]: item.starterCode!,
-                            }));
-                          }}
-                        >
-                          Usar código inicial
-                        </button>
-                      </details>
-                    )}
-                    <label className="stacked-field">
-                      Sua resposta em C
-                      <textarea
-                        rows={12}
-                        maxLength={65536}
-                        value={answers[item.id] ?? ''}
-                        onChange={(event) => {
-                          const answer = event.target.value;
-                          setAnswers((current) => ({
-                            ...current,
-                            [item.id]: answer,
-                          }));
-                        }}
-                        disabled={busy}
-                      />
+          {canEdit && item && (
+            <article className="info-card assessment-item">
+              <h4 ref={stepHeading} tabIndex={-1}>
+                Questão {position + 1} de {run.items.length} — {item.title}
+              </h4>
+              <p className="preserve-lines">{item.content}</p>
+              {item.kind === 'MULTIPLE_CHOICE' ? (
+                <fieldset disabled={busy}>
+                  <legend>Alternativas</legend>
+                  {item.choiceOptions.map((text, choice) => (
+                    <label className="choice-option" key={choice}>
+                      <input
+                        type="radio"
+                        name={`assessment-${item.id}`}
+                        checked={answer === String(choice)}
+                        onChange={() => changeAnswer(item, String(choice))}
+                      />{' '}
+                      <span className="preserve-lines">{text}</span>
                     </label>
-                  </>
-                )}
+                  ))}
+                </fieldset>
+              ) : (
+                <>
+                  {item.starterCode && (
+                    <details key={item.id} open>
+                      <summary>Código inicial</summary>
+                      <pre>
+                        <code>{item.starterCode}</code>
+                      </pre>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          if (
+                            answer &&
+                            !window.confirm(
+                              'Substituir sua resposta pelo código inicial?',
+                            )
+                          )
+                            return;
+                          changeAnswer(item, item.starterCode ?? '');
+                        }}
+                      >
+                        Usar código inicial
+                      </button>
+                    </details>
+                  )}
+                  <label className="stacked-field">
+                    Sua resposta em C
+                    <textarea
+                      rows={12}
+                      maxLength={65536}
+                      value={answer}
+                      onChange={(event) =>
+                        changeAnswer(item, event.target.value)
+                      }
+                      disabled={busy}
+                    />
+                  </label>
+                </>
+              )}
+              {item.kind === 'CODING' &&
+              item.answer !== null &&
+              drafts[item.id] === undefined ? (
+                <p>Código registrado exibido no editor.</p>
+              ) : (
+                <div>
+                  <strong>Resposta registrada</strong>
+                  <div>
+                    <RecordedAnswer item={item} />
+                  </div>
+                </div>
+              )}
+              {drafts[item.id] !== undefined && (
+                <p className="unsaved-note">Alterações não salvas</p>
+              )}
+              <div className="button-row">
                 <button
-                  disabled={
-                    busy ||
-                    answers[item.id] === saved[item.id] ||
-                    (item.kind === 'MULTIPLE_CHOICE' && answers[item.id] === '')
-                  }
-                  onClick={() => void save([item.id])}
+                  disabled={busy || position === 0}
+                  onClick={() => goTo(position - 1)}
                 >
-                  Salvar resposta
+                  Questão anterior
                 </button>
-                {answers[item.id] !== saved[item.id] && (
-                  <span className="unsaved-note"> Alterações não salvas</span>
-                )}
+                <button
+                  disabled={busy || drafts[item.id] === undefined}
+                  onClick={() => void save([item.id], true)}
+                >
+                  Salvar resposta e avançar
+                </button>
+                <button disabled={busy} onClick={() => goTo(position + 1)}>
+                  {position + 1 === run.items.length
+                    ? drafts[item.id] !== undefined
+                      ? 'Revisar sem salvar'
+                      : 'Revisar prova'
+                    : drafts[item.id] !== undefined
+                      ? 'Avançar sem salvar'
+                      : 'Próxima questão'}
+                </button>
               </div>
-            ))}
-          {message && <p role="status">{message}</p>}
+            </article>
+          )}
+          {canEdit && !item && (
+            <section aria-labelledby="assessment-review-heading">
+              <h4
+                id="assessment-review-heading"
+                ref={stepHeading}
+                tabIndex={-1}
+              >
+                Revise suas respostas
+              </h4>
+              {dirty && (
+                <p>Salve as alterações pendentes antes de encerrar a prova.</p>
+              )}
+              <AssessmentReview
+                items={run.items}
+                drafts={drafts}
+                onEdit={goTo}
+                disabled={busy}
+              />
+            </section>
+          )}
+          {run.finishedAt && (
+            <section aria-labelledby="assessment-results-heading">
+              <h4
+                id="assessment-results-heading"
+                ref={stepHeading}
+                tabIndex={-1}
+              >
+                Gabarito da prova
+              </h4>
+              <AssessmentReview
+                items={run.items}
+                drafts={drafts}
+                disabled={busy}
+              />
+            </section>
+          )}
+          {error && <p role="alert">{error}</p>}
+          <p role="status" aria-label="Confirmação de salvamento">
+            {message}
+          </p>
           <div className="button-row">
             {canEdit && (
-              <button
-                disabled={busy || !dirty}
-                onClick={() => void save(localChanges.map(({ id }) => id))}
-              >
-                Salvar todas as alterações
-              </button>
+              <>
+                {item && position + 1 !== run.items.length && (
+                  <button
+                    disabled={busy}
+                    onClick={() => goTo(run.items.length)}
+                  >
+                    Revisar prova
+                  </button>
+                )}
+                <button
+                  disabled={busy || !dirty}
+                  onClick={() => void save(localChanges.map(({ id }) => id))}
+                >
+                  Salvar todas as alterações
+                </button>
+              </>
             )}
-            <button
-              disabled={busy || (canEdit && dirty)}
-              onClick={() => void refresh(false)}
-            >
+            <button disabled={busy} onClick={() => void refresh(false)}>
               Atualizar prova
             </button>
-            {canEdit && (
-              <button
-                disabled={busy || dirty}
-                onClick={() => void refresh(true)}
-              >
-                Encerrar prova
-              </button>
+            {canEdit && !item && (
+              <>
+                <button
+                  disabled={busy}
+                  onClick={() => goTo(run.items.length - 1)}
+                >
+                  Questão anterior
+                </button>
+                <button
+                  disabled={busy || dirty}
+                  onClick={() => void refresh(true)}
+                >
+                  Encerrar prova
+                </button>
+              </>
             )}
           </div>
           {!canEdit && dirty && (
@@ -481,16 +603,12 @@ export function AssessmentsPanel({
                 item.kind === 'MULTIPLE_CHOICE' ? (
                   <p key={item.id}>
                     <strong>{item.title}</strong>{' '}
-                    {item.choiceOptions[Number(answers[item.id])]}
+                    {item.choiceOptions[Number(drafts[item.id])]}
                   </p>
                 ) : (
                   <label className="stacked-field" key={item.id}>
                     Código não salvo de {item.title}
-                    <textarea
-                      rows={8}
-                      readOnly
-                      value={answers[item.id] ?? ''}
-                    />
+                    <textarea rows={8} readOnly value={drafts[item.id] ?? ''} />
                   </label>
                 ),
               )}

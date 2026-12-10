@@ -101,7 +101,7 @@ export function AssignActivity({
         </button>
       )}
       {tracks && (
-        <form onSubmit={(event) => void assign(event)}>
+        <form className="room-form" onSubmit={(event) => void assign(event)}>
           <label>
             Trilha{' '}
             <select

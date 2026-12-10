@@ -37,7 +37,7 @@ export function InviteStudent({ classroomId }: { classroomId: string }) {
     }
   }
   return (
-    <form onSubmit={(event) => void invite(event)}>
+    <form className="room-form" onSubmit={(event) => void invite(event)}>
       {byCode ? (
         <label>
           Código de convite do aluno{' '}
