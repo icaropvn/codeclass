@@ -1,5 +1,20 @@
 # Deploy com Cloudflare Pages, Render e Neon
 
+## Publicar uma atualização da `main`
+
+1. Se houver novas migrações, prepare o Neon antes de atualizar a `main`. Use
+   o código da versão a publicar em um ambiente de manutenção. Configure
+   `DATABASE_URL_UNPOOLED` com a URL direta do proprietário, execute
+   `npm run db:migrate` e reaplique as concessões da [seção Neon](#1-neon).
+   Mantenha a migração compatível com a versão que ainda está em produção.
+   Reserve o seed para a instalação inicial.
+2. Envie ou integre a mudança à `main` no GitHub. O Cloudflare Pages inicia
+   o build da interface e o Render aguarda a aprovação dos checks do CI para
+   publicar a API. Os dois serviços publicam em momentos diferentes.
+3. Confira o SHA da `main` em **Deployments** no Pages e **Deploys** no Render.
+   Verifique se `/api/health/ready` no domínio do Pages responde com HTTP 200 e
+   teste o fluxo alterado no site.
+
 ## 1. Neon
 
 Crie um banco PostgreSQL no Neon. Use a conexão **direta** do proprietário em
@@ -33,15 +48,17 @@ REVOKE ALL ON TABLE public._prisma_migrations FROM codeclass_api;
 COMMIT;
 ```
 
-Ao atualizar, aplique as migrações diretas e as concessões antes do deploy manual
-no Render. O seed é para o primeiro deploy. Guarde a URL do proprietário somente
-no ambiente de manutenção.
+Guarde a URL do proprietário somente no ambiente de manutenção.
 
 ## 2. Render
 
-Importe o `render.yaml` como Blueprint. O piloto usa uma instância **Free**, deploy
-manual e verificação em `/api/health/ready`.
-[Blueprints do Render](https://render.com/docs/blueprint-spec).
+Importe o `render.yaml` da `main` como Blueprint, usando a integração do Render
+com o GitHub. O piloto usa uma instância **Free** e verifica a saúde em
+`/api/health/ready`. Mantenha **Auto Sync** ativo no Blueprint. Para um serviço
+existente, confira em **Settings** se **Branch** é `main` e **Auto-Deploy** está
+em **After CI Checks Pass** após a sincronização.
+[Sincronização do Blueprint](https://render.com/docs/infrastructure-as-code#disabling-automatic-sync),
+[deploy automático no Render](https://render.com/docs/deploys#configuring-auto-deploys).
 
 - `DATABASE_URL` recebe a URL com pooling da API.
 - `FRONTEND_ORIGIN` recebe a origem HTTPS do site, sem barra final.
@@ -61,7 +78,10 @@ conta do Resend. Para enviar aos usuários, configure um remetente no seu
 
 ## 3. Cloudflare Pages
 
-Conecte o repositório via Git, selecione a mesma branch e use estes valores.
+Conecte o repositório via GitHub. Em **Settings → Build → Branch control**,
+selecione `main` como branch de produção e habilite **Enable automatic production
+branch deployments**. Use os valores de build abaixo.
+[Controle de branches](https://developers.cloudflare.com/pages/configuration/branch-build-controls/),
 [Configuração de build](https://developers.cloudflare.com/pages/configuration/build-configuration/).
 
 | Campo                | Valor                                                               |

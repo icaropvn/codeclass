@@ -3,7 +3,8 @@ services:
     name: codeclass-api
     runtime: node
     plan: free
-    autoDeployTrigger: 'off'
+    branch: main
+    autoDeployTrigger: checksPass
     buildCommand: npx --yes npm@10.9.8 ci --include=dev && npm run db:generate && npm run build -w @codeclass/api
     startCommand: node apps/api/dist/main.js
     healthCheckPath: /api/health/ready
