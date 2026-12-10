@@ -13,7 +13,8 @@
    publicar a API. Os dois serviços publicam em momentos diferentes.
 3. Confira o SHA da `main` em **Deployments** no Pages e **Deploys** no Render.
    Verifique se `/api/health/ready` no domínio do Pages responde com HTTP 200 e
-   teste o fluxo alterado no site.
+   teste o fluxo alterado no site. Quando a versão mudar o processamento de
+   submissões, atualize também o worker na mesma janela.
 
 ## 1. Neon
 
@@ -98,6 +99,28 @@ A função do Pages encaminha `/api/*` mantendo a sessão na origem do site. Em
 próprio, configure a mesma origem em `FRONTEND_ORIGIN` e acesse o site por ela.
 [Roteamento de Pages Functions](https://developers.cloudflare.com/pages/functions/routing/).
 
+## 4. Worker de correção
+
+O Blueprint publica a API. Execute um único worker em um host com acesso ao Neon
+e à origem HTTPS privada de um Judge0 aprovado conforme o
+[aceite do executor](executor-acceptance.md). Mantenha o Judge0 em uma VM dedicada.
+
+1. Crie o login `codeclass_worker` no Neon pelo mesmo procedimento da API.
+   Crie também o papel `codeclass_monitor` para as concessões do monitor e use
+   [database-access.sql](database-access.sql) na conexão direta do proprietário.
+2. Prepare o arquivo de ambiente do worker fora do checkout, com a conexão TLS
+   do login `codeclass_worker` em `DATABASE_URL`. Configure os limites de fila
+   usados pela API e as variáveis de acesso e avaliação do executor descritas
+   no [guia de operação](README.md). Forneça a credencial do Judge0 somente ao worker.
+3. Use a imagem de runtime da versão da API, com a política de reinício do host.
+   Por exemplo, em um host Docker com a rota privada já configurada:
+
+   ```sh
+   docker run -d --name codeclass-worker --restart unless-stopped \
+     --env-file /secure/codeclass-worker.env "$APP_IMAGE" \
+     node apps/api/dist/grading-worker.js
+   ```
+
 ## Verificação
 
 Abra `/api/health/ready` no domínio do Pages, recarregue uma rota interna e
@@ -106,6 +129,11 @@ Free pode levar cerca de um minuto para responder após inatividade. Se habilita
 Stripe sandbox, registre o webhook no domínio do Pages em `/api/billing/webhook`.
 [Comportamento do Render Free](https://render.com/docs/free).
 
-A correção de código depende de um worker separado com acesso privado a um
-Judge0 avaliado conforme o [guia de operação](README.md). Sem essa infraestrutura,
-submissões em C ficam sem correção.
+`/api/health/ready` verifica a conexão da API com o PostgreSQL. Para verificar a
+correção, abra `/api/operations/status` em uma sessão de administrador e confira
+`workerHealthy`, `executorCheckRecent` e a idade da fila. `executorVerifiedAt`
+registra a última checagem bem-sucedida da autenticação e da configuração do
+executor pelo worker. Em seguida, use uma conta de teste para enviar uma solução
+válida a um exercício em C e confirme que a tentativa chega ao resultado aceito.
+Repita com uma saída divergente e confira o resultado incorreto. O
+[aceite do executor](executor-acceptance.md) cobre as demais verificações do piloto.

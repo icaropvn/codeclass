@@ -1046,6 +1046,7 @@ export function LearningScreen() {
           >
             <AssessmentsPanel
               key={`assessments:${user.id}`}
+              visible={path === '/provas'}
               onDirtyChange={setAssessmentDirty}
               onCopyAvailableChange={setAssessmentCopyAvailable}
               onBusyChange={setAssessmentBusy}

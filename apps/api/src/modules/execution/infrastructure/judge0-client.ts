@@ -136,6 +136,7 @@ export class Judge0Client {
         redirect: 'error',
         signal: AbortSignal.timeout(10000),
       });
+      await anonymous.body?.cancel();
     } catch {
       throw new ExecutionRequestError('unavailable');
     }

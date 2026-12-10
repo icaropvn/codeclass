@@ -17,6 +17,13 @@ async function main() {
   const prisma = new PrismaService();
   await prisma.$connect();
   const worker = new GradingWorker(prisma, executor);
+  async function recordHeartbeat(name: string) {
+    await prisma.workerHeartbeat.upsert({
+      where: { name },
+      create: { name },
+      update: { updatedAt: new Date() },
+    });
+  }
   let stopping = false;
   process.once('SIGINT', () => {
     stopping = true;
@@ -26,16 +33,26 @@ async function main() {
   });
   console.log(JSON.stringify({ event: 'worker_started' }));
   let heartbeat = 0;
+  let executorCheck: Promise<void> | undefined;
+  let nextExecutorCheck = 0;
   try {
     while (!stopping) {
       try {
         if (Date.now() - heartbeat > 10000) {
-          await prisma.workerHeartbeat.upsert({
-            where: { name: 'grading' },
-            create: { name: 'grading' },
-            update: { updatedAt: new Date() },
-          });
+          await recordHeartbeat('grading');
           heartbeat = Date.now();
+        }
+        if (!executorCheck && Date.now() >= nextExecutorCheck) {
+          executorCheck = executor
+            .verifyConfiguration()
+            .then(() => recordHeartbeat('grading-executor'))
+            .catch(() => {
+              console.error(JSON.stringify({ event: 'executor_check_failed' }));
+            })
+            .finally(() => {
+              nextExecutorCheck = Date.now() + 60000;
+              executorCheck = undefined;
+            });
         }
         if (!(await worker.processOnce())) await delay(1000);
       } catch {
@@ -44,6 +61,7 @@ async function main() {
       }
     }
   } finally {
+    await executorCheck;
     await prisma.$disconnect();
   }
 }

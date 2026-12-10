@@ -35,6 +35,7 @@ import {
   ChallengeWriteDto,
   RunAnswerDto,
   RunResultDto,
+  RunSummaryDto,
   SelectionResultDto,
 } from './assessments.dto';
 const uuid = new ParseUUIDPipe({ version: '4' });
@@ -124,6 +125,12 @@ export class AssessmentsController {
   @ApiOkResponse({ type: RunResultDto })
   read(@Req() r: AuthenticatedRequest, @Param('id', uuid) id: string) {
     return this.assessments.read(r.auth.user.id, id);
+  }
+  @Get('assessment-runs')
+  @Header('Cache-Control', 'no-store')
+  @ApiOkResponse({ type: [RunSummaryDto] })
+  runs(@Req() r: AuthenticatedRequest) {
+    return this.assessments.listRuns(r.auth.user.id);
   }
   @Put('assessment-runs/:id/items/:itemId')
   @ApiConflictResponse({ description: 'A prova já foi encerrada.' })

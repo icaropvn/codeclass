@@ -589,11 +589,16 @@ test('prova revoga acesso durante execução e não calcula nota se o executor f
     const run = await (
       await request(`assessments/${assessment.id}/runs`, 1, 'POST')
     ).json();
+    assert.deepEqual(await (await request('assessment-runs', 1)).json(), [
+      { id: run.id, assessmentId: assessment.id, title: 'Falha de executor' },
+    ]);
+    assert.deepEqual(await (await request('assessment-runs', 0)).json(), []);
     await prisma.user.update({
       where: { id: users[1] },
       data: { studentTestActive: false },
     });
     assert.equal((await request(`assessment-runs/${run.id}`, 1)).status, 404);
+    assert.deepEqual(await (await request('assessment-runs', 1)).json(), []);
     assert.equal(
       (await request(`assessment-runs/${run.id}/finish`, 1, 'POST')).status,
       404,

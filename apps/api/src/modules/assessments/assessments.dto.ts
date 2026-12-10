@@ -93,6 +93,11 @@ export class RunItemDto {
   @ApiProperty({ type: [String] }) choiceOptions!: string[];
   @ApiProperty({ type: String, nullable: true }) answer!: string | null;
 }
+export class RunSummaryDto {
+  @ApiProperty() id!: string;
+  @ApiProperty() assessmentId!: string;
+  @ApiProperty() title!: string;
+}
 export class RunResultDto {
   @ApiProperty() id!: string;
   @ApiProperty() title!: string;

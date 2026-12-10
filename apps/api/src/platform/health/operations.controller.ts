@@ -23,6 +23,8 @@ class OperationsDto {
   @ApiProperty({ type: Date, nullable: true }) oldestQueuedAt!: Date | null;
   @ApiProperty({ type: Date, nullable: true }) workerUpdatedAt!: Date | null;
   @ApiProperty() workerHealthy!: boolean;
+  @ApiProperty({ type: Date, nullable: true }) executorVerifiedAt!: Date | null;
+  @ApiProperty() executorCheckRecent!: boolean;
 }
 @ApiTags('operations')
 @Controller('operations')
@@ -42,14 +44,23 @@ export class OperationsController {
         sessionId: req.auth.sessionId,
       });
       const queue = await gradingQueue(tx);
-      const heartbeat = await tx.workerHeartbeat.findUnique({
-        where: { name: 'grading' },
+      const heartbeats = await tx.workerHeartbeat.findMany({
+        where: { name: { in: ['grading', 'grading-executor'] } },
       });
+      const workerUpdatedAt =
+        heartbeats.find((row) => row.name === 'grading')?.updatedAt ?? null;
+      const executorVerifiedAt =
+        heartbeats.find((row) => row.name === 'grading-executor')?.updatedAt ??
+        null;
+      const now = Date.now();
       return {
         ...queue,
-        workerUpdatedAt: heartbeat?.updatedAt ?? null,
+        workerUpdatedAt,
         workerHealthy:
-          !!heartbeat && Date.now() - heartbeat.updatedAt.getTime() < 120000,
+          !!workerUpdatedAt && now - workerUpdatedAt.getTime() < 120000,
+        executorVerifiedAt,
+        executorCheckRecent:
+          !!executorVerifiedAt && now - executorVerifiedAt.getTime() < 120000,
       };
     });
   }

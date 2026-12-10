@@ -76,6 +76,7 @@ async function mockApi(page: Page) {
       '/api/progress/history': { items: [], nextCursor: null },
       '/api/challenges': [],
       '/api/achievements': [],
+      '/api/assessment-runs': [],
       '/api/assessments': [
         {
           id: assessmentId,
@@ -333,7 +334,7 @@ test('prova expirada libera a consulta e preserva o código não salvo até a no
   await expect(input).toHaveValue(localCode);
 
   await save.click();
-  await expect(page.getByRole('status')).toContainText('Prazo encerrado');
+  await expect(page.getByRole('status')).toContainText('Prova encerrada');
   await expect(save).toHaveCount(0);
   await expect(
     page.getByRole('button', { name: 'Encerrar prova' }),
@@ -352,8 +353,9 @@ test('prova expirada libera a consulta e preserva o código não salvo até a no
   await update.click();
   await expect(page.getByRole('status')).toHaveText('Correção em andamento');
   await expect(preserved).toHaveValue(localCode);
-  await update.click();
-  await expect(page.getByRole('status')).toHaveText('Resultado: 75%');
+  await expect(page.getByRole('status')).toHaveText('Resultado: 75%', {
+    timeout: 10000,
+  });
   await expect(preserved).toHaveValue(localCode);
   expect(saveAttempts).toEqual([localCode, localCode]);
   expect(reads).toBe(3);

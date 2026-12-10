@@ -281,6 +281,53 @@ export class AssessmentsService implements OnModuleInit, OnModuleDestroy {
       }
     });
   }
+  listRuns(userId: string) {
+    return this.access.transaction(
+      async (tx) => {
+        const runs = await tx.assessmentRun.findMany({
+          where: { userId },
+          orderBy: [{ startedAt: 'desc' }, { id: 'asc' }],
+          select: {
+            id: true,
+            assessmentId: true,
+            title: true,
+            items: { select: { activityId: true, trackId: true } },
+          },
+        });
+        if (!runs.length) return [];
+        const scope = await this.access.where(userId, tx);
+        const allowed = await tx.activity.findMany({
+          where: {
+            id: {
+              in: [
+                ...new Set(
+                  runs.flatMap((run) =>
+                    run.items.map((item) => item.activityId),
+                  ),
+                ),
+              ],
+            },
+            published: true,
+            track: { published: true },
+            AND: [scope],
+          },
+          select: { id: true, trackId: true },
+        });
+        const tracksByActivity = new Map(
+          allowed.map(({ id, trackId }) => [id, trackId]),
+        );
+        return runs.flatMap(({ items, ...run }) =>
+          items.every(
+            ({ activityId, trackId }) =>
+              tracksByActivity.get(activityId) === trackId,
+          )
+            ? [run]
+            : [],
+        );
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+  }
   async read(userId: string, id: string) {
     await this.finish(userId, id, true);
     return this.access.transaction(

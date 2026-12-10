@@ -5,17 +5,21 @@ import type { components } from '../../shared/api/schema';
 
 type Assessment = components['schemas']['AssessmentSummaryDto'];
 type Run = components['schemas']['RunResultDto'];
+type RunSummary = components['schemas']['RunSummaryDto'];
 
 export function AssessmentsPanel({
+  visible,
   onDirtyChange,
   onCopyAvailableChange,
   onBusyChange,
 }: {
+  visible: boolean;
   onDirtyChange: (dirty: boolean) => void;
   onCopyAvailableChange: (available: boolean) => void;
   onBusyChange: (busy: boolean) => void;
 }) {
   const [items, setItems] = useState<Assessment[] | null>(null);
+  const [runs, setRuns] = useState<RunSummary[]>([]);
   const [run, setRun] = useState<Run | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState<Record<string, string>>({});
@@ -24,6 +28,11 @@ export function AssessmentsPanel({
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [retry, setRetry] = useState(0);
+  const runId = run?.id;
+  const runStatus = run?.status;
+  const available = items?.filter(
+    (item) => !runs.some((attempt) => attempt.assessmentId === item.id),
+  );
   const canEdit = run?.status === 'ACTIVE' && !answeringClosed;
   const localChanges =
     run?.items.filter((item) => answers[item.id] !== saved[item.id]) ?? [];
@@ -42,12 +51,21 @@ export function AssessmentsPanel({
   }, [busy, onBusyChange]);
   useEffect(() => {
     let active = true;
-    void api
-      .GET('/api/assessments')
-      .then(({ data, response }) => {
-        if (!response.ok || !data) throw new Error();
+    void Promise.all([
+      api.GET('/api/assessments'),
+      api.GET('/api/assessment-runs'),
+    ])
+      .then(([catalog, attempts]) => {
+        if (
+          !catalog.response.ok ||
+          !catalog.data ||
+          !attempts.response.ok ||
+          !attempts.data
+        )
+          throw new Error();
         if (active) {
-          setItems(data);
+          setItems(catalog.data);
+          setRuns(attempts.data);
           setError('');
         }
       })
@@ -58,6 +76,42 @@ export function AssessmentsPanel({
       active = false;
     };
   }, [retry]);
+  useEffect(() => {
+    if (
+      !visible ||
+      !runId ||
+      busy ||
+      (runStatus !== 'ACTIVE' && runStatus !== 'GRADING')
+    )
+      return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll(id: string) {
+      try {
+        const { data, response } = await api.GET('/api/assessment-runs/{id}', {
+          params: { path: { id } },
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        if (response.ok && data) {
+          // Atualizações em segundo plano preservam o formulário e sua base local.
+          setRun((current) =>
+            current?.id === id && current.status === runStatus ? data : current,
+          );
+          if (data.status !== runStatus) return;
+        }
+      } catch {
+        // Uma falha transitória mantém o estado visível e permite nova consulta.
+      }
+      if (!controller.signal.aborted)
+        timer = setTimeout(() => void poll(id), 5000);
+    }
+    timer = setTimeout(() => void poll(runId), 5000);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [visible, runId, runStatus, busy]);
   function showRun(data: Run) {
     setRun(data);
     // A consulta atualiza o resultado oficial sem substituir a cópia local.
@@ -70,10 +124,11 @@ export function AssessmentsPanel({
     setAnswers(values);
     setSaved(values);
   }
-  async function start(id: string) {
+  async function open(id: string, existing: boolean) {
     if (dirty && !window.confirm('Descartar respostas ainda não salvas?'))
       return;
     if (
+      !existing &&
       !window.confirm(
         'A prova tem uma tentativa por aluno e o prazo começa ao iniciar. Se já começou, a tentativa será retomada. Continuar?',
       )
@@ -83,11 +138,20 @@ export function AssessmentsPanel({
     setError('');
     setMessage('');
     try {
-      const { data, response } = await api.POST('/api/assessments/{id}/runs', {
-        params: { path: { id } },
-      });
+      const { data, response } = existing
+        ? await api.GET('/api/assessment-runs/{id}', {
+            params: { path: { id } },
+          })
+        : await api.POST('/api/assessments/{id}/runs', {
+            params: { path: { id } },
+          });
       if (!response.ok || !data) throw new Error();
       showRun(data);
+      if (!existing)
+        setRuns((current) => [
+          { id: data.id, assessmentId: id, title: data.title },
+          ...current.filter((item) => item.id !== data.id),
+        ]);
     } catch {
       setError(
         'Não foi possível iniciar ou retomar a prova. Verifique seu acesso e tente novamente.',
@@ -177,14 +241,27 @@ export function AssessmentsPanel({
         </p>
       )}
       {!items && !error && <p>Carregando provas...</p>}
-      {items?.length === 0 && <p>Nenhuma prova disponível no momento.</p>}
-      {items && items.length > 0 && (
+      {available?.length === 0 && runs.length === 0 && (
+        <p>Nenhuma prova disponível no momento.</p>
+      )}
+      {(!!available?.length || runs.length > 0) && (
         <div className="cards-grid">
-          {items.map((item) => (
+          {runs.map((attempt) => (
+            <div className="info-card" key={attempt.id}>
+              <h3>{attempt.title}</h3>
+              <button
+                disabled={busy || runId === attempt.id}
+                onClick={() => void open(attempt.id, true)}
+              >
+                Abrir tentativa
+              </button>
+            </div>
+          ))}
+          {available?.map((item) => (
             <div className="info-card" key={item.id}>
               <h3>{item.title}</h3>
               <p>Duração: {Math.ceil(item.durationSeconds / 60)} min</p>
-              <button disabled={busy} onClick={() => void start(item.id)}>
+              <button disabled={busy} onClick={() => void open(item.id, false)}>
                 Iniciar ou retomar
               </button>
             </div>
@@ -198,7 +275,7 @@ export function AssessmentsPanel({
           <p role="status">
             {run.status === 'ACTIVE'
               ? answeringClosed
-                ? 'Prazo encerrado. Atualize a prova para consultar o resultado.'
+                ? 'Prova encerrada. Aguardando resultado.'
                 : 'Em andamento'
               : run.status === 'GRADING'
                 ? 'Correção em andamento'

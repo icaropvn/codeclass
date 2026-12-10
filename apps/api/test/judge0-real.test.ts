@@ -62,6 +62,7 @@ test(
       process.env.JUDGE0_URL ?? 'http://127.0.0.1:2358',
       process.env.JUDGE0_AUTH_TOKEN ?? '',
     );
+    await executor.verifyConfiguration();
     const worker = new GradingWorker(prisma, executor, () => new Date(time));
     const cases = [
       {

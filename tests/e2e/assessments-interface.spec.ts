@@ -91,9 +91,26 @@ test('responde atividade e prova de múltipla escolha com resultados do servidor
     await assessment.getByLabel('Opção correta').check();
     await assessment.getByRole('button', { name: 'Salvar resposta' }).click();
     await expect(assessment.getByText('Resposta salva.')).toBeVisible();
+    await assessment.getByLabel('Opção incorreta').check();
+    await client.query(
+      'UPDATE "AssessmentRun" SET "expiresAt" = now() - interval \'1 second\' WHERE "assessmentId" = $1 AND "userId" = $2',
+      [assessmentId, userId],
+    );
+    await expect(assessment.getByText('Resultado: 100%')).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(assessment.getByText('Respostas não salvas')).toBeVisible();
+    await expect(assessment.getByText('Opção incorreta')).toBeVisible();
+
+    await client.query(
+      'UPDATE "Assessment" SET published = false WHERE id = $1',
+      [assessmentId],
+    );
     page.once('dialog', (dialog) => dialog.accept());
-    await assessment.getByRole('button', { name: 'Encerrar prova' }).click();
+    await page.reload();
+    await assessment.getByRole('button', { name: 'Abrir tentativa' }).click();
     await expect(assessment.getByText('Resultado: 100%')).toBeVisible();
+
     const summary = await (await page.request.get('/api/progress')).json();
     expect(summary.xp).toBe(10);
     expect(summary.completedActivityCount).toBe(1);

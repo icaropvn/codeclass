@@ -33,6 +33,7 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
         'apps/api/dist/grading-worker.js',
       ]
     : ['tests/e2e/helpers/fake-worker.mjs'];
+  const workerStartedAt = Date.now();
   const worker = spawn(process.execPath, workerArgs, {
     env: process.env,
     stdio: 'ignore',
@@ -308,6 +309,26 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
       'Introdução à linguagem C: 66,7% (2 de 3 tentativas avaliadas).',
     );
     expect(duplicateKeyWarnings).toEqual([]);
+    if (realExecutor) {
+      expect((await page.request.get('/api/operations/status')).status()).toBe(
+        403,
+      );
+      await client.query(
+        'UPDATE "User" SET "contentAdmin" = true WHERE email = $1',
+        [email],
+      );
+      const operations = await page.request.get('/api/operations/status');
+      expect(operations.ok()).toBe(true);
+      const health = await operations.json();
+      expect(health).toMatchObject({
+        workerHealthy: true,
+        executorCheckRecent: true,
+        executorVerifiedAt: expect.any(String),
+      });
+      expect(Date.parse(health.executorVerifiedAt)).toBeGreaterThanOrEqual(
+        workerStartedAt,
+      );
+    }
   } finally {
     if (worker.exitCode === null && worker.signalCode === null) {
       worker.kill('SIGTERM');
