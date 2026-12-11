@@ -70,7 +70,9 @@ export function ChallengesPanel({
           <h3>Desafios</h3>
           {challenges.length === 0 ? (
             <>
-              <p>Nenhum desafio disponível no momento.</p>
+              <p className="empty-state-message">
+                Nenhum desafio disponível no momento.
+              </p>
               <button className="action" onClick={onOpenTracks}>
                 Explorar trilhas
               </button>
@@ -134,7 +136,7 @@ export function ChallengesPanel({
         <>
           <h3>Conquistas</h3>
           {achievements.length === 0 ? (
-            <p>
+            <p className="empty-state-message">
               Suas conquistas aparecerão aqui quando você avançar nos estudos.
             </p>
           ) : (

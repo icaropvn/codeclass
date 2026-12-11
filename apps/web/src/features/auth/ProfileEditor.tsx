@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api } from '../../shared/api/client';
 import type { components } from '../../shared/api/schema';
+import { Icon } from '../../shared/ui/Icon';
+import { ProfileAvatar, type AvatarProfile } from './ProfileAvatar';
 
 type Profile = components['schemas']['ProfileDto'];
 const photoTypes = ['image/jpeg', 'image/png', 'image/webp'];
@@ -40,49 +42,58 @@ async function preparePhoto(file: File) {
 
 export function ProfileEditor({
   profile,
+  avatarProfile,
   onSave,
   onClose,
 }: {
   profile: Profile;
+  avatarProfile: AvatarProfile;
   onSave: (profile: Profile) => void;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const photoInput = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
+  const [preparingPhoto, setPreparingPhoto] = useState(false);
+  const [avatar, setAvatar] = useState<string | null>();
   const [error, setError] = useState('');
+  const photo = avatar === undefined ? profile.avatar : avatar;
   useEffect(() => {
     if (dialog.current && !dialog.current.open) dialog.current.showModal();
   }, []);
 
+  async function selectPhoto(input: HTMLInputElement) {
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    if (!photoTypes.includes(file.type)) {
+      setError('Escolha uma imagem JPG, PNG ou WebP.');
+      return;
+    }
+    setPreparingPhoto(true);
+    setError('');
+    try {
+      setAvatar(await preparePhoto(file));
+    } catch {
+      setError('Não foi possível abrir a foto. Escolha outra imagem.');
+    } finally {
+      setPreparingPhoto(false);
+    }
+  }
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy || preparingPhoto) return;
     const values = new FormData(event.currentTarget);
     const name = String(values.get('name') ?? '').trim();
     const bio = String(values.get('bio') ?? '').trim();
-    const file = values.get('avatar');
-    const photo = file instanceof File && file.size > 0 ? file : null;
     if (!name) {
       setError('Informe um nome de exibição.');
-      return;
-    }
-    if (photo && !photoTypes.includes(photo.type)) {
-      setError('Escolha uma imagem JPG, PNG ou WebP.');
       return;
     }
     setBusy(true);
     setError('');
     try {
-      let avatar: string | null | undefined = values.has('reset-avatar')
-        ? null
-        : undefined;
-      if (photo) {
-        try {
-          avatar = await preparePhoto(photo);
-        } catch {
-          setError('Não foi possível abrir a foto. Escolha outra imagem.');
-          return;
-        }
-      }
       const { data, response } = await api.PATCH('/api/auth/profile', {
         body: { name, bio, avatar },
       });
@@ -109,6 +120,44 @@ export function ProfileEditor({
       <h2 id="profile-editor-title">Editar perfil</h2>
       <form onSubmit={(event) => void save(event)}>
         <fieldset disabled={busy}>
+          <div className="profile-photo-picker">
+            <button
+              className="profile-photo-preview"
+              type="button"
+              disabled={preparingPhoto}
+              aria-label="Escolher foto de perfil"
+              aria-describedby="profile-photo-hint"
+              onClick={() => photoInput.current?.click()}
+            >
+              <ProfileAvatar photo={photo} profile={avatarProfile} />
+              <span className="profile-photo-overlay" aria-hidden="true">
+                <Icon name="edit" />
+              </span>
+            </button>
+            <input
+              ref={photoInput}
+              aria-label="Foto do perfil"
+              type="file"
+              accept={photoTypes.join(',')}
+              onChange={(event) => void selectPhoto(event.currentTarget)}
+              hidden
+            />
+            <small id="profile-photo-hint">
+              Escolher foto em JPG, PNG ou WebP.
+            </small>
+            {photo && (
+              <button
+                type="button"
+                disabled={preparingPhoto}
+                onClick={() => {
+                  setAvatar(null);
+                  setError('');
+                }}
+              >
+                Remover foto de perfil
+              </button>
+            )}
+          </div>
           <label>
             Nome de exibição
             <input
@@ -128,32 +177,21 @@ export function ProfileEditor({
               rows={3}
             />
           </label>
-          <label>
-            Foto do perfil
-            <input
-              name="avatar"
-              type="file"
-              accept={photoTypes.join(',')}
-              aria-describedby="profile-photo-hint"
-            />
-          </label>
-          <small id="profile-photo-hint">JPG, PNG ou WebP.</small>
-          {profile.avatar && (
-            <label className="profile-reset">
-              <input name="reset-avatar" type="checkbox" />
-              Usar a foto padrão
-            </label>
-          )}
           <div className="profile-editor-actions">
             <button type="button" onClick={() => dialog.current?.close()}>
               Cancelar
             </button>
-            <button className="profile-action" type="submit">
+            <button
+              className="profile-action"
+              type="submit"
+              disabled={preparingPhoto}
+            >
               Salvar alterações
             </button>
           </div>
         </fieldset>
         {busy && <p role="status">Salvando perfil...</p>}
+        {preparingPhoto && <p role="status">Preparando foto...</p>}
         {error && <p role="alert">{error}</p>}
       </form>
     </dialog>

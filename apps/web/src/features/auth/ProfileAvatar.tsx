@@ -1,7 +1,7 @@
 import { Icon } from '../../shared/ui/Icon';
 import type { LearningPlan } from '../plans/plan-names';
 
-type AvatarProfile = LearningPlan | 'administrator' | 'visitor';
+export type AvatarProfile = LearningPlan | 'administrator' | 'visitor';
 
 const profileIcons = {
   ENTUSIASTA: 'star',

@@ -670,8 +670,8 @@ export function LearningScreen() {
               aria-current={path === '/provas' ? 'page' : undefined}
               onClick={(event) => follow(event, '/provas')}
             >
-              <Icon name="check" />
-              Provas
+              <Icon name="flame" />
+              Provas de Fogo
             </a>
           )}
           {user && (
@@ -829,7 +829,7 @@ export function LearningScreen() {
                   key={user.id}
                   user={user}
                   profile={profile}
-                  avatar={avatar}
+                  avatarProfile={navigationTheme}
                   profileError={profileError}
                   plan={effectivePlan}
                   retryProfile={() => setProfileRetry((value) => value + 1)}
@@ -1302,6 +1302,10 @@ export function LearningScreen() {
             tabIndex={-1}
             hidden={path !== '/provas'}
           >
+            <header className="page-welcome">
+              <h1 id="assessments-heading">Provas de Fogo</h1>
+              <p>Consulte as provas disponíveis e acompanhe seus resultados.</p>
+            </header>
             <AssessmentsPanel
               key={`assessments:${user.id}`}
               visible={path === '/provas'}

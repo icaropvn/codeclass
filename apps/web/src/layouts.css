@@ -151,6 +151,12 @@
   margin: 12px 0 0;
   color: var(--muted);
 }
+.empty-state-message {
+  max-width: 60ch;
+  margin: 32px auto;
+  color: var(--muted);
+  text-align: center;
+}
 .home-welcome {
   position: relative;
   isolation: isolate;
@@ -777,14 +783,33 @@
 .profile-editor small {
   color: var(--muted);
 }
-.profile-editor .profile-reset {
-  display: flex;
-  align-items: center;
+.profile-photo-picker {
+  display: grid;
+  justify-items: center;
   gap: 8px;
 }
-.profile-editor .profile-reset input {
-  width: auto;
-  min-height: 0;
+.profile-photo-picker .profile-photo-preview {
+  position: relative;
+  display: grid;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+}
+.profile-photo-overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: inherit;
+  background: rgb(38 41 46 / 42%);
+  color: white;
+  opacity: 0;
+  pointer-events: none;
+}
+.profile-photo-preview:enabled:is(:hover, :focus-visible)
+  .profile-photo-overlay {
+  opacity: 1;
 }
 .profile-editor-actions {
   display: flex;

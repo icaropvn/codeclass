@@ -84,7 +84,9 @@ test('responde atividade e prova de múltipla escolha com resultados do servidor
     await page.getByRole('link', { name: 'Desafios', exact: true }).click();
     await expect(page.getByText('1 de 1 atividades concluídas')).toBeVisible();
     await expect(page.getByText('Primeira atividade')).toBeVisible();
-    await page.getByRole('link', { name: 'Provas', exact: true }).click();
+    await page
+      .getByRole('link', { name: 'Provas de Fogo', exact: true })
+      .click();
     await client.query(
       'UPDATE "Challenge" SET "endsAt" = now() - interval \'1 second\' WHERE id = $1',
       [challengeId],
@@ -95,8 +97,10 @@ test('responde atividade e prova de múltipla escolha com resultados do servidor
     ).toBeVisible();
     await expect(page.getByText('Desafio integrado')).toHaveCount(0);
     await expect(page.getByText('Primeira atividade')).toBeVisible();
-    await page.getByRole('link', { name: 'Provas', exact: true }).click();
-    const assessment = page.getByRole('region', { name: 'Prova de fogo' });
+    await page
+      .getByRole('link', { name: 'Provas de Fogo', exact: true })
+      .click();
+    const assessment = page.getByRole('region', { name: 'Provas de Fogo' });
     const card = assessment
       .locator('.info-card')
       .filter({ hasText: 'Prova integrada' });

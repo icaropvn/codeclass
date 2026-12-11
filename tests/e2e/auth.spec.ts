@@ -131,6 +131,9 @@ test('aluno administra a conta e recebe convites por e-mail e código', async ({
         return photo.size;
       });
     expect(originalPhotoSize).toBeGreaterThan(5 * 1024 * 1024);
+    await expect(
+      profileEditor.locator('.profile-photo-preview img'),
+    ).toHaveAttribute('src', /^data:image\/jpeg;base64,/);
     await profileEditor
       .getByRole('button', { name: 'Salvar alterações' })
       .click();
@@ -180,7 +183,22 @@ test('aluno administra a conta e recebe convites por e-mail e código', async ({
         .getByRole('status'),
     ).toHaveText(/Código copiado|Copie o código selecionado/);
     await page.getByRole('button', { name: 'Editar perfil' }).click();
-    await profileEditor.getByLabel('Usar a foto padrão').check();
+    const preview = profileEditor.locator('.profile-photo-preview');
+    await expect(preview.locator('img')).toHaveAttribute(
+      'src',
+      /^data:image\/jpeg;base64,/,
+    );
+    await profileEditor
+      .getByRole('button', { name: 'Remover foto de perfil' })
+      .click();
+    await expect(preview.locator('.profile-avatar-icon')).toBeVisible();
+    await profileEditor.getByRole('button', { name: 'Cancelar' }).click();
+    await expect(savedPhoto).toBeVisible();
+    await page.getByRole('button', { name: 'Editar perfil' }).click();
+    await expect(preview.locator('img')).toBeVisible();
+    await profileEditor
+      .getByRole('button', { name: 'Remover foto de perfil' })
+      .click();
     await profileEditor
       .getByRole('button', { name: 'Salvar alterações' })
       .click();

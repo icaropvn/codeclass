@@ -69,6 +69,9 @@ const icons = {
     </>
   ),
   check: <path d="m5 12 4 4L19 6" />,
+  flame: (
+    <path d="M12 22c-4 0-7-3-7-7 0-2.5 1.2-4.8 3-6 .2 1.5 1 2.5 2 3 2-3 2.5-6 2-10 4 3 7 8 7 13 0 4-3 7-7 7z" />
+  ),
   bolt: <path d="m13 2-9 12h7l-1 8 10-12h-7z" />,
   edit: <path d="m15 5 4 4M4 20l4-.8L20 7a2.8 2.8 0 0 0-4-4L4 15l0 5z" />,
 } satisfies Record<string, ReactNode>;

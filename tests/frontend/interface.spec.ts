@@ -106,12 +106,12 @@ test('imagens dos temas aparecem no catálogo, na trilha e no início', async ({
 }) => {
   const subjects = [
     ['Arquivos em C', 'capa-trilha-arquivos-c.webp'],
-    ['Busca e ordenação em C', 'trilha-busca-ordenacao-c.webp'],
+    ['Busca e ordenação em C', 'capa-trilha-busca-ordenacao-c.webp'],
     ['Funções e modularização em C', 'capa-trilha-funcoes-c.webp'],
-    ['Ponteiros em C', 'trilha-ponteiros-c.webp'],
-    ['Strings em C', 'trilha-strings-em-c.webp'],
-    ['Structs e registros em C', 'trilha-struct-registros-c.webp'],
-    ['Vetores e matrizes em C', 'trilha-vetores-matrizes-c.webp'],
+    ['Ponteiros em C', 'capa-trilha-ponteiros-c.webp'],
+    ['Strings em C', 'capa-trilha-strings-c.webp'],
+    ['Structs e registros em C', 'capa-trilha-struct-registros-c.webp'],
+    ['Vetores e matrizes em C', 'capa-trilha-vetores-matrizes-c.webp'],
   ];
   await mockApi(page);
   await page.route('**/api/tracks', (route) =>
@@ -141,9 +141,12 @@ test('imagens dos temas aparecem no catálogo, na trilha e no início', async ({
     );
     await expect
       .poll(() =>
-        image.evaluate((element: HTMLImageElement) => element.naturalWidth),
+        image.evaluate((element: HTMLImageElement) => [
+          element.naturalWidth,
+          element.naturalHeight,
+        ]),
       )
-      .toBeGreaterThan(0);
+      .toEqual([792, 264]);
   }
   await page.getByRole('button', { name: 'Ver trilha Arquivos em C' }).click();
   await expect(page.locator('.track-detail-header img')).toHaveAttribute(
@@ -453,7 +456,7 @@ test('prova expirada libera a consulta e preserva o código não salvo até a no
     page.getByRole('button', { name: 'Desativar plano de teste' }),
   ).toBeVisible();
   expect(planUpdates).toBe(1);
-  await page.getByRole('link', { name: 'Provas', exact: true }).click();
+  await page.getByRole('link', { name: 'Provas de Fogo', exact: true }).click();
   await expect(preserved).toHaveValue(localCode);
   await expect(page.getByText('Resultado: 75%')).toBeVisible();
 });
@@ -670,7 +673,7 @@ test('voltar respeita respostas não salvas da prova', async ({ page }) => {
     route.fulfill({ status: 201, json: run }),
   );
   await page.goto('/');
-  await page.getByRole('link', { name: 'Provas', exact: true }).click();
+  await page.getByRole('link', { name: 'Provas de Fogo', exact: true }).click();
   page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Iniciar prova' }).click();
   await page.getByLabel('B', { exact: true }).check();

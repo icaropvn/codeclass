@@ -3,6 +3,11 @@ import memoryCover from '../../assets/capa-trilha-ponteiros-e-memoria.webp';
 import structuresCover from '../../assets/capa-trilha-estruturas-de-dados.webp';
 import filesCover from '../../assets/capa-trilha-arquivos-c.webp';
 import functionsCover from '../../assets/capa-trilha-funcoes-c.webp';
+import algorithmsCover from '../../assets/capa-trilha-busca-ordenacao-c.webp';
+import pointersCover from '../../assets/capa-trilha-ponteiros-c.webp';
+import stringsCover from '../../assets/capa-trilha-strings-c.webp';
+import structsCover from '../../assets/capa-trilha-struct-registros-c.webp';
+import arraysCover from '../../assets/capa-trilha-vetores-matrizes-c.webp';
 import trackArt from '../../assets/trilha-fundamentos-c.webp';
 import memoryArt from '../../assets/trilha-ponteiros-e-memoria.webp';
 import structuresArt from '../../assets/trilha-estruturas-de-dados.webp';
@@ -24,11 +29,15 @@ const subjectArt: Record<string, string> = {
   'vetores e matrizes em c': arraysArt,
 };
 const covers: Record<string, string> = {
-  ...subjectArt,
   'arquivos em c': filesCover,
+  'busca e ordenação em c': algorithmsCover,
   'funções e modularização em c': functionsCover,
   'memória dinâmica em c': memoryCover,
   'pilhas e filas em c': structuresCover,
+  'ponteiros em c': pointersCover,
+  'strings em c': stringsCover,
+  'structs e registros em c': structsCover,
+  'vetores e matrizes em c': arraysCover,
 };
 const illustrations: Record<string, string> = {
   ...subjectArt,

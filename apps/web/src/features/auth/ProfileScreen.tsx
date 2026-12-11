@@ -1,10 +1,4 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type MouseEvent,
-  type ReactNode,
-} from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { api } from '../../shared/api/client';
 import type { components } from '../../shared/api/schema';
 import { Icon } from '../../shared/ui/Icon';
@@ -12,6 +6,7 @@ import { achievementNames } from '../assessments/achievement-names';
 import { planNames, type LearningPlan } from '../plans/plan-names';
 import { xpPerLevel } from '../progress/level-progress';
 import { ProfileEditor } from './ProfileEditor';
+import { ProfileAvatar, type AvatarProfile } from './ProfileAvatar';
 
 type User = components['schemas']['SessionUserDto'];
 type Profile = components['schemas']['ProfileDto'];
@@ -24,7 +19,7 @@ const number = new Intl.NumberFormat('pt-BR');
 export function ProfileScreen({
   user,
   profile,
-  avatar,
+  avatarProfile,
   profileError,
   plan,
   retryProfile,
@@ -37,7 +32,7 @@ export function ProfileScreen({
 }: {
   user: User;
   profile: Profile | null;
-  avatar: ReactNode;
+  avatarProfile: AvatarProfile;
   profileError: boolean;
   plan: LearningPlan | null;
   retryProfile: () => void;
@@ -118,7 +113,7 @@ export function ProfileScreen({
       <div className="profile-overview">
         <section className="profile-identity" aria-labelledby="profile-name">
           <div className="profile-person">
-            {avatar}
+            <ProfileAvatar photo={profile?.avatar} profile={avatarProfile} />
             <div className="profile-person-copy">
               <h2 id="profile-name">{profile?.name ?? user.name}</h2>
               {profile?.bio && <p>{profile.bio}</p>}
@@ -278,6 +273,7 @@ export function ProfileScreen({
       {editing && profile && (
         <ProfileEditor
           profile={profile}
+          avatarProfile={avatarProfile}
           onClose={() => setEditing(false)}
           onSave={(next) => {
             onSave(next);

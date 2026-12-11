@@ -6,7 +6,6 @@ import {
   useState,
 } from 'react';
 import { api } from '../../shared/api/client';
-import { Icon } from '../../shared/ui/Icon';
 import type { components } from '../../shared/api/schema';
 import { AssessmentReview, RecordedAnswer } from './AssessmentReview';
 
@@ -363,16 +362,6 @@ export function AssessmentsPanel({
   return (
     <section aria-labelledby="assessments-heading">
       {pending && <p role="status">{pending}</p>}
-      <div className="panel-heading">
-        <div>
-          <p className="panel-kicker">Avaliações</p>
-          <h2 id="assessments-heading">Prova de fogo</h2>
-          <p>Consulte as provas disponíveis e acompanhe seu resultado.</p>
-        </div>
-        <span className="panel-icon" aria-hidden="true">
-          <Icon name="check" />
-        </span>
-      </div>
       {catalogError && (
         <p role="alert">
           {catalogError}{' '}
@@ -385,7 +374,10 @@ export function AssessmentsPanel({
       )}
       {!items && !catalogError && <p>Carregando provas...</p>}
       {available?.length === 0 && runs.length === 0 && (
-        <p>Nenhuma prova disponível no momento.</p>
+        <p className="empty-state-message">
+          Nenhuma prova disponível. Realize atividades para gerar provas de fogo
+          personalizadas com base nas suas dificuldades.
+        </p>
       )}
       {(!!available?.length || runs.length > 0) && (
         <div className="cards-grid">
