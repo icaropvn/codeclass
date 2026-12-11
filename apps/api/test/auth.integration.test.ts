@@ -371,6 +371,38 @@ test('falha de e-mail mantém conta pendente e permite reenviar', async () => {
   }
 });
 
+test('permite cadastro e sessão sem confirmar o e-mail quando a exigência está desativada', async () => {
+  const previous = process.env.AUTH_REQUIRE_EMAIL_VERIFICATION;
+  process.env.AUTH_REQUIRE_EMAIL_VERIFICATION = 'false';
+  const mail = app.get(MailService);
+  const auth = new AuthService(prisma, mail);
+  if (previous === undefined)
+    delete process.env.AUTH_REQUIRE_EMAIL_VERIFICATION;
+  else process.env.AUTH_REQUIRE_EMAIL_VERIFICATION = previous;
+
+  const address = `${randomUUID()}@example.test`;
+  const sentBefore = messages.length;
+  try {
+    const registered = await auth.register('Teste', address, password);
+    assert.ok('emailVerificationRequired' in registered);
+    assert.equal(registered.emailVerificationRequired, false);
+    assert.equal(registered.verificationEmailSent, false);
+    assert.equal(messages.length, sentBefore);
+    const loggedIn = await auth.login(address, password);
+    assert.equal(
+      (await auth.authenticate(loggedIn.token)).user.id,
+      registered.id,
+    );
+    const stored = await prisma.user.findUniqueOrThrow({
+      where: { email: address },
+    });
+    assert.equal(stored.emailVerifiedAt, null);
+    assert.equal(stored.emailVerificationHash, null);
+  } finally {
+    await prisma.user.deleteMany({ where: { email: address } });
+  }
+});
+
 test('login usa credenciais válidas, sessão opaca e cookie protegido', async () => {
   assert.equal(
     (await post('login', { email, password: 'senha errada' })).status,

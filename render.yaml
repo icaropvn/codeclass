@@ -11,6 +11,9 @@ services:
     envVars:
       - key: NODE_VERSION
         value: 22.23.0
+      # Temporary until the production sender can reach all recipients.
+      - key: AUTH_REQUIRE_EMAIL_VERIFICATION
+        value: 'false'
       - key: NODE_ENV
         value: production
       - key: SKIP_INSTALL_DEPS

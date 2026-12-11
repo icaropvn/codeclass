@@ -29,6 +29,9 @@ const profileFields = {
 
 @Injectable()
 export class AuthService {
+  private readonly requireEmailVerification =
+    process.env.AUTH_REQUIRE_EMAIL_VERIFICATION !== 'false';
+
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(MailService) private readonly mail: MailService,
@@ -41,6 +44,12 @@ export class AuthService {
         data: { name, email, passwordHash },
         select: userFields,
       });
+      if (!this.requireEmailVerification)
+        return {
+          ...user,
+          verificationEmailSent: false,
+          emailVerificationRequired: false,
+        };
       const verificationEmailSent = await this.requestEmailVerification(email);
       return { ...user, verificationEmailSent };
     } catch (error) {
@@ -57,7 +66,7 @@ export class AuthService {
     const user = await this.prisma.user.findUnique({ where: { email } });
     if (!(await verifyPassword(password, user?.passwordHash)) || !user)
       throw new UnauthorizedException('E-mail ou senha inválidos.');
-    if (!user.emailVerifiedAt)
+    if (this.requireEmailVerification && !user.emailVerifiedAt)
       throw new ForbiddenException('Confirme seu e-mail antes de entrar.');
     const token = newToken();
     const canManageContent = await this.prisma.$transaction(async (tx) => {
@@ -75,7 +84,7 @@ export class AuthService {
       const current = users[0];
       if (
         !current ||
-        !current.emailVerifiedAt ||
+        (this.requireEmailVerification && !current.emailVerifiedAt) ||
         current.authVersion !== user.authVersion ||
         current.passwordHash !== user.passwordHash
       )
@@ -120,7 +129,7 @@ export class AuthService {
     if (
       !session ||
       !session.user ||
-      !session.user.emailVerifiedAt ||
+      (this.requireEmailVerification && !session.user.emailVerifiedAt) ||
       session.expiresAt <= new Date() ||
       session.authVersion !== session.user.authVersion
     )

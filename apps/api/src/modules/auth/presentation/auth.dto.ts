@@ -96,6 +96,7 @@ export class UpdateProfileDto {
 
 export class RegistrationDto extends UserDto {
   @ApiProperty() verificationEmailSent!: boolean;
+  @ApiPropertyOptional() emailVerificationRequired?: boolean;
 }
 
 export class VerificationTokenDto {

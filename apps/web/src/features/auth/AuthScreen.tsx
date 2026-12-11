@@ -152,9 +152,11 @@ export function AuthScreen({
         if (!response.ok || !data) throw new Error('Cadastro recusado');
         setMode('login');
         setMessage(
-          data.verificationEmailSent
-            ? 'Conta criada. Confirme seu e-mail antes de entrar.'
-            : 'Conta criada, mas não foi possível enviar a confirmação. Solicite o reenvio.',
+          data.emailVerificationRequired === false
+            ? 'Conta criada. Você já pode entrar.'
+            : data.verificationEmailSent
+              ? 'Conta criada. Confirme seu e-mail antes de entrar.'
+              : 'Conta criada, mas não foi possível enviar a confirmação. Solicite o reenvio.',
         );
       } else if (mode === 'login') {
         const { data, response } = await api.POST('/api/auth/login', {
