@@ -214,7 +214,10 @@ export function ChallengeJourney({
             <p>{list.description}</p>
             <ol className="challenge-list-goals">
               {list.challenges.map((goal) => (
-                <li key={goal.key}>
+                <li
+                  className={goal.completed ? 'challenge-complete' : undefined}
+                  key={goal.key}
+                >
                   <strong>{goal.title}</strong>
                   <span className="challenge-xp"> +{goal.xp} XP</span>
                   <GoalProgress goal={goal} />

@@ -63,6 +63,12 @@ export class AchievementDto {
   @ApiProperty() awardedAt!: Date;
   @ApiProperty({ required: false }) title?: string;
 }
+export class AchievementCatalogEntryDto {
+  @ApiProperty() key!: string;
+  @ApiProperty() title!: string;
+  @ApiProperty() description!: string;
+  @ApiProperty() earned!: boolean;
+}
 export class RunItemDto {
   @ApiProperty() id!: string;
   @ApiProperty() activityId!: string;

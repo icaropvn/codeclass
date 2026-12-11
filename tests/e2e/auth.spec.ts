@@ -156,7 +156,13 @@ test('aluno administra a conta e recebe convites por e-mail e código', async ({
     await expect(
       page.getByRole('region', { name: 'Estatísticas de estudo' }),
     ).toContainText('Dias de estudo');
-    await expect(page.getByText('Nenhuma medalha conquistada')).toBeVisible();
+    const medals = page.getByRole('region', { name: 'Medalhas conquistadas' });
+    const firstMedal = medals
+      .locator('.profile-medal')
+      .filter({ hasText: 'Primeira atividade' });
+    await expect(firstMedal).toHaveAttribute('data-earned', 'false');
+    await expect(firstMedal.locator('img')).toHaveCSS('filter', 'grayscale(1)');
+    await expect(firstMedal).toContainText('Conclua sua primeira atividade.');
     for (const name of ['Gerenciar plano', 'Ver desempenho', 'Ver desafios']) {
       const link = page.locator('.profile-screen').getByRole('link', { name });
       await expect(link).toHaveCSS('border-top-style', 'solid');
@@ -485,8 +491,9 @@ test('aluno administra a conta e recebe convites por e-mail e código', async ({
     await expect(
       studentPage
         .getByRole('region', { name: 'Medalhas conquistadas' })
-        .getByText('Primeira atividade', { exact: true }),
-    ).toBeVisible();
+        .locator('.profile-medal')
+        .filter({ hasText: 'Primeira atividade' }),
+    ).toHaveAttribute('data-earned', 'true');
     await expect(
       studentPage
         .getByRole('region', { name: 'Estatísticas de estudo' })

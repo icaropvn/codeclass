@@ -2,17 +2,17 @@ import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { api } from '../../shared/api/client';
 import type { components } from '../../shared/api/schema';
 import { Icon } from '../../shared/ui/Icon';
-import { achievementNames } from '../assessments/achievement-names';
 import { planNames, type LearningPlan } from '../plans/plan-names';
 import { xpPerLevel } from '../progress/level-progress';
 import { ProfileEditor } from './ProfileEditor';
 import { ProfileAvatar, type AvatarProfile } from './ProfileAvatar';
+import { ProfileMedals } from './ProfileMedals';
 
 type User = components['schemas']['SessionUserDto'];
 type Profile = components['schemas']['ProfileDto'];
 type Summary = components['schemas']['ProgressSummaryDto'];
 type Stats = components['schemas']['StudyStatsDto'];
-type Medal = components['schemas']['AchievementDto'];
+type Medal = components['schemas']['AchievementCatalogEntryDto'];
 
 const number = new Intl.NumberFormat('pt-BR');
 
@@ -57,7 +57,7 @@ export function ProfileScreen({
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     void Promise.allSettled([
       api.GET('/api/progress/study-stats', { params: { query: { timeZone } } }),
-      api.GET('/api/achievements'),
+      api.GET('/api/achievements/catalog'),
     ]).then(([study, awards]) => {
       if (!active) return;
       if (study.status === 'fulfilled' && study.value.data)
@@ -208,7 +208,10 @@ export function ProfileScreen({
           </button>
         </p>
       )}
-      <section aria-labelledby="profile-stats-title">
+      <section
+        className="profile-detail-section"
+        aria-labelledby="profile-stats-title"
+      >
         <div className="section-heading">
           <h2 id="profile-stats-title">Estatísticas de estudo</h2>
           <a
@@ -232,42 +235,22 @@ export function ProfileScreen({
           !error && <p role="status">Carregando estatísticas...</p>
         )}
       </section>
-      <section aria-labelledby="profile-medals-title">
+      <section
+        className="profile-detail-section"
+        aria-labelledby="profile-medals-title"
+      >
         <div className="section-heading">
           <h2 id="profile-medals-title">Medalhas conquistadas</h2>
+          <a
+            className="action"
+            href="/desafios"
+            onClick={(event) => follow(event, '/desafios')}
+          >
+            Ver desafios
+          </a>
         </div>
-        {medals?.length ? (
-          <ul className="profile-medals">
-            {medals.map((medal) => (
-              <li className="info-card achievement-card" key={medal.key}>
-                <Icon name="medal" />
-                <div>
-                  <h3>
-                    {medal.title ?? achievementNames[medal.key] ?? medal.key}
-                  </h3>
-                  <p>
-                    Conquistada em{' '}
-                    {new Date(medal.awardedAt).toLocaleDateString('pt-BR')}.
-                  </p>
-                </div>
-              </li>
-            ))}
-          </ul>
-        ) : medals ? (
-          <div className="info-card profile-empty-medals">
-            <Icon name="medal" />
-            <div>
-              <h3>Nenhuma medalha conquistada</h3>
-              <p>Avance nas atividades e trilhas para conquistar medalhas.</p>
-            </div>
-            <a
-              className="action"
-              href="/desafios"
-              onClick={(event) => follow(event, '/desafios')}
-            >
-              Ver desafios
-            </a>
-          </div>
+        {medals ? (
+          <ProfileMedals medals={medals} />
         ) : (
           !error && <p role="status">Carregando medalhas...</p>
         )}

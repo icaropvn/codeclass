@@ -28,6 +28,7 @@ import { SelectionsService } from './selections.service';
 import { ChallengeJourneyDto } from './challenge-journey.dto';
 import { ChallengeJourneyService } from './challenge-journey.service';
 import {
+  AchievementCatalogEntryDto,
   AchievementDto,
   ManagedAssessmentDto,
   AssessmentSummaryDto,
@@ -58,6 +59,12 @@ export class AssessmentsController {
   @ApiOkResponse({ type: [AchievementDto] })
   achievements(@Req() r: AuthenticatedRequest) {
     return this.selections.achievements(r.auth.user.id);
+  }
+  @Get('achievements/catalog')
+  @Header('Cache-Control', 'no-store')
+  @ApiOkResponse({ type: [AchievementCatalogEntryDto] })
+  achievementCatalog(@Req() r: AuthenticatedRequest) {
+    return this.selections.achievementCatalog(r.auth.user.id);
   }
   @Get('challenges/journey')
   @Header('Cache-Control', 'no-store')

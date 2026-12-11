@@ -75,7 +75,7 @@ async function mockApi(page: Page, canManageContent = false) {
       '/api/progress/tracks/completion': [],
       '/api/progress/streak': { days: 0 },
       '/api/progress/history': { items: [], nextCursor: null },
-      '/api/achievements': [],
+      '/api/achievements/catalog': [],
       '/api/assessment-runs': [],
       '/api/assessments': [
         {

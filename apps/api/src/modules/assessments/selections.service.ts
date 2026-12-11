@@ -116,7 +116,7 @@ export class SelectionsService {
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
   }
-  achievements(userId: string) {
+  private achievementSnapshot(userId: string) {
     return this.prisma.$transaction(async (tx) => {
       const users = await tx.$queryRaw<Array<{ id: string }>>`
         SELECT id FROM "User" WHERE id = ${userId}::uuid FOR KEY SHARE
@@ -128,14 +128,53 @@ export class SelectionsService {
         select: { key: true, awardedAt: true },
         orderBy: { key: 'asc' },
       });
-      const generalLists = await loadGeneralLists(tx);
-      return medals.map((medal) => ({
-        ...medal,
-        title:
-          dailyMedals.find(({ key }) => key === medal.key)?.title ??
-          generalLists.find(({ medal: entry }) => entry.key === medal.key)
-            ?.medal.title,
-      }));
+      const lists = await loadGeneralLists(tx);
+      return { medals, lists };
     });
+  }
+
+  async achievements(userId: string) {
+    const { medals, lists } = await this.achievementSnapshot(userId);
+    return medals.map((medal) => ({
+      ...medal,
+      title:
+        dailyMedals.find(({ key }) => key === medal.key)?.title ??
+        lists.find(({ medal: entry }) => entry.key === medal.key)?.medal.title,
+    }));
+  }
+
+  async achievementCatalog(userId: string) {
+    const { medals, lists } = await this.achievementSnapshot(userId);
+    const earned = new Set(medals.map(({ key }) => key));
+    const catalog = [
+      {
+        key: 'FIRST_ACTIVITY',
+        title: 'Primeira atividade',
+        description: 'Conclua sua primeira atividade.',
+      },
+      {
+        key: 'FIRST_TRACK',
+        title: 'Primeira trilha',
+        description: 'Conclua todas as atividades de uma trilha.',
+      },
+      ...dailyMedals.map(({ key, title, target }) => ({
+        key,
+        title,
+        description:
+          target === 1
+            ? 'Conclua sua primeira missão diária.'
+            : `Conclua ${target} missões diárias no total.`,
+      })),
+      ...lists
+        .filter(({ goals, medal }) => goals.length > 0 || earned.has(medal.key))
+        .map(({ title, medal }) => ({
+          ...medal,
+          description: `Complete todos os desafios da lista “${title}”.`,
+        })),
+    ];
+    return catalog.map((entry) => ({
+      ...entry,
+      earned: earned.has(entry.key),
+    }));
   }
 }

@@ -673,6 +673,28 @@ test('catálogo editorial preserva o sorteio e exige permissão', async () => {
         ({ title }: { title?: string }) => title === 'Medalha editorial',
       ),
     );
+    const gallery = await (await request('achievements/catalog', 1)).json();
+    assert.equal(gallery.length, 11);
+    assert.deepEqual(
+      gallery.find(({ key }: { key: string }) => key === 'LIST_' + list.id),
+      {
+        key: 'LIST_' + list.id,
+        title: 'Medalha editorial',
+        description: 'Complete todos os desafios da lista “Lista editorial”.',
+        earned: true,
+      },
+    );
+    assert.deepEqual(
+      gallery.find(
+        ({ key }: { key: string }) => key === 'DAILY_HUNDRED_MISSIONS',
+      ),
+      {
+        key: 'DAILY_HUNDRED_MISSIONS',
+        title: 'Cem Missões',
+        description: 'Conclua 100 missões diárias no total.',
+        earned: false,
+      },
+    );
   } finally {
     await prisma.generalChallengeDefinition.deleteMany({
       where: { listKey: list.id },

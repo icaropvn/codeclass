@@ -628,8 +628,7 @@
 }
 .profile-person p,
 .profile-invite p,
-.profile-level p,
-.profile-empty-medals p {
+.profile-level p {
   margin: 4px 0 0;
   color: var(--muted);
   font-size: 0.94rem;
@@ -694,31 +693,50 @@
 .profile-section-heading {
   margin: 32px 0 16px;
 }
+.profile-detail-section {
+  margin-top: clamp(24px, 3vw, 36px);
+}
 .profile-medals {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(min(100%, clamp(155px, 14vw, 175px)), 1fr)
+  );
   gap: 16px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.profile-empty-medals {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 16px;
-  padding: 24px;
-  background: white;
+.profile-medal {
+  display: grid;
+  grid-template-rows: auto auto 1fr auto;
+  justify-items: center;
+  gap: 8px;
+  text-align: center;
+  background: #fff8e7;
+  border-color: #e8d4a2;
 }
-.profile-empty-medals > .icon {
-  color: var(--accent);
-  font-size: 1.4rem;
+.profile-medal img {
+  display: block;
+  max-width: 100%;
+  height: auto;
 }
-.profile-empty-medals > div {
-  flex: 1 1 200px;
-}
-.profile-empty-medals h3 {
+.profile-medal h3,
+.profile-medal p {
   margin: 0;
+  overflow-wrap: anywhere;
+}
+.profile-medal p {
+  font-size: 0.9rem;
+}
+.profile-medal[data-earned='false'] {
+  background: #f3f4f6;
+  border-color: #e3e5ea;
+  color: #5d616a;
+}
+.profile-medal[data-earned='false'] img {
+  filter: grayscale(1);
+  opacity: 0.65;
 }
 .profile-session-actions {
   margin-top: 24px;
@@ -1236,6 +1254,8 @@
 }
 .challenge-grid .info-card.challenge-complete {
   background: #fff5da;
+}
+.challenge-complete {
   color: #68645b;
 }
 .challenge-complete .daily-mission-icons span,
@@ -1246,7 +1266,7 @@
 .challenge-complete .challenge-goal progress {
   accent-color: #bd8b16;
 }
-.challenge-grid .challenge-complete .completion-badge {
+.challenge-complete .completion-badge {
   border-color: #e9cd80;
   background: #ffedb6;
   color: #795305;
@@ -1254,17 +1274,6 @@
 .challenge-pending {
   color: var(--muted);
   font-size: 0.87rem;
-}
-.achievement-card {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  border-color: #e0cfa8;
-  background: #fff3d4;
-}
-.achievement-card .icon {
-  color: #735004;
-  font-size: 1.35rem;
 }
 .feature-panels > .plan-overview {
   display: grid;
