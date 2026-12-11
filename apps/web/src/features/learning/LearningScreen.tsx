@@ -5,6 +5,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type CSSProperties,
 } from 'react';
 import { api, isAccessFailure } from '../../shared/api/client';
 import { useProgressSummary } from '../progress/useProgressSummary';
@@ -32,6 +33,8 @@ import { AssessmentsPanel } from '../assessments/AssessmentsPanel';
 import { PlanAccessLock } from '../plans/PlanAccessLock';
 import { ContentManagement } from '../content/ContentManagement';
 import { usePageNavigation } from '../../shared/navigation/usePageNavigation';
+import { SettingsScreen } from '../settings/SettingsScreen';
+import { useEditorPreferences } from '../settings/useEditorPreferences';
 import type { MouseEvent } from 'react';
 
 type TrackSummary = components['schemas']['TrackSummaryDto'];
@@ -72,6 +75,7 @@ export function LearningScreen() {
     null,
   );
   const [user, setUser] = useState<User | null>(null);
+  const { preferences, savePreferences } = useEditorPreferences(user?.id);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [profileError, setProfileError] = useState(false);
   const [profileRetry, setProfileRetry] = useState(0);
@@ -568,6 +572,10 @@ export function LearningScreen() {
     <div
       className={`app-shell${path === '/conta' && !user ? ' account-layout' : ''}${routeActivityId ? ' is-studying' : ''}`}
       data-navigation-theme={navigationTheme}
+      data-editor-theme={preferences.theme}
+      style={
+        { '--study-code-size': `${preferences.fontSize}px` } as CSSProperties
+      }
     >
       <a
         className="skip-link"
@@ -720,6 +728,16 @@ export function LearningScreen() {
             <Icon name="user" />
             {user ? 'Meu perfil' : 'Entrar'}
           </a>
+          {user && (
+            <a
+              href="/configuracoes"
+              aria-current={path === '/configuracoes' ? 'page' : undefined}
+              onClick={(event) => follow(event, '/configuracoes')}
+            >
+              <Icon name="settings" />
+              Configurações
+            </a>
+          )}
         </nav>
         {user && (
           <SidebarUser
@@ -861,6 +879,28 @@ export function LearningScreen() {
             }
           />
         </div>
+        {path === '/configuracoes' &&
+          (user ? (
+            <SettingsScreen
+              key={user.id}
+              email={user.email}
+              preferences={preferences}
+              onSave={savePreferences}
+              follow={follow}
+            />
+          ) : (
+            <section className="panel">
+              <h1>Configurações</h1>
+              <p>Entre para acessar suas preferências de estudo.</p>
+              <a
+                className="action action-primary"
+                href="/conta"
+                onClick={(event) => follow(event, '/conta')}
+              >
+                Entrar
+              </a>
+            </section>
+          ))}
         <div
           id="catalogo"
           className="catalog-section"
@@ -1190,6 +1230,7 @@ export function LearningScreen() {
                     <DraftEditor
                       key={`${activity.id}:${user.id}:${activityRevision}`}
                       activity={activity}
+                      preferences={preferences}
                       disabled={busy}
                       onDirtyChange={setDraftDirty}
                       onBusyChange={setDraftBusy}
@@ -1474,6 +1515,7 @@ export function LearningScreen() {
             '/provas',
             '/progresso',
             '/planos',
+            '/configuracoes',
           ].includes(path) && (
             <section className="panel">
               <h1>Página não encontrada</h1>

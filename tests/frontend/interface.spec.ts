@@ -104,6 +104,74 @@ async function mockApi(
   });
 }
 
+test('preferências de estudo persistem por conta e chegam ao editor de código', async ({
+  page,
+}) => {
+  await mockApi(page);
+  const endpoint = `**/api/tracks/${trackId}/activities/${activityId}`;
+  await page.route(endpoint, (route) =>
+    route.fulfill({
+      json: {
+        ...activity,
+        kind: 'CODING',
+        choiceOptions: null,
+        starterCode: 'int main(void) {}',
+      },
+    }),
+  );
+  await page.route(`${endpoint}/draft`, (route) =>
+    route.fulfill({ json: { sourceCode: null, version: null } }),
+  );
+  await page.route(`${endpoint}/submissions**`, (route) =>
+    route.fulfill({ json: { items: [], nextCursor: null } }),
+  );
+
+  await page.goto('/');
+  const settings = page
+    .getByRole('navigation', { name: 'Menu principal' })
+    .getByRole('link', { name: 'Configurações' });
+  await expect(settings.locator('xpath=preceding-sibling::a[1]')).toHaveText(
+    'Meu perfil',
+  );
+  await settings.click();
+  const theme = page.getByLabel('Tema do editor');
+  const size = page.getByLabel('Tamanho da fonte');
+  const preview = page.locator('.settings-preview pre');
+  await expect(theme).toHaveValue('light');
+  await expect(size).toHaveValue('14');
+  await theme.selectOption('dark');
+  await size.selectOption('18');
+  await expect(preview).toHaveCSS('font-size', '18px');
+  await expect(preview).toHaveCSS('background-color', 'rgb(23, 35, 65)');
+
+  await page.goto(`/trilhas/${trackId}/atividades/${activityId}`);
+  const editor = page.locator('.monaco-editor');
+  await expect(editor).toHaveClass(/\bvs-dark\b/);
+  await expect(editor.locator('.view-line').first()).toHaveCSS(
+    'font-size',
+    '18px',
+  );
+
+  await page.route('**/api/auth/me', (route) =>
+    route.fulfill({
+      json: {
+        id: activityId,
+        name: 'Outra conta',
+        email: 'outra@example.test',
+        canManageContent: false,
+      },
+    }),
+  );
+  await page.goto('/configuracoes');
+  await expect(page.getByText('outra@example.test')).toBeVisible();
+  await expect(theme).toHaveValue('light');
+  await expect(size).toHaveValue('14');
+  await page.unroute('**/api/auth/me');
+  await page.reload();
+  await expect(theme).toHaveValue('dark');
+  await expect(size).toHaveValue('18');
+});
+
 test('compila C no navegador com entrada, arquivo temporário e limite de tempo', async ({
   page,
 }) => {

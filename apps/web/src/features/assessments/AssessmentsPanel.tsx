@@ -488,6 +488,7 @@ export function AssessmentsPanel({
                   <label className="stacked-field">
                     Sua resposta em C
                     <textarea
+                      className="study-code"
                       rows={12}
                       maxLength={65536}
                       value={answer}
@@ -634,7 +635,12 @@ export function AssessmentsPanel({
                 ) : (
                   <label className="stacked-field" key={item.id}>
                     Código não salvo de {item.title}
-                    <textarea rows={8} readOnly value={drafts[item.id] ?? ''} />
+                    <textarea
+                      className="study-code"
+                      rows={8}
+                      readOnly
+                      value={drafts[item.id] ?? ''}
+                    />
                   </label>
                 ),
               )}

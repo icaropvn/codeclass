@@ -11,6 +11,7 @@ import 'monaco-editor/languages/definitions/cpp/register';
 import EditorWorker from 'monaco-editor/editor/editor.worker?worker';
 import { api } from '../../shared/api/client';
 import type { components } from '../../shared/api/schema';
+import type { EditorPreferences } from '../settings/useEditorPreferences';
 import { useActiveTime } from './useActiveTime';
 import { submissionMessages } from './submission-status';
 import {
@@ -30,6 +31,7 @@ type Submission = components['schemas']['SubmissionDto'];
 
 export default function DraftEditor({
   activity,
+  preferences,
   disabled,
   onDirtyChange,
   onBusyChange,
@@ -39,6 +41,7 @@ export default function DraftEditor({
   saveRef,
 }: {
   activity: Activity;
+  preferences: EditorPreferences;
   disabled: boolean;
   onDirtyChange: (dirty: boolean) => void;
   onBusyChange: (busy: boolean) => void;
@@ -361,10 +364,12 @@ export default function DraftEditor({
       <Editor
         height="300px"
         language="c"
+        theme={preferences.theme === 'dark' ? 'vs-dark' : 'vs'}
         value={code}
         loading={<p role="status">Carregando editor...</p>}
         options={{
           ariaLabel: 'Editor de código em C',
+          fontSize: preferences.fontSize,
           minimap: { enabled: false },
           readOnly: saving || submitting || disabled,
           automaticLayout: true,
