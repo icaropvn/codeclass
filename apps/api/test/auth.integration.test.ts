@@ -194,17 +194,22 @@ test('login aguarda troca de senha em andamento antes de criar sessão', async (
   const replacementHash = await hashPassword(newPassword);
   const connection = new Client({ connectionString: process.env.DATABASE_URL });
   await connection.connect();
-  let pending: ReturnType<AuthService['login']> | undefined;
+  let loginRejected: Promise<void> | undefined;
   try {
     await connection.query('BEGIN');
     await connection.query(
       'UPDATE "User" SET "passwordHash" = $1, "authVersion" = "authVersion" + 1 WHERE id = $2',
       [replacementHash, user.id],
     );
-    pending = new AuthService(prisma, {} as MailService).login(
-      temporaryEmail,
-      password,
+    loginRejected = assert.rejects(
+      new AuthService(prisma, {} as MailService).login(
+        temporaryEmail,
+        password,
+      ),
+      UnauthorizedException,
     );
+    // Observe assertion failures while the database connection releases the lock.
+    void loginRejected.catch(() => undefined);
     let waiting = false;
     for (let index = 0; index < 100 && !waiting; index++) {
       await connection.query('SELECT pg_stat_clear_snapshot()');
@@ -220,14 +225,14 @@ test('login aguarda troca de senha em andamento antes de criar sessão', async (
     }
     assert.ok(waiting, 'O login deve aguardar a troca de senha.');
     await connection.query('COMMIT');
-    await assert.rejects(pending, UnauthorizedException);
+    await loginRejected;
     assert.equal(
       await prisma.authSession.count({ where: { userId: user.id } }),
       0,
     );
   } finally {
     await connection.query('ROLLBACK');
-    if (pending) await pending.catch(() => undefined);
+    if (loginRejected) await loginRejected.catch(() => undefined);
     await connection.end();
     await prisma.user.deleteMany({ where: { id: user.id } });
   }
