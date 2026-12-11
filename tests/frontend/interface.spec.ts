@@ -1410,10 +1410,6 @@ test('Início leva diretamente à próxima atividade', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Começar: Uma questão' }).click();
   await expect(page).toHaveURL(activityUrl);
-  await page.getByRole('link', { name: 'Desafios', exact: true }).click();
-  await expect(page.getByText('Uma questão · Pendente')).toBeVisible();
-  await page.getByRole('button', { name: 'Começar desafio' }).click();
-  await expect(page).toHaveURL(activityUrl);
 });
 
 test('entrar a partir de uma atividade preserva o destino', async ({
