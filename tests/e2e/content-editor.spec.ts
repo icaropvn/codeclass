@@ -18,7 +18,7 @@ test('administrador edita, recupera conflito e restaura versões de rascunho', a
     '/api/content/activities',
     '/api/content/tracks',
     '/api/content/assessments',
-    '/api/content/challenges',
+    '/api/content/challenge-catalog',
     '/api/operations/status',
   ];
   await client.connect();

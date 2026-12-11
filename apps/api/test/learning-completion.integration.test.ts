@@ -610,85 +610,78 @@ test('prazo da prova é do servidor; resposta tardia recusada e encerramento rec
   }
 });
 
-test('desafios usam conclusões normais e respeitam período e acesso', async () => {
-  const input = {
-    title: 'Desafio',
-    published: true,
-    activityIds: [activityId],
-    startsAt: new Date(Date.now() - 60000).toISOString(),
-    endsAt: new Date(Date.now() + 60000).toISOString(),
+test('catálogo editorial preserva o sorteio e exige permissão', async () => {
+  const path = 'content/challenge-catalog';
+  const mission = {
+    title: 'Missao editorial',
+    activities: 1,
+    theory: 0,
+    choices: 0,
+    coding: 0,
   };
+  assert.equal((await request(path, 1)).status, 403);
+  assert.equal(
+    (await request(path + '/daily', 1, 'POST', mission)).status,
+    403,
+  );
   assert.equal(
     (
-      await request('content/challenges', 0, 'POST', {
-        ...input,
-        endsAt: input.startsAt,
+      await request(path + '/daily', 0, 'POST', {
+        ...mission,
+        startsAt: '2030-01-01',
       })
     ).status,
     400,
   );
-  const created = await request('content/challenges', 0, 'POST', input);
-  assert.equal(created.status, 201);
-  const challenge = await created.json();
+  const before = await (await request('challenges/journey', 1)).json();
+  const dailyResponse = await request(path + '/daily', 0, 'POST', mission);
+  assert.equal(dailyResponse.status, 201);
+  const daily = await dailyResponse.json();
+  const listResponse = await request(path + '/lists', 0, 'POST', {
+    title: 'Lista editorial',
+    description: '',
+    medalTitle: 'Medalha editorial',
+  });
+  assert.equal(listResponse.status, 201);
+  const list = await listResponse.json();
   try {
-    const rows = await (await request('challenges', 1)).json();
-    const listed = rows.find((r: { id: string }) => r.id === challenge.id);
-    assert.equal(listed.completed, 1);
-    assert.deepEqual(
-      listed.activities.map(
-        ({
-          id,
-          trackId: track,
-          completed,
-        }: {
-          id: string;
-          trackId: string;
-          completed: boolean;
-        }) => ({ id, track, completed }),
-      ),
-      [{ id: activityId, track: trackId, completed: true }],
-    );
-    await prisma.user.update({
-      where: { id: users[1] },
-      data: { studentTestActive: false },
+    const goal = await request(path + '/goals', 0, 'POST', {
+      title: 'Uma atividade',
+      listKey: list.id,
+      metric: 'activities',
+      target: 1,
     });
+    assert.equal(goal.status, 201);
+    const catalog = await (await request(path, 0)).json();
+    assert.ok(
+      catalog.daily.some(({ key }: { key: string }) => key === daily.id),
+    );
     assert.equal(
-      (await (await request('challenges', 1)).json()).some(
-        (r: { id: string }) => r.id === challenge.id,
+      catalog.lists.find(({ key }: { key: string }) => key === list.id).goals
+        .length,
+      1,
+    );
+    const after = await (await request('challenges/journey', 1)).json();
+    assert.deepEqual(after.daily, before.daily);
+    const configured = after.general.find(
+      ({ key }: { key: string }) => key === list.id,
+    );
+    assert.equal(configured.medal.earned, true);
+    const medals = await (await request('achievements', 1)).json();
+    assert.ok(
+      medals.some(
+        ({ title }: { title?: string }) => title === 'Medalha editorial',
       ),
-      false,
-    );
-    await prisma.user.update({
-      where: { id: users[1] },
-      data: { studentTestActive: true },
-    });
-    assert.equal(
-      (
-        await request(`content/challenges/${challenge.id}`, 0, 'PUT', {
-          ...input,
-          expectedRevision: 0,
-        })
-      ).status,
-      400,
-    );
-    assert.equal(
-      (
-        await request(`content/challenges/${challenge.id}`, 0, 'PUT', {
-          ...input,
-          expectedRevision: 1,
-          endsAt: new Date(Date.now() - 1000).toISOString(),
-        })
-      ).status,
-      200,
-    );
-    assert.equal(
-      (await (await request('challenges', 1)).json()).some(
-        (r: { id: string }) => r.id === challenge.id,
-      ),
-      false,
     );
   } finally {
-    await prisma.challenge.delete({ where: { id: challenge.id } });
+    await prisma.generalChallengeDefinition.deleteMany({
+      where: { listKey: list.id },
+    });
+    await prisma.generalChallengeList.delete({ where: { id: list.id } });
+    await prisma.dailyMissionDefinition.delete({ where: { id: daily.id } });
+    await prisma.userAchievement.deleteMany({
+      where: { key: 'LIST_' + list.id },
+    });
   }
 });
 

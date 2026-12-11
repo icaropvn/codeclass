@@ -41,6 +41,7 @@ export class PlansService {
     if (billingEnabled()) {
       const subscription = await db.subscription.findUnique({
         where: { userId },
+        select: { status: true, validUntil: true, plan: true },
       });
       if (
         subscription &&

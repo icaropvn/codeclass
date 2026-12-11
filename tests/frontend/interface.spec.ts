@@ -75,7 +75,6 @@ async function mockApi(page: Page, canManageContent = false) {
       '/api/progress/tracks/completion': [],
       '/api/progress/streak': { days: 0 },
       '/api/progress/history': { items: [], nextCursor: null },
-      '/api/challenges': [],
       '/api/achievements': [],
       '/api/assessment-runs': [],
       '/api/assessments': [
@@ -490,8 +489,8 @@ test('gestão editorial preserva o formulário em conflito e envia a revisão co
   await page.route('**/api/content/assessments', (route) =>
     route.fulfill({ json: [] }),
   );
-  await page.route('**/api/content/challenges', (route) =>
-    route.fulfill({ json: [] }),
+  await page.route('**/api/content/challenge-catalog', (route) =>
+    route.fulfill({ json: { daily: [], lists: [] } }),
   );
   const requests: { expectedRevision: number; title: string }[] = [];
   await page.route(`**/api/content/tracks/${trackId}`, async (route) => {
@@ -1395,27 +1394,11 @@ test('cartão seleciona o plano de teste e indica o plano atual', async ({
   expect(selectedPlan).toBe('ACADEMICO');
 });
 
-test('Início e Desafios levam diretamente à próxima atividade', async ({
-  page,
-}) => {
+test('Início leva diretamente à próxima atividade', async ({ page }) => {
   await mockApi(page);
   const nextActivity = { id: activityId, title: activity.title };
   await page.route('**/api/tracks', (route) =>
     route.fulfill({ json: [{ ...track, nextActivity }] }),
-  );
-  await page.route('**/api/challenges', (route) =>
-    route.fulfill({
-      json: [
-        {
-          id: assessmentId,
-          title: 'Desafio de C',
-          endsAt: '2035-01-01T00:00:00.000Z',
-          completed: 0,
-          activityIds: [activityId],
-          activities: [{ ...nextActivity, trackId, completed: false }],
-        },
-      ],
-    }),
   );
   const activityUrl = new RegExp(
     `/trilhas/${trackId}/atividades/${activityId}$`,

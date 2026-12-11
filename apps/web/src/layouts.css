@@ -285,38 +285,6 @@
 .home-track-actions .action-primary {
   text-align: start;
 }
-.home-challenges {
-  border: 1px solid var(--line);
-  border-radius: var(--surface-radius);
-  background: white;
-  box-shadow: var(--surface-shadow);
-}
-.home-challenge {
-  display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(120px, 0.65fr);
-  align-items: center;
-  gap: 24px;
-  padding: 20px;
-}
-.home-challenge + .home-challenge {
-  border-top: 1px solid var(--line);
-}
-.home-challenge h3,
-.home-challenge p {
-  margin: 0;
-}
-.home-challenge p,
-.home-challenge span {
-  color: var(--muted);
-  font-size: 0.85rem;
-}
-.home-challenge progress {
-  display: block;
-  width: 100%;
-  height: 6px;
-  margin-top: 7px;
-  accent-color: var(--accent);
-}
 .trail-controls {
   display: flex;
   margin: 32px 0 24px;
@@ -922,10 +890,6 @@
   .home-track img {
     max-width: 152px;
   }
-  .home-challenge {
-    grid-template-columns: 1fr;
-    gap: 12px;
-  }
   .section-heading {
     flex-direction: row;
     align-items: baseline;
@@ -1099,16 +1063,96 @@
   background: transparent;
   box-shadow: none;
 }
-.challenges-panel .panel-heading {
-  margin-bottom: 24px;
-}
-.challenges-panel .panel-kicker,
-.challenges-panel .panel-icon {
-  display: none;
-}
-.progress-panel > h2,
-.challenges-panel .panel-heading h2 {
+.progress-panel > h2 {
   font-size: clamp(1.55rem, 2vw, 2rem);
+}
+.challenge-section {
+  margin-bottom: 28px;
+  padding: clamp(16px, 3vw, 24px);
+  border: 1px solid var(--line);
+  border-radius: var(--surface-radius);
+  background: white;
+}
+.challenge-section-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.challenge-section-heading h2,
+.challenge-countdown {
+  margin: 0;
+}
+.challenge-countdown,
+.challenge-list-goals small {
+  color: var(--muted);
+}
+.challenge-countdown strong {
+  font-variant-numeric: tabular-nums;
+}
+.challenge-goal {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  margin-block: 8px;
+}
+.challenge-goal progress {
+  width: 100%;
+}
+.daily-mission-icons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.daily-mission-icons span {
+  display: grid;
+  place-items: center;
+  padding: 10px;
+  border-radius: 8px;
+  color: var(--accent);
+  background: #cbd8f1;
+}
+.daily-mission-icons .icon {
+  width: 24px;
+  height: 24px;
+}
+.challenge-xp {
+  color: var(--accent);
+  font-size: 0.87rem;
+  font-weight: 650;
+}
+.challenge-list + .challenge-list {
+  margin-top: 12px;
+}
+.challenge-list summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.challenge-list summary::before {
+  content: '+';
+  font-weight: 650;
+}
+.challenge-list[open] summary::before {
+  content: '−';
+}
+.challenge-list-tag {
+  justify-self: end;
+  border-radius: 6px;
+  padding: 3px 7px;
+  background: #fff0c8;
+  color: #735004;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+.challenge-list-goals > li {
+  padding-block: 10px;
+  border-top: 1px solid var(--line);
 }
 .progress-metrics {
   display: grid;
@@ -1151,8 +1195,7 @@
   border-radius: 10px;
   background: white;
 }
-.progress-panel h3,
-.challenges-panel > h3 {
+.progress-panel h3 {
   font-size: 1.45rem;
 }
 .track-metrics {
@@ -1168,32 +1211,49 @@
   height: 12px;
   margin-top: 3px;
 }
-.challenges-panel .challenge-grid {
+.cards-grid.challenge-grid {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
   gap: 16px;
 }
-.challenges-panel .challenge-grid .info-card {
+.challenge-grid .info-card {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
+  gap: 8px;
   padding: 24px;
+  border: 0;
+  background: #ebebeb;
+  text-align: center;
 }
-.challenge-grid .info-card h4 {
-  margin: 12px 0;
-}
-.challenge-grid .info-card small {
-  padding: 3px 7px;
-  border-radius: 4px;
-  background: #fff0c8;
-  color: #735004;
+.challenge-grid .info-card h3 {
+  margin: 0;
+  font-size: 1.3rem;
 }
 .challenge-grid .info-card progress {
   width: 100%;
   height: 8px;
   margin-top: auto;
 }
-.challenge-grid .challenge-complete {
-  background: #f0f3ec;
+.challenge-grid .info-card.challenge-complete {
+  background: #fff5da;
+  color: #68645b;
+}
+.challenge-complete .daily-mission-icons span,
+.challenge-complete .challenge-xp {
+  background: transparent;
+  color: #886007;
+}
+.challenge-complete .challenge-goal progress {
+  accent-color: #bd8b16;
+}
+.challenge-grid .challenge-complete .completion-badge {
+  border-color: #e9cd80;
+  background: #ffedb6;
+  color: #795305;
+}
+.challenge-pending {
+  color: var(--muted);
+  font-size: 0.87rem;
 }
 .achievement-card {
   display: flex;
@@ -1205,9 +1265,6 @@
 .achievement-card .icon {
   color: #735004;
   font-size: 1.35rem;
-}
-.challenges-panel .challenge-grid h4 {
-  font-size: 1.4rem;
 }
 .feature-panels > .plan-overview {
   display: grid;

@@ -2,10 +2,38 @@ import { useEffect, useState } from 'react';
 import { api } from '../../shared/api/client';
 import type { components } from '../../shared/api/schema';
 import { artForTrack } from '../learning/track-art';
+import { DailyMissionCards } from '../assessments/ChallengeJourney';
+import { useChallengeJourney } from '../assessments/useChallengeJourney';
 
 type Track = components['schemas']['TrackSummaryDto'];
-type Challenge = components['schemas']['ChallengeResultDto'];
 type TrackProgress = components['schemas']['TrackCompletionDto'];
+
+function HomeDailyMissions({
+  revision,
+  onProgressChanged,
+}: {
+  revision: number;
+  onProgressChanged: () => void;
+}) {
+  const { loaded, error, retry } = useChallengeJourney(
+    revision,
+    onProgressChanged,
+  );
+  return (
+    <>
+      {error && (
+        <p role="alert">
+          Não foi possível carregar as missões diárias.{' '}
+          <button type="button" onClick={retry}>
+            Tentar novamente
+          </button>
+        </p>
+      )}
+      {!loaded && !error && <p role="status">Carregando missões diárias...</p>}
+      {loaded && <DailyMissionCards missions={loaded.journey.daily} />}
+    </>
+  );
+}
 
 export function HomeDashboard({
   signedIn,
@@ -14,6 +42,7 @@ export function HomeDashboard({
   onOpenTrack,
   onOpenActivity,
   onOpenChallenges,
+  onProgressChanged,
   onOpenTracks,
 }: {
   signedIn: boolean;
@@ -22,12 +51,11 @@ export function HomeDashboard({
   onOpenTrack: (id: string) => void;
   onOpenActivity: (trackId: string, activityId: string) => void;
   onOpenChallenges: () => void;
+  onProgressChanged: () => void;
   onOpenTracks: () => void;
 }) {
   const [tracks, setTracks] = useState<Track[] | null>(null);
-  const [challenges, setChallenges] = useState<Challenge[] | null>(null);
   const [tracksError, setTracksError] = useState(false);
-  const [challengeError, setChallengeError] = useState(false);
   const [retry, setRetry] = useState(0);
 
   useEffect(() => {
@@ -44,24 +72,10 @@ export function HomeDashboard({
       .catch(() => {
         if (active) setTracksError(true);
       });
-    if (signedIn) {
-      void api
-        .GET('/api/challenges')
-        .then(({ data, response }) => {
-          if (!response.ok || !data) throw new Error();
-          if (active) {
-            setChallenges(data);
-            setChallengeError(false);
-          }
-        })
-        .catch(() => {
-          if (active) setChallengeError(true);
-        });
-    }
     return () => {
       active = false;
     };
-  }, [signedIn, revision, retry]);
+  }, [revision, retry]);
 
   const inProgress = new Set(
     progress
@@ -175,42 +189,10 @@ export function HomeDashboard({
               Ver desafios
             </button>
           </div>
-          {challengeError ? (
-            <p role="alert">
-              Não foi possível carregar os desafios.{' '}
-              <button onClick={() => setRetry((n) => n + 1)}>
-                Tentar novamente
-              </button>
-            </p>
-          ) : !challenges ? (
-            <p role="status">Carregando desafios...</p>
-          ) : challenges.length === 0 ? (
-            <p>Nenhum desafio disponível no momento.</p>
-          ) : (
-            <div className="home-challenges">
-              {challenges.slice(0, 3).map((challenge) => (
-                <article className="home-challenge" key={challenge.id}>
-                  <div>
-                    <h3>{challenge.title}</h3>
-                    <p>
-                      Até {new Date(challenge.endsAt).toLocaleString('pt-BR')}
-                    </p>
-                  </div>
-                  <div>
-                    <span>
-                      {challenge.completed} de {challenge.activityIds.length}{' '}
-                      atividades concluídas
-                    </span>
-                    <progress
-                      value={challenge.completed}
-                      max={challenge.activityIds.length || 1}
-                      aria-label={`Progresso em ${challenge.title}`}
-                    />
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
+          <HomeDailyMissions
+            revision={revision}
+            onProgressChanged={onProgressChanged}
+          />
         </section>
       )}
     </div>

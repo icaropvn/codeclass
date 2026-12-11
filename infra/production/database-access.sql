@@ -32,9 +32,20 @@ GRANT SELECT (id, "submissionId") ON public."AssessmentRunItem" TO codeclass_wor
 -- Locking a user row for reward settlement requires UPDATE privilege on
 -- a column. Keep it limited to the identifier used in that lock.
 GRANT SELECT (id), UPDATE (id) ON public."User" TO codeclass_worker;
-GRANT SELECT (id, "trackId", published) ON public."Activity" TO codeclass_worker;
+GRANT SELECT ("academicTestActive", "studentTestActive") ON public."User" TO codeclass_worker;
+GRANT SELECT (id, "trackId", published, kind, position) ON public."Activity" TO codeclass_worker;
 GRANT SELECT (id, published) ON public."LearningTrack" TO codeclass_worker;
+GRANT SELECT (slug) ON public."LearningTrack" TO codeclass_worker;
+GRANT SELECT ("userId", status, "validUntil", plan) ON public."Subscription" TO codeclass_worker;
+GRANT SELECT (id, "archivedAt") ON public."Classroom" TO codeclass_worker;
+GRANT SELECT (id, "classroomId", "userId") ON public."ClassroomMember" TO codeclass_worker;
+GRANT SELECT (id, "activityId", "classroomId") ON public."ClassroomAssignment" TO codeclass_worker;
 GRANT SELECT, INSERT ON public."ActivityCompletion", public."UserAchievement" TO codeclass_worker;
+GRANT SELECT, INSERT ON public."DailyChallengeDay" TO codeclass_worker;
+GRANT INSERT ON public."ChallengeXpAward" TO codeclass_worker;
+GRANT SELECT ON public."DailyMissionDefinition", public."GeneralChallengeList",
+  public."GeneralChallengeDefinition" TO codeclass_worker;
+GRANT UPDATE ("codingIds", "completedKeys") ON public."DailyChallengeDay" TO codeclass_worker;
 GRANT SELECT ("userId", "activityId"), DELETE ON public."ActivityTimeSession" TO codeclass_worker;
 GRANT SELECT, INSERT, UPDATE ON public."WorkerHeartbeat" TO codeclass_worker;
 

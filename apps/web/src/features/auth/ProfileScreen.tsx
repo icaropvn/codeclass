@@ -242,7 +242,9 @@ export function ProfileScreen({
               <li className="info-card achievement-card" key={medal.key}>
                 <Icon name="medal" />
                 <div>
-                  <h3>{achievementNames[medal.key] ?? medal.key}</h3>
+                  <h3>
+                    {medal.title ?? achievementNames[medal.key] ?? medal.key}
+                  </h3>
                   <p>
                     Conquistada em{' '}
                     {new Date(medal.awardedAt).toLocaleDateString('pt-BR')}.

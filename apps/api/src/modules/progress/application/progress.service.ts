@@ -1,4 +1,8 @@
 import { awardAchievements } from '../../assessments/achievements';
+import {
+  challengeDay,
+  recordDailyActivity,
+} from '../../assessments/daily-challenges';
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../../platform/database/prisma.service';
 import { validateTimeZone } from '../../../platform/time-zone';
@@ -14,13 +18,22 @@ export class ProgressService {
   ) {}
 
   async summary(userId: string) {
-    const aggregate = await this.prisma.activityCompletion.aggregate({
-      where: { userId },
-      _sum: { xp: true, points: true },
-      _avg: { activeTimeMs: true },
-      _count: { _all: true, activeTimeMs: true },
-    });
-    const xp = aggregate._sum.xp ?? 0;
+    const [aggregate, rewards] = await this.prisma.$transaction(
+      [
+        this.prisma.activityCompletion.aggregate({
+          where: { userId },
+          _sum: { xp: true, points: true },
+          _avg: { activeTimeMs: true },
+          _count: { _all: true, activeTimeMs: true },
+        }),
+        this.prisma.challengeXpAward.aggregate({
+          where: { userId },
+          _sum: { xp: true },
+        }),
+      ],
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+    const xp = (aggregate._sum.xp ?? 0) + (rewards._sum.xp ?? 0);
     return {
       xp,
       points: aggregate._sum.points ?? 0,
@@ -152,7 +165,12 @@ export class ProgressService {
         track: { published: true },
         ...(theoryOnly ? { kind: 'THEORY' } : {}),
       },
-      select: { id: true, title: true, track: { select: { title: true } } },
+      select: {
+        id: true,
+        title: true,
+        kind: true,
+        track: { select: { title: true } },
+      },
     });
     if (!activity) throw new NotFoundException('Atividade não encontrada.');
     return activity;
@@ -161,12 +179,28 @@ export class ProgressService {
   async activity(userId: string, trackId: string, activityId: string) {
     return this.access.transaction(
       async (tx) => {
-        await this.requireActivity(userId, trackId, activityId, false, tx);
+        const activity = await this.requireActivity(
+          userId,
+          trackId,
+          activityId,
+          false,
+          tx,
+        );
         const completion = await tx.activityCompletion.findUnique({
           where: { userId_activityId: { userId, activityId } },
           select: { id: true },
         });
-        return { completed: completion !== null };
+        if (!completion || activity.kind !== 'THEORY')
+          return { completed: completion !== null };
+        const { day } = await challengeDay(tx, new Date());
+        const daily = await tx.dailyChallengeDay.findUnique({
+          where: { userId_day: { userId, day } },
+          select: { theoryIds: true },
+        });
+        return {
+          completed: true,
+          reviewedToday: daily?.theoryIds.includes(activityId) ?? false,
+        };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
@@ -196,8 +230,15 @@ export class ProgressService {
           ],
           skipDuplicates: true,
         });
+        await recordDailyActivity(
+          tx,
+          this.access,
+          userId,
+          activityId,
+          'THEORY',
+        );
         await awardAchievements(tx, userId);
-        return { completed: true };
+        return { completed: true, reviewedToday: true };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     );

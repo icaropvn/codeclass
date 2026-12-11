@@ -1,4 +1,7 @@
 import { awardAchievements } from '../../assessments/achievements';
+import { recordDailyActivity } from '../../assessments/daily-challenges';
+import { ContentAccessService } from '../../plans/application/content-access.service';
+import { PlansService } from '../../plans/application/plans.service';
 import { randomUUID } from 'node:crypto';
 import {
   Prisma,
@@ -74,11 +77,14 @@ class LeaseLostError extends Error {}
 
 export class GradingWorker {
   private readonly capacity = gradingCapacity();
+  private readonly access: ContentAccessService;
   constructor(
     private readonly prisma: PrismaService,
     private readonly executor: CodeExecutor | SynchronousCodeExecutor,
     private readonly now: () => Date = () => new Date(),
-  ) {}
+  ) {
+    this.access = new ContentAccessService(prisma, new PlansService(prisma));
+  }
 
   private async admitAssessment() {
     const waiting = await this.prisma.submission.findFirst({
@@ -245,6 +251,14 @@ export class GradingWorker {
         await tx.activityTimeSession.deleteMany({
           where: { userId, activityId },
         });
+        await recordDailyActivity(
+          tx,
+          this.access,
+          userId,
+          activityId,
+          'CODING',
+          this.now(),
+        );
         await awardAchievements(tx, userId);
       }
     });

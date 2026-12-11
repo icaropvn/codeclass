@@ -122,6 +122,8 @@ model User {
   archivedCompletions    ClassroomArchivedCompletion[]
   archivedAttempts       ClassroomArchivedAttempt[]
   achievements UserAchievement[]
+  dailyChallengeDays DailyChallengeDay[]
+  challengeXpAwards ChallengeXpAward[]
   assessmentRuns AssessmentRun[]
   subscription Subscription?
   createdAt              DateTime      @default(now())
@@ -340,6 +342,54 @@ model UserAchievement {
   awardedAt DateTime @default(now())
   @@id([userId, key])
 }
+model DailyChallengeDay {
+  userId String @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  day String @db.VarChar(10)
+  missionKeys String[]
+  completedKeys String[] @default([])
+  theoryIds String[] @default([]) @db.Uuid
+  choiceIds String[] @default([]) @db.Uuid
+  codingIds String[] @default([]) @db.Uuid
+
+  @@id([userId, day])
+}
+
+model ChallengeXpAward {
+  userId String @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  key String @db.VarChar(100)
+  xp Int
+
+  @@id([userId, key])
+}
+
+model DailyMissionDefinition {
+  id String @id @default(uuid()) @db.Uuid
+  title String @db.VarChar(200)
+  activities Int @default(0)
+  theory Int @default(0)
+  choices Int @default(0)
+  coding Int @default(0)
+}
+
+model GeneralChallengeList {
+  id String @id @default(uuid()) @db.Uuid
+  title String @db.VarChar(200)
+  description String @db.VarChar(500)
+  medalTitle String @db.VarChar(200)
+}
+
+model GeneralChallengeDefinition {
+  id String @id @default(uuid()) @db.Uuid
+  listKey String @db.VarChar(36)
+  title String @db.VarChar(200)
+  metric String @db.VarChar(32)
+  target Int
+
+  @@index([listKey])
+}
+
 model Challenge {
   id String @id @default(uuid()) @db.Uuid
   title String @db.VarChar(200)

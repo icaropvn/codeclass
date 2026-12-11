@@ -1,4 +1,5 @@
 import type { Prisma } from '../../generated/prisma/client';
+import { generalChallengeProgress } from './general-challenges';
 export async function awardAchievements(
   tx: Prisma.TransactionClient,
   userId: string,
@@ -25,4 +26,5 @@ export async function awardAchievements(
       data: [{ userId, key: 'FIRST_TRACK', awardedAt: tracks[0].completedAt }],
       skipDuplicates: true,
     });
+  await generalChallengeProgress(tx, userId);
 }

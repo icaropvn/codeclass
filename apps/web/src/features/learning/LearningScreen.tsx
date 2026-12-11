@@ -773,6 +773,7 @@ export function LearningScreen() {
             onOpenActivity={openHistoryActivity}
             onOpenTracks={() => void navigate('/trilhas')}
             onOpenChallenges={() => void navigate('/desafios')}
+            onProgressChanged={onProgressChanged}
           />
         )}
         {path === '/conta' && !user && (
@@ -1285,12 +1286,16 @@ export function LearningScreen() {
         {user && path === '/desafios' && (
           <div id="desafios" className="feature-panels" tabIndex={-1}>
             <header className="page-welcome">
-              <h1>Desafios</h1>
+              <h1 id="challenges-heading">Desafios</h1>
+              <p>
+                Complete missões diárias, avance nas listas e conquiste
+                medalhas.
+              </p>
             </header>
             <ChallengesPanel
               key={`challenges:${user.id}`}
               revision={progressRevision}
-              onOpenActivity={openHistoryActivity}
+              onProgressChanged={onProgressChanged}
               onOpenTracks={() => void navigate('/trilhas')}
             />
           </div>

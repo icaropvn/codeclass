@@ -5,7 +5,6 @@ import {
   ArrayUnique,
   IsArray,
   IsBoolean,
-  IsDateString,
   IsInt,
   IsOptional,
   IsString,
@@ -38,14 +37,6 @@ export class AssessmentWriteDto extends SelectionDto {
   @Max(10800)
   durationSeconds!: number;
 }
-export class ChallengeWriteDto extends SelectionDto {
-  @ApiProperty({ format: 'date-time' })
-  @IsDateString({ strict: true })
-  startsAt!: string;
-  @ApiProperty({ format: 'date-time' })
-  @IsDateString({ strict: true })
-  endsAt!: string;
-}
 export class RunAnswerDto {
   @ApiProperty({
     maxLength: 65536,
@@ -67,29 +58,10 @@ export class ManagedAssessmentDto extends AssessmentSummaryDto {
   @ApiProperty() published!: boolean;
   @ApiProperty({ type: [String] }) activityIds!: string[];
 }
-export class ManagedChallengeDto extends SelectionResultDto {
-  @ApiProperty() published!: boolean;
-  @ApiProperty() startsAt!: Date;
-  @ApiProperty() endsAt!: Date;
-  @ApiProperty({ type: [String] }) activityIds!: string[];
-}
-class ChallengeActivityResultDto {
-  @ApiProperty({ format: 'uuid' }) id!: string;
-  @ApiProperty({ format: 'uuid' }) trackId!: string;
-  @ApiProperty() title!: string;
-  @ApiProperty() completed!: boolean;
-}
-export class ChallengeResultDto extends SelectionResultDto {
-  @ApiProperty() startsAt!: Date;
-  @ApiProperty() endsAt!: Date;
-  @ApiProperty() completed!: number;
-  @ApiProperty({ type: [ChallengeActivityResultDto], required: false })
-  activities?: ChallengeActivityResultDto[];
-  @ApiProperty({ type: [String] }) activityIds!: string[];
-}
 export class AchievementDto {
   @ApiProperty() key!: string;
   @ApiProperty() awardedAt!: Date;
+  @ApiProperty({ required: false }) title?: string;
 }
 export class RunItemDto {
   @ApiProperty() id!: string;

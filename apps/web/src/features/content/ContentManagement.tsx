@@ -1,5 +1,11 @@
 import { useEffect, useLayoutEffect, useState, type FormEvent } from 'react';
 import { api } from '../../shared/api/client';
+import {
+  ChallengeCatalogFields,
+  type CatalogEditor,
+  type EditorialChallengeCatalog,
+  saveChallengeCatalog,
+} from './ChallengeCatalogFields';
 import { Icon } from '../../shared/ui/Icon';
 import { useVisibleLoad } from '../../shared/ui/useVisibleLoad';
 import type { components } from '../../shared/api/schema';
@@ -7,16 +13,10 @@ import type { components } from '../../shared/api/schema';
 type Track = components['schemas']['ManagedTrackDto'];
 type ActivityTrack = components['schemas']['ContentTrackDto'];
 type Assessment = components['schemas']['ManagedAssessmentDto'];
-type Challenge = components['schemas']['ManagedChallengeDto'];
 type Editor =
   | { kind: 'track'; item: Track | null }
   | { kind: 'assessment'; item: Assessment | null }
-  | { kind: 'challenge'; item: Challenge | null };
-function localDate(value: string) {
-  const date = new Date(value);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
+  | CatalogEditor;
 
 export function ContentManagement({
   onDirtyChange,
@@ -28,7 +28,8 @@ export function ContentManagement({
   const [tracks, setTracks] = useState<Track[] | null>(null);
   const [activityTracks, setActivityTracks] = useState<ActivityTrack[]>([]);
   const [assessments, setAssessments] = useState<Assessment[]>([]);
-  const [challenges, setChallenges] = useState<Challenge[]>([]);
+  const [challengeCatalog, setChallengeCatalog] =
+    useState<EditorialChallengeCatalog | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [dirty, setDirty] = useState(false);
@@ -48,7 +49,7 @@ export function ContentManagement({
       api.GET('/api/content/tracks'),
       api.GET('/api/content/activities'),
       api.GET('/api/content/assessments'),
-      api.GET('/api/content/challenges'),
+      api.GET('/api/content/challenge-catalog'),
     ]);
     if (
       !a.response.ok ||
@@ -64,7 +65,7 @@ export function ContentManagement({
     setTracks(a.data);
     setActivityTracks(b.data);
     setAssessments(c.data);
-    setChallenges(d.data);
+    setChallengeCatalog(d.data);
   }
   async function load() {
     if (
@@ -94,7 +95,9 @@ export function ContentManagement({
     )
       return;
     setEditor(next);
-    setSelected(next.kind === 'track' ? [] : (next.item?.activityIds ?? []));
+    setSelected(
+      next.kind === 'assessment' ? (next.item?.activityIds ?? []) : [],
+    );
     setDirty(false);
     setError('');
     setMessage('');
@@ -141,20 +144,7 @@ export function ContentManagement({
           : await api.POST('/api/content/assessments', { body });
         if (!result.response.ok) throw new Error();
       } else {
-        const body = {
-          title: text('title'),
-          activityIds: selected,
-          published: form.has('published'),
-          startsAt: new Date(text('startsAt')).toISOString(),
-          endsAt: new Date(text('endsAt')).toISOString(),
-        };
-        const result = editor.item
-          ? await api.PUT('/api/content/challenges/{id}', {
-              params: { path: { id: editor.item.id } },
-              body: { ...body, expectedRevision: editor.item.revision },
-            })
-          : await api.POST('/api/content/challenges', { body });
-        if (!result.response.ok) throw new Error();
+        await saveChallengeCatalog(editor.kind, form);
       }
       setEditor(null);
       setDirty(false);
@@ -228,28 +218,40 @@ export function ContentManagement({
             </div>
             <div className="info-card">
               <h3>Desafios</h3>
-              <button
-                disabled={busy}
-                onClick={() => open({ kind: 'challenge', item: null })}
-              >
-                Novo desafio
-              </button>
-              {challenges.length === 0 ? (
-                <p>Nenhum desafio.</p>
-              ) : (
-                <ul>
-                  {challenges.map((item) => (
-                    <li key={item.id}>
-                      <button
-                        disabled={busy}
-                        onClick={() => open({ kind: 'challenge', item })}
-                      >
-                        {item.title}
-                      </button>{' '}
-                      {!item.published && '(rascunho)'}
-                    </li>
-                  ))}
-                </ul>
+              <div className="button-row">
+                <button disabled={busy} onClick={() => open({ kind: 'daily' })}>
+                  Nova miss?o di?ria
+                </button>
+                <button disabled={busy} onClick={() => open({ kind: 'list' })}>
+                  Nova lista
+                </button>
+                <button disabled={busy} onClick={() => open({ kind: 'goal' })}>
+                  Novo desafio em lista
+                </button>
+              </div>
+              {challengeCatalog && (
+                <>
+                  <details>
+                    <summary>
+                      Miss?es no sorteio ({challengeCatalog.daily.length})
+                    </summary>
+                    <ul>
+                      {challengeCatalog.daily.map(({ key, title }) => (
+                        <li key={key}>{title}</li>
+                      ))}
+                    </ul>
+                  </details>
+                  <details>
+                    <summary>Listas ({challengeCatalog.lists.length})</summary>
+                    <ul>
+                      {challengeCatalog.lists.map(({ key, title, goals }) => (
+                        <li key={key}>
+                          {title} ({goals.length})
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                </>
               )}
             </div>
             <div className="info-card">
@@ -281,18 +283,19 @@ export function ContentManagement({
           </div>
           {editor && (
             <form
-              key={`${editor.kind}:${editor.item?.id ?? 'new'}`}
+              key={`${editor.kind}:${('item' in editor ? editor.item?.id : null) ?? 'new'}`}
               className="editorial-form"
               onSubmit={(event) => void save(event)}
               onChange={() => setDirty(true)}
             >
               <h3>
-                {editor.item ? 'Editar' : 'Criar'}{' '}
-                {editor.kind === 'track'
-                  ? 'trilha'
-                  : editor.kind === 'assessment'
-                    ? 'prova'
-                    : 'desafio'}
+                {'item' in editor
+                  ? `${editor.item ? 'Editar' : 'Criar'} ${editor.kind === 'track' ? 'trilha' : 'prova'}`
+                  : {
+                      daily: 'Nova miss?o di?ria',
+                      list: 'Nova lista de desafios',
+                      goal: 'Novo desafio em lista',
+                    }[editor.kind]}
               </h3>
               <label className="stacked-field">
                 Título
@@ -300,7 +303,9 @@ export function ContentManagement({
                   name="title"
                   required
                   maxLength={editor.kind === 'track' ? 100 : 200}
-                  defaultValue={editor.item?.title ?? ''}
+                  defaultValue={
+                    'item' in editor ? (editor.item?.title ?? '') : ''
+                  }
                 />
               </label>
               {editor.kind === 'track' && (
@@ -369,33 +374,13 @@ export function ContentManagement({
                   />
                 </label>
               )}
-              {editor.kind === 'challenge' && (
-                <>
-                  <label className="stacked-field">
-                    Início no horário local
-                    <input
-                      type="datetime-local"
-                      name="startsAt"
-                      required
-                      defaultValue={
-                        editor.item ? localDate(editor.item.startsAt) : ''
-                      }
-                    />
-                  </label>
-                  <label className="stacked-field">
-                    Fim no horário local
-                    <input
-                      type="datetime-local"
-                      name="endsAt"
-                      required
-                      defaultValue={
-                        editor.item ? localDate(editor.item.endsAt) : ''
-                      }
-                    />
-                  </label>
-                </>
+              {!('item' in editor) && challengeCatalog && (
+                <ChallengeCatalogFields
+                  kind={editor.kind}
+                  lists={challengeCatalog.lists}
+                />
               )}
-              {editor.kind !== 'track' && (
+              {editor.kind === 'assessment' && (
                 <fieldset>
                   <legend>Atividades selecionadas ({selected.length})</legend>
                   <p>
@@ -425,20 +410,22 @@ export function ContentManagement({
                   )}
                 </fieldset>
               )}
-              <label className="choice-option">
-                <input
-                  name="published"
-                  type="checkbox"
-                  defaultChecked={editor.item?.published ?? false}
-                />{' '}
-                Publicado
-              </label>
+              {'item' in editor && (
+                <label className="choice-option">
+                  <input
+                    name="published"
+                    type="checkbox"
+                    defaultChecked={editor.item?.published ?? false}
+                  />{' '}
+                  Publicado
+                </label>
+              )}
               <div className="button-row">
                 <button
                   type="submit"
                   disabled={
                     busy ||
-                    (editor.kind !== 'track' &&
+                    (editor.kind === 'assessment' &&
                       (selected.length < 1 || selected.length > 50))
                   }
                 >

@@ -6,9 +6,11 @@ import { LearningModule } from '../learning/learning.module';
 import { AssessmentsController } from './assessments.controller';
 import { AssessmentsService } from './assessments.service';
 import { SelectionsService } from './selections.service';
+import { ChallengeJourneyService } from './challenge-journey.service';
+import { ChallengeCatalogController } from './challenge-catalog.controller';
 @Module({
   imports: [DatabaseModule, AuthModule, PlansModule, LearningModule],
-  controllers: [AssessmentsController],
-  providers: [AssessmentsService, SelectionsService],
+  controllers: [AssessmentsController, ChallengeCatalogController],
+  providers: [AssessmentsService, SelectionsService, ChallengeJourneyService],
 })
 export class AssessmentsModule {}

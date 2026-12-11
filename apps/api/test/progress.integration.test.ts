@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { createApp } from '../src/create-app';
+import {
+  challengeDay,
+  recordDailyActivity,
+} from '../src/modules/assessments/daily-challenges';
 import { ContentAccessService } from '../src/modules/plans/application/content-access.service';
 import { ProgressService } from '../src/modules/progress/application/progress.service';
 import { PrismaService } from '../src/platform/database/prisma.service';
@@ -144,14 +148,63 @@ test('protege progresso e restringe conclusão manual a atividades teóricas pub
   });
 });
 
+test('sorteia três missões por usuário e reinicia à meia-noite de Brasília', async () => {
+  assert.equal((await get('/api/challenges/journey', '')).status, 401);
+  const beforeMidnight = await prisma.$transaction((tx) =>
+    challengeDay(tx, new Date('2026-12-11T02:59:59.999Z')),
+  );
+  const midnight = await prisma.$transaction((tx) =>
+    challengeDay(tx, new Date('2026-12-11T03:00:00.000Z')),
+  );
+  assert.equal(beforeMidnight.day, '2026-12-10');
+  assert.equal(
+    beforeMidnight.resetsAt.toISOString(),
+    '2026-12-11T03:00:00.000Z',
+  );
+  assert.equal(midnight.day, '2026-12-11');
+  assert.equal(midnight.resetsAt.toISOString(), '2026-12-12T03:00:00.000Z');
+
+  const results = await Promise.all(
+    [1, 2].map(async () => {
+      const response = await get('/api/challenges/journey', cookies[1]);
+      assert.equal(response.status, 200);
+      return response.json();
+    }),
+  );
+  const [first, second] = results;
+  assert.equal(
+    new Set(first.daily.map(({ key }: { key: string }) => key)).size,
+    3,
+  );
+  assert.deepEqual(first.daily, second.daily);
+  assert.deepEqual(
+    first.general.map(
+      ({ challenges }: { challenges: unknown[] }) => challenges.length,
+    ),
+    [10, 10, 10],
+  );
+  assert.equal(first.dailyMedals.length, 5);
+  assert.equal(first.dailyCompletedTotal, 0);
+});
+
 test('conclui teoria uma vez mesmo com pedidos concorrentes e mantém progresso privado', async () => {
+  const { day } = await prisma.$transaction((tx) =>
+    challengeDay(tx, new Date()),
+  );
+  await prisma.dailyChallengeDay.create({
+    data: {
+      userId: users[0],
+      day,
+      missionKeys: ['first-step', 'daily-basics', 'guided-review'],
+    },
+  });
   const results = await Promise.all([complete(theoryId), complete(theoryId)]);
   assert.deepEqual(
     results.map((result) => result.status),
     [201, 201],
   );
   assert.deepEqual(await (await get('/api/progress')).json(), {
-    xp: 10,
+    xp: 18,
     points: 10,
     level: 1,
     completedActivityCount: 1,
@@ -162,7 +215,7 @@ test('conclui teoria uma vez mesmo com pedidos concorrentes e mantém progresso 
     await (
       await fetch(completion(theoryId), { headers: { cookie: cookies[0] } })
     ).json(),
-    { completed: true },
+    { completed: true, reviewedToday: true },
   );
   assert.deepEqual(await (await get('/api/progress', cookies[1])).json(), {
     xp: 0,
@@ -181,6 +234,12 @@ test('conclui teoria uma vez mesmo com pedidos concorrentes e mantém progresso 
   assert.equal(
     await prisma.activityCompletion.count({
       where: { userId: users[0], activityId: theoryId },
+    }),
+    1,
+  );
+  assert.equal(
+    await prisma.challengeXpAward.count({
+      where: { userId: users[0], key: `daily:${day}:first-step` },
     }),
     1,
   );
@@ -204,10 +263,10 @@ test('conclui teoria uma vez mesmo com pedidos concorrentes e mantém progresso 
   assert.deepEqual((await visitor.json()).activities, []);
 });
 
-test('sobe ao nível 2 ao acumular 100 XP', async () => {
+test('soma XP dos desafios ao nível e preserva os pontos das atividades', async () => {
   for (const id of moreIds) assert.equal((await complete(id)).status, 201);
   assert.deepEqual(await (await get('/api/progress')).json(), {
-    xp: 100,
+    xp: 142,
     points: 100,
     level: 2,
     completedActivityCount: 10,
@@ -479,4 +538,112 @@ test('resumo usa o mesmo retrato quando uma conclusão com tempo é registrada d
     averageActiveTimeMs: 3200,
     timedActivityCount: 1,
   });
+});
+
+test('revisões contam uma vez por dia e a medalha diária sobrevive à virada', async () => {
+  const userId = users[0];
+  // Reconcile general rewards from fixtures inserted directly in earlier tests.
+  assert.equal((await get('/api/achievements')).status, 200);
+  const initialProgress = await (await get('/api/progress')).json();
+  const dates = [
+    new Date('2026-11-29T02:59:59.999Z'),
+    new Date('2026-11-29T03:00:00.000Z'),
+  ];
+  const access = app.get(ContentAccessService);
+  for (const now of dates) {
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId}::uuid FOR UPDATE`;
+      const { day } = await challengeDay(tx, now);
+      await tx.dailyChallengeDay.create({
+        data: {
+          userId,
+          day,
+          missionKeys: ['first-step', 'daily-basics', 'guided-review'],
+        },
+      });
+      await recordDailyActivity(tx, access, userId, theoryId, 'THEORY', now);
+      await recordDailyActivity(tx, access, userId, theoryId, 'THEORY', now);
+      const saved = await tx.dailyChallengeDay.findUniqueOrThrow({
+        where: { userId_day: { userId, day } },
+      });
+      assert.deepEqual(saved.theoryIds, [theoryId]);
+      assert.deepEqual(saved.completedKeys, ['first-step']);
+    });
+  }
+  const medals = (await (await get('/api/achievements')).json()) as {
+    key: string;
+  }[];
+  assert.equal(
+    medals.filter(({ key }) => key === 'DAILY_FIRST_MISSION').length,
+    1,
+  );
+  assert.deepEqual(await (await get('/api/progress')).json(), {
+    ...initialProgress,
+    xp: initialProgress.xp + 4,
+    level: 1 + Math.floor((initialProgress.xp + 4) / 100),
+  });
+});
+
+test('lista geral usa conclusões antigas e concede a medalha apenas uma vez', async () => {
+  const choices = Array.from({ length: 10 }, () => randomUUID());
+  await prisma.activity.createMany({
+    data: choices.map((id, index) => ({
+      id,
+      trackId,
+      slug: id,
+      title: 'Questão de teste',
+      content: 'Teste',
+      position: index + 100,
+      kind: 'MULTIPLE_CHOICE',
+      published: true,
+      choiceOptions: ['A', 'B'],
+      correctOption: 0,
+    })),
+  });
+  await prisma.activityCompletion.createMany({
+    data: [theoryId, ...moreIds, ...choices].map((activityId) => ({
+      activityId,
+      userId: users[0],
+      activityTitle: 'Fixture',
+      trackTitle: 'Trilha',
+      xp: 10,
+      points: 10,
+      completedAt: new Date('2026-11-01T15:00:00Z'),
+    })),
+    skipDuplicates: true,
+  });
+  let grantedXp = 0;
+  for (let index = 0; index < 2; index++) {
+    const response = await get('/api/challenges/journey');
+    assert.equal(response.status, 200);
+    const { general } = await response.json();
+    assert.equal(general[0].medal.earned, true);
+    assert.equal(general[0].bonusXp, 50);
+    const { _sum } = await prisma.challengeXpAward.aggregate({
+      where: { userId: users[0] },
+      _sum: { xp: true },
+    });
+    if (index === 0) grantedXp = _sum.xp ?? 0;
+    assert.equal(_sum.xp, grantedXp);
+    assert.equal(
+      general[0].challenges.filter(
+        ({ completed }: { completed: boolean }) => completed,
+      ).length,
+      10,
+    );
+  }
+  assert.equal(
+    await prisma.userAchievement.count({
+      where: { userId: users[0], key: 'CHALLENGE_C_FOUNDATION' },
+    }),
+    1,
+  );
+  assert.equal(
+    (
+      await prisma.challengeXpAward.findUniqueOrThrow({
+        where: { userId_key: { userId: users[0], key: 'list:basics' } },
+      })
+    ).xp,
+    50,
+  );
 });

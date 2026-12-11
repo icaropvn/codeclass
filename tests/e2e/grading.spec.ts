@@ -131,7 +131,11 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
     await page.getByRole('button', { name: 'Marcar como concluída' }).click();
     await expect(page.getByText('Atividade concluída.')).toBeVisible();
     await page.getByRole('link', { name: 'Desempenho', exact: true }).click();
-    await expect(progress).toContainText('10 XP');
+    const theorySummary = await (
+      await page.request.get('/api/progress')
+    ).json();
+    expect(theorySummary.xp).toBeGreaterThan(10);
+    await expect(progress).toContainText(`${theorySummary.xp} XP`);
     await expect(
       page.getByRole('region', { name: 'Progresso por trilha' }),
     ).toContainText(`1 de ${totalActivities} atividades`);
@@ -252,7 +256,11 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
     );
     expect(completed.rows).toEqual([{ id: resumedId, status: 'ACCEPTED' }]);
     await page.getByRole('link', { name: 'Desempenho', exact: true }).click();
-    await expect(progress).toContainText('20 XP');
+    const gradedSummary = await (
+      await page.request.get('/api/progress')
+    ).json();
+    expect(gradedSummary.xp).toBeGreaterThan(theorySummary.xp + 10);
+    await expect(progress).toContainText(`${gradedSummary.xp} XP`);
     await expect(progress).toContainText('20 pontos');
     await expect(
       progress
@@ -291,7 +299,7 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
       )
       .toBe(2);
     await page.getByRole('link', { name: 'Desempenho', exact: true }).click();
-    await expect(progress).toContainText('20 XP');
+    await expect(progress).toContainText(`${gradedSummary.xp} XP`);
     const result = await client.query(
       'SELECT count(*)::int AS count FROM "ActivityCompletion" c JOIN "User" u ON u.id=c."userId" WHERE u.email=$1',
       [email],

@@ -42,6 +42,7 @@ export class StudyStatsDto {
 
 export class ActivityCompletionDto {
   @ApiProperty() completed!: boolean;
+  @ApiPropertyOptional() reviewedToday?: boolean;
 }
 
 export class HistoryQueryDto {

@@ -1,4 +1,5 @@
 import { awardAchievements } from '../../assessments/achievements';
+import { recordDailyActivity } from '../../assessments/daily-challenges';
 import {
   BadRequestException,
   ConflictException,
@@ -92,7 +93,16 @@ export class ChoicesService {
           ],
           skipDuplicates: true,
         });
-      if (accepted) await awardAchievements(tx, userId);
+      if (accepted) {
+        await recordDailyActivity(
+          tx,
+          this.access,
+          userId,
+          activityId,
+          'MULTIPLE_CHOICE',
+        );
+        await awardAchievements(tx, userId);
+      }
       return { id: attempt.id, status: attempt.status };
     });
   }

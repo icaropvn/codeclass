@@ -12,7 +12,6 @@ test('responde atividade e prova de múltipla escolha com resultados do servidor
   const trackId = randomUUID(),
     activityId = randomUUID(),
     assessmentId = randomUUID(),
-    challengeId = randomUUID(),
     userId = randomUUID();
   const token = randomBytes(32).toString('base64url');
   await client.connect();
@@ -40,14 +39,6 @@ test('responde atividade e prova de múltipla escolha com resultados do servidor
     await client.query(
       'INSERT INTO "AssessmentItem" ("assessmentId", "activityId", position) VALUES ($1, $2, 1)',
       [assessmentId, activityId],
-    );
-    await client.query(
-      'INSERT INTO "Challenge" (id, title, "startsAt", "endsAt", published) VALUES ($1, $2, now() - interval \'1 day\', now() + interval \'1 day\', true)',
-      [challengeId, 'Desafio integrado'],
-    );
-    await client.query(
-      'INSERT INTO "ChallengeActivity" ("challengeId", "activityId", position) VALUES ($1, $2, 1)',
-      [challengeId, activityId],
     );
     await client.query(
       'INSERT INTO "User" (id, name, email, "passwordHash", "emailVerifiedAt", "studentTestActive", "updatedAt") VALUES ($1, $2, $3, $4, now(), true, now())',
@@ -82,21 +73,16 @@ test('responde atividade e prova de múltipla escolha com resultados do servidor
       'Atividade concluída.',
     );
     await page.getByRole('link', { name: 'Desafios', exact: true }).click();
-    await expect(page.getByText('1 de 1 atividades concluídas')).toBeVisible();
-    await expect(page.getByText('Primeira atividade')).toBeVisible();
-    await page
-      .getByRole('link', { name: 'Provas de Fogo', exact: true })
-      .click();
-    await client.query(
-      'UPDATE "Challenge" SET "endsAt" = now() - interval \'1 second\' WHERE id = $1',
-      [challengeId],
-    );
-    await page.getByRole('link', { name: 'Desafios', exact: true }).click();
     await expect(
-      page.getByText('Nenhum desafio disponível no momento.'),
+      page.getByRole('heading', { name: 'Missões diárias' }),
     ).toBeVisible();
-    await expect(page.getByText('Desafio integrado')).toHaveCount(0);
-    await expect(page.getByText('Primeira atividade')).toBeVisible();
+    await expect(page.locator('.challenge-list')).toHaveCount(3);
+    await expect(page.locator('.challenge-list[open]')).toHaveCount(0);
+    await expect(page.getByText('Desafios por período')).toHaveCount(0);
+    const xpBeforeAssessment = (
+      await (await page.request.get('/api/progress')).json()
+    ).xp;
+    expect(xpBeforeAssessment).toBeGreaterThan(10);
     await page
       .getByRole('link', { name: 'Provas de Fogo', exact: true })
       .click();
@@ -140,14 +126,13 @@ test('responde atividade e prova de múltipla escolha com resultados do servidor
     await expect(assessment.getByText('Resultado: 100%')).toBeVisible();
 
     const summary = await (await page.request.get('/api/progress')).json();
-    expect(summary.xp).toBe(10);
+    expect(summary.xp).toBe(xpBeforeAssessment);
     expect(summary.completedActivityCount).toBe(1);
   } finally {
     await client.query('DELETE FROM "User" WHERE id = $1', [userId]);
     await client.query('DELETE FROM "Assessment" WHERE id = $1', [
       assessmentId,
     ]);
-    await client.query('DELETE FROM "Challenge" WHERE id = $1', [challengeId]);
     await client.query('DELETE FROM "Activity" WHERE id = $1', [activityId]);
     await client.query('DELETE FROM "LearningTrack" WHERE id = $1', [trackId]);
     await client.end();

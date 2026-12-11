@@ -142,19 +142,6 @@ async function provision() {
         },
         orderBy: [{ track: { position: 'asc' } }, { position: 'asc' }],
       });
-      const endsAt = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
-      await tx.challenge.upsert({
-        where: { id: fixtureId(201) },
-        create: {
-          id: fixtureId(201),
-          title: 'Primeiros passos em C',
-          published: true,
-          startsAt: now,
-          endsAt,
-          activities: { create: { activityId: theory.id, position: 1 } },
-        },
-        update: { endsAt },
-      });
       await tx.assessment.upsert({
         where: { id: fixtureId(202) },
         create: {
