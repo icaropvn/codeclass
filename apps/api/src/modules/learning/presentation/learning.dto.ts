@@ -47,6 +47,8 @@ class TrackActivityDto extends ActivitySummaryDto {
 }
 
 export class TrackDetailDto extends TrackSummaryDto {
+  @ApiProperty()
+  hasLockedActivities!: boolean;
   @ApiProperty({ type: [TrackActivityDto] })
   activities!: TrackActivityDto[];
 }

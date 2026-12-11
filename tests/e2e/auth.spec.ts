@@ -157,13 +157,9 @@ test('aluno administra a conta e recebe convites por e-mail e código', async ({
       page.getByRole('region', { name: 'Estatísticas de estudo' }),
     ).toContainText('Dias de estudo');
     const medals = page.getByRole('region', { name: 'Medalhas conquistadas' });
-    const firstMedal = medals
-      .locator('.profile-medal')
-      .filter({ hasText: 'Primeira atividade' });
-    await expect(firstMedal).toHaveAttribute('data-earned', 'false');
-    await expect(firstMedal.locator('img')).toHaveCSS('filter', 'grayscale(1)');
-    await expect(firstMedal).toContainText('Conclua sua primeira atividade.');
-    for (const name of ['Gerenciar plano', 'Ver desempenho', 'Ver desafios']) {
+    await expect(medals).toContainText('Você não tem acesso às medalhas.');
+    await expect(medals.locator('.profile-medal')).toHaveCount(0);
+    for (const name of ['Gerenciar plano', 'Ver desempenho']) {
       const link = page.locator('.profile-screen').getByRole('link', { name });
       await expect(link).toHaveCSS('border-top-style', 'solid');
       await expect(link).toHaveCSS('text-decoration-line', 'none');
@@ -489,11 +485,8 @@ test('aluno administra a conta e recebe convites por e-mail e código', async ({
       .getByRole('link', { name: 'Meu perfil', exact: true })
       .click();
     await expect(
-      studentPage
-        .getByRole('region', { name: 'Medalhas conquistadas' })
-        .locator('.profile-medal')
-        .filter({ hasText: 'Primeira atividade' }),
-    ).toHaveAttribute('data-earned', 'true');
+      studentPage.getByRole('region', { name: 'Medalhas conquistadas' }),
+    ).toContainText('Você não tem acesso às medalhas.');
     await expect(
       studentPage
         .getByRole('region', { name: 'Estatísticas de estudo' })

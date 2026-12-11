@@ -51,8 +51,10 @@ O login rápido é servido pelo Vite apenas com `dev:demo`.
 
 ### Acesso ao catálogo durante testes
 
-Com `BILLING_MODE=disabled`, o plano Entusiasta oferece uma prévia das três
-primeiras atividades da trilha de introdução. Para testar o catálogo completo,
+Com `BILLING_MODE=disabled`, o plano Entusiasta oferece uma prévia das quatro
+primeiras atividades publicadas de cada trilha, além de atividades atribuídas
+por turmas. Missões diárias e Desempenho ficam disponíveis. Listas de desafios,
+medalhas e Provas de Fogo exigem Estudante ou Acadêmico. Para testar o catálogo completo,
 entre na conta, abra **Planos**, escolha **Estudante** em “Plano de aprendizagem
 de teste” e clique em **Selecionar plano de teste**. Para testar a gestão de
 turmas, escolha **Acadêmico**. Esses planos locais não fazem cobranças.

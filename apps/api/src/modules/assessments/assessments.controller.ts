@@ -74,6 +74,7 @@ export class AssessmentsController {
   }
   @Get('assessments')
   @Header('Cache-Control', 'no-store')
+  @Header('Cache-Control', 'no-store')
   @ApiOkResponse({ type: [AssessmentSummaryDto] })
   list(@Req() r: AuthenticatedRequest) {
     return this.selections.list(r.auth.user.id);

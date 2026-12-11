@@ -71,10 +71,10 @@ before(async () => {
   preview = await prisma.activity.findMany({
     where: { track: { slug: 'introducao-a-c' }, published: true },
     orderBy: { position: 'asc' },
-    take: 4,
+    take: 5,
     select: { id: true, trackId: true },
   });
-  assert.equal(preview.length, 4);
+  assert.equal(preview.length, 5);
   const max = await prisma.learningTrack.aggregate({
     _max: { position: true },
   });
@@ -90,6 +90,15 @@ before(async () => {
   });
   await prisma.activity.createMany({
     data: [
+      ...Array.from({ length: 4 }, (_, index) => ({
+        trackId,
+        slug: `previa-${index}`,
+        title: `Prévia ${index + 1}`,
+        content: 'Texto teórico',
+        kind: 'THEORY' as const,
+        position: index + 1,
+        published: true,
+      })),
       {
         id: codingId,
         trackId,
@@ -97,7 +106,7 @@ before(async () => {
         title: 'Código atribuído',
         content: 'Texto atribuído',
         kind: 'CODING',
-        position: 1,
+        position: 5,
         published: true,
         gradingRevision: 1,
       },
@@ -108,7 +117,7 @@ before(async () => {
         title: 'Teoria atribuída',
         content: 'Texto teórico',
         kind: 'THEORY',
-        position: 2,
+        position: 6,
         published: true,
       },
       {
@@ -118,7 +127,7 @@ before(async () => {
         title: 'Não atribuída',
         content: 'Texto restrito',
         kind: 'THEORY',
-        position: 3,
+        position: 7,
         published: true,
       },
     ],
@@ -168,7 +177,7 @@ test('novas trilhas respeitam plano e não expõem casos privados', async () => 
     });
     const path = `/api/tracks/${track.id}/activities/${track.activities[0].id}`;
     assert.equal((await request(path)).status, 404);
-    assert.equal((await request(path, cookies[1])).status, 404);
+    assert.equal((await request(path, cookies[1])).status, 200);
     const response = await request(path, cookies[2]);
     assert.equal(response.status, 200);
     const body = (await response.json()) as Record<string, unknown>;
@@ -179,6 +188,20 @@ test('novas trilhas respeitam plano e não expõem casos privados', async () => 
       ((await preview.json()) as { activities: unknown[] }).activities,
       [],
     );
+    const freeTrack = await (
+      await request(`/api/tracks/${track.id}`, cookies[1])
+    ).json();
+    const firstFour = await prisma.activity.findMany({
+      where: { trackId: track.id, published: true },
+      orderBy: { position: 'asc' },
+      take: 4,
+      select: { id: true },
+    });
+    assert.deepEqual(
+      freeTrack.activities.map(({ id }: { id: string }) => ({ id })),
+      firstFour,
+    );
+    assert.equal(freeTrack.hasLockedActivities, true);
   }
 });
 
@@ -195,6 +218,22 @@ test('aplica limites pessoais, acesso por atribuição e revogação preservando
     (
       await request(
         `/api/tracks/${preview[3].trackId}/activities/${preview[3].id}`,
+      )
+    ).status,
+    404,
+  );
+  const enthusiast = await (
+    await request(`/api/tracks/${preview[0].trackId}`, cookies[1])
+  ).json();
+  assert.deepEqual(
+    enthusiast.activities.map(({ id }: { id: string }) => id),
+    preview.slice(0, 4).map(({ id }) => id),
+  );
+  assert.equal(
+    (
+      await request(
+        `/api/tracks/${preview[4].trackId}/activities/${preview[4].id}`,
+        cookies[1],
       )
     ).status,
     404,
@@ -365,6 +404,88 @@ test('aplica limites pessoais, acesso por atribuição e revogação preservando
   );
   assert.equal((await request(activityPath(otherId), cookies[0])).status, 404);
   assert.equal((await request('/api/classrooms', cookies[0])).status, 403);
+});
+
+test('Entusiasta acumula progresso e recompensas privadas e a troca de plano libera a visualização', async () => {
+  const cookie = cookies[1];
+  const id = randomUUID();
+  for (const path of [
+    '/api/assessments',
+    '/api/assessment-runs',
+    `/api/assessment-runs/${id}`,
+    '/api/achievements',
+    '/api/achievements/catalog',
+  ]) {
+    assert.equal((await request(path, cookie)).status, 403);
+  }
+  for (const path of [
+    `/api/assessments/${id}/runs`,
+    `/api/assessment-runs/${id}/finish`,
+  ]) {
+    assert.equal((await request(path, cookie, 'POST')).status, 403);
+  }
+  assert.equal(
+    (
+      await request('/api/classrooms', cookie, 'POST', {
+        name: 'Turma bloqueada',
+      })
+    ).status,
+    403,
+  );
+  assert.equal((await request('/api/classrooms/enrolled', cookie)).status, 200);
+  const theory = await prisma.activity.findFirstOrThrow({
+    where: { trackId, position: 1 },
+  });
+  assert.equal(
+    (await request(`${activityPath(theory.id)}/completion`, cookie, 'POST'))
+      .status,
+    201,
+  );
+  assert.equal((await request('/api/progress', cookie)).status, 200);
+  assert.ok(
+    await prisma.userAchievement.findUnique({
+      where: { userId_key: { userId: users[1], key: 'FIRST_ACTIVITY' } },
+    }),
+  );
+  assert.ok(
+    await prisma.challengeXpAward.findUnique({
+      where: { userId_key: { userId: users[1], key: 'general:basics:debut' } },
+    }),
+  );
+  const restricted = await (
+    await request('/api/challenges/journey', cookie)
+  ).json();
+  assert.equal(restricted.daily.length, 3);
+  assert.equal(restricted.general, null);
+  assert.deepEqual(restricted.dailyMedals, []);
+  try {
+    assert.equal(
+      (
+        await request('/api/plans/learning-test', cookie, 'PUT', {
+          plan: 'ESTUDANTE',
+        })
+      ).status,
+      200,
+    );
+    const unlocked = await (
+      await request('/api/challenges/journey', cookie)
+    ).json();
+    assert.deepEqual(unlocked.daily, restricted.daily);
+    assert.equal(unlocked.general[0].challenges[0].completed, true);
+    const gallery = await (
+      await request('/api/achievements/catalog', cookie)
+    ).json();
+    assert.equal(
+      gallery.find(({ key }: { key: string }) => key === 'FIRST_ACTIVITY')
+        .earned,
+      true,
+    );
+    assert.equal((await request('/api/assessments', cookie)).status, 200);
+  } finally {
+    await request('/api/plans/learning-test', cookie, 'PUT', {
+      plan: 'ENTUSIASTA',
+    });
+  }
 });
 
 test('remoção de vínculo e troca de plano aguardam operações autorizadas em andamento', async () => {

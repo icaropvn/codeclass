@@ -40,7 +40,7 @@ test('troca planos de teste e atualiza a prévia de atividades', async ({
     await expect(adminLink).toHaveCount(0);
     await page.getByRole('link', { name: 'Turmas', exact: true }).click();
     await expect(
-      page.getByRole('button', { name: 'Conhecer o plano Acadêmico' }),
+      page.getByText(/Você não tem acesso à criação de turmas/),
     ).toBeVisible();
     await expect(classroomManagement).toHaveCount(0);
     expect((await page.request.get('/api/classrooms')).status()).toBe(403);
@@ -49,9 +49,24 @@ test('troca planos de teste e atualiza a prévia de atividades', async ({
       .getByRole('button', { name: 'Introdução à linguagem C' })
       .click();
     await expect(
-      page.getByRole('button', { name: 'Dobro de um inteiro' }),
+      page.getByRole('button', { name: 'Entrada e saída de inteiros' }),
     ).toHaveCount(0);
-    await page.getByRole('link', { name: 'Planos', exact: true }).click();
+    await page.getByRole('link', { name: 'Desafios', exact: true }).click();
+    await expect(page.locator('.challenge-grid article')).toHaveCount(3);
+    await expect(
+      page.getByText(/Você não tem acesso à lista de desafios gerais/),
+    ).toBeVisible();
+    await page
+      .getByRole('link', { name: 'Provas de Fogo', exact: true })
+      .click();
+    await expect(
+      page.getByText(/Você não tem acesso às Provas de Fogo/),
+    ).toBeVisible();
+    await page.getByRole('link', { name: 'Meu perfil', exact: true }).click();
+    await page
+      .getByRole('region', { name: 'Medalhas conquistadas' })
+      .getByRole('button', { name: 'Ver planos' })
+      .click();
     await plan
       .getByRole('combobox', { name: 'Plano de aprendizagem de teste' })
       .selectOption('ESTUDANTE');
@@ -59,6 +74,10 @@ test('troca planos de teste e atualiza a prévia de atividades', async ({
       .getByRole('button', { name: 'Selecionar plano de teste' })
       .click();
     await expect(plan).toContainText('Plano de aprendizagem atual: Estudante');
+    await page.getByRole('link', { name: 'Meu perfil', exact: true }).click();
+    await expect(page.locator('.profile-medal')).toHaveCount(10);
+    await page.getByRole('link', { name: 'Desafios', exact: true }).click();
+    await expect(page.locator('.challenge-list')).toHaveCount(3);
     const adminRequests: string[] = [];
     page.on('request', (request) => {
       if (new URL(request.url()).pathname.startsWith('/api/content/'))
@@ -116,7 +135,7 @@ test('troca planos de teste e atualiza a prévia de atividades', async ({
       .getByRole('button', { name: 'Introdução à linguagem C' })
       .click();
     await expect(
-      page.getByRole('button', { name: 'Dobro de um inteiro' }),
+      page.getByRole('button', { name: 'Entrada e saída de inteiros' }),
     ).toHaveCount(0);
     await page.getByRole('link', { name: 'Planos', exact: true }).click();
     await plan.getByRole('button', { name: 'Ativar plano de teste' }).click();

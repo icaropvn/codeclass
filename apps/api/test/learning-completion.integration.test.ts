@@ -201,9 +201,8 @@ test('administração de trilhas, concorrência e múltipla escolha privada vers
     data: { studentTestActive: false },
   });
   assert.equal(
-    (await request(path, 1, 'POST', { ...body, requestKey: randomUUID() }))
-      .status,
-    404,
+    (await request(`tracks/${trackId}/activities/${activityId}`, 1)).status,
+    200,
   );
 });
 
@@ -797,11 +796,11 @@ test('prova revoga acesso durante execução e não calcula nota se o executor f
       where: { id: users[1] },
       data: { studentTestActive: false },
     });
-    assert.equal((await request(`assessment-runs/${run.id}`, 1)).status, 404);
-    assert.deepEqual(await (await request('assessment-runs', 1)).json(), []);
+    assert.equal((await request(`assessment-runs/${run.id}`, 1)).status, 403);
+    assert.equal((await request('assessment-runs', 1)).status, 403);
     assert.equal(
       (await request(`assessment-runs/${run.id}/finish`, 1, 'POST')).status,
-      404,
+      403,
     );
     assert.equal(
       (await prisma.assessmentRun.findUniqueOrThrow({ where: { id: run.id } }))
@@ -817,7 +816,7 @@ test('prova revoga acesso durante execução e não calcula nota se o executor f
           { answer: 'int main(void){}' },
         )
       ).status,
-      404,
+      403,
     );
     await prisma.user.update({
       where: { id: users[1] },
@@ -846,10 +845,10 @@ test('prova revoga acesso durante execução e não calcula nota se o executor f
       where: { id: users[1] },
       data: { studentTestActive: false },
     });
-    assert.equal((await request(`assessment-runs/${run.id}`, 1)).status, 404);
+    assert.equal((await request(`assessment-runs/${run.id}`, 1)).status, 403);
     assert.equal(
       (await request(`assessment-runs/${run.id}/finish`, 1, 'POST')).status,
-      404,
+      403,
     );
     await prisma.user.update({
       where: { id: users[1] },
@@ -910,7 +909,7 @@ test('prova expirada é encerrada mesmo após revogação de acesso', async () =
       (await prisma.assessmentRun.findUniqueOrThrow({ where: { id: run.id } }))
         .finishedAt,
     );
-    assert.equal((await request(`assessment-runs/${run.id}`, 1)).status, 404);
+    assert.equal((await request(`assessment-runs/${run.id}`, 1)).status, 403);
     await prisma.user.update({
       where: { id: users[1] },
       data: { studentTestActive: true },
@@ -1171,11 +1170,11 @@ test('encerra as demais provas e respeita a repetição persistida quando uma te
     const failOne = async (
       userId: string,
       id: string,
-      onlyExpired?: boolean,
+      mode?: Parameters<typeof finish>[2],
     ) => {
       attempted.push(id);
       if (id === failedId) throw new Error('Falha fictícia persistente.');
-      await finish(userId, id, onlyExpired);
+      await finish(userId, id, mode);
     };
     t.mock.method(firstSweep, 'finish', failOne);
     await firstSweep.sweep();

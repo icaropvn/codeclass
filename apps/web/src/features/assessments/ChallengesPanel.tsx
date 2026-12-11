@@ -4,10 +4,12 @@ export function ChallengesPanel({
   revision,
   onOpenTracks,
   onProgressChanged,
+  onOpenPlans,
 }: {
   revision: number;
   onOpenTracks: () => void;
   onProgressChanged: () => void;
+  onOpenPlans: () => void;
 }) {
   return (
     <section className="challenges-panel" aria-labelledby="challenges-heading">
@@ -17,6 +19,7 @@ export function ChallengesPanel({
       <ChallengeJourney
         revision={revision}
         onProgressChanged={onProgressChanged}
+        onOpenPlans={onOpenPlans}
       />
     </section>
   );

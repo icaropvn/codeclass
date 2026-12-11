@@ -3,7 +3,7 @@ import { api } from '../../shared/api/client';
 import type { components } from '../../shared/api/schema';
 import { ClassroomsPanel } from '../classrooms/ClassroomsPanel';
 import { planNames, type LearningPlan as PlanName } from './plan-names';
-import { Icon } from '../../shared/ui/Icon';
+import { PlanAccessLock } from './PlanAccessLock';
 import { SubscriptionPanel } from './SubscriptionPanel';
 type Plan = components['schemas']['PlanStatusDto'];
 type LearningPlan = components['schemas']['LearningPlanDto'];
@@ -215,19 +215,14 @@ export function AcademicTestPlan({
               <ClassroomsPanel />
             ) : plan ? (
               <div className="classroom-upgrade">
-                <span className="panel-icon">
-                  <Icon name="group" />
-                </span>
                 <div>
                   <h2>Turmas que gerencio</h2>
-                  <p>
-                    Crie turmas, atribua atividades e acompanhe seus alunos com
-                    o plano Acadêmico.
-                  </p>
+                  <PlanAccessLock
+                    access="à criação de turmas"
+                    plan="Acadêmico"
+                    onOpenPlans={onOpenPlans}
+                  />
                 </div>
-                <button className="action action-primary" onClick={onOpenPlans}>
-                  Conhecer o plano Acadêmico
-                </button>
               </div>
             ) : error ? (
               <p role="alert">

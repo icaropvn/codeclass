@@ -68,6 +68,7 @@ export class LearningService {
             description: true,
             topic: true,
             difficulty: true,
+            _count: { select: { activities: { where: { published: true } } } },
             activities: {
               where: { published: true, AND: [scope] },
               orderBy: { position: 'asc' },
@@ -76,6 +77,7 @@ export class LearningService {
           },
         });
         if (!track) throw new NotFoundException('Trilha nao encontrada.');
+        const { _count, ...detail } = track;
         const completed = new Set(
           userId && track.activities.length
             ? (
@@ -90,7 +92,8 @@ export class LearningService {
             : [],
         );
         return {
-          ...track,
+          ...detail,
+          hasLockedActivities: _count.activities > track.activities.length,
           activityCount: track.activities.length,
           activities: track.activities.map((activity) => ({
             ...activity,

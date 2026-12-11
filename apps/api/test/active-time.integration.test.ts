@@ -62,6 +62,17 @@ before(async () => {
       published: true,
     },
   });
+  await prisma.activity.createMany({
+    data: Array.from({ length: 4 }, (_, index) => ({
+      trackId,
+      slug: `previa-${index + 1}`,
+      title: `Prévia ${index + 1}`,
+      content: 'Teste',
+      kind: 'THEORY',
+      position: index + 1,
+      published: true,
+    })),
+  });
   await prisma.activity.create({
     data: {
       id: activityId,
@@ -70,7 +81,7 @@ before(async () => {
       title: 'Código',
       content: 'Teste',
       kind: 'CODING',
-      position: 1,
+      position: 5,
       published: true,
       gradingRevision: 1,
       testCases: {

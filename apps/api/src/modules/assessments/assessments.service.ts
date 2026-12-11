@@ -76,7 +76,7 @@ export class AssessmentsService implements OnModuleInit, OnModuleDestroy {
       });
       for (const row of rows) {
         try {
-          await this.finish(row.userId, row.id, true);
+          await this.finish(row.userId, row.id, 'sweep');
         } catch {
           const failedAt = Date.now();
           const delay = Math.min(
@@ -117,6 +117,7 @@ export class AssessmentsService implements OnModuleInit, OnModuleDestroy {
     const id = await this.access.transaction(
       async (tx) => {
         await tx.$queryRaw`SELECT id FROM "User" WHERE id=${userId}::uuid FOR UPDATE`;
+        await this.access.requireStudentFeatures(userId, tx);
         const prior = await tx.assessmentRun.findUnique({
           where: { userId_assessmentId: { userId, assessmentId } },
         });
@@ -317,6 +318,7 @@ export class AssessmentsService implements OnModuleInit, OnModuleDestroy {
   }
   async answer(userId: string, id: string, itemId: string, answer: string) {
     await this.access.transaction(async (tx) => {
+      await this.access.requireStudentFeatures(userId, tx);
       const run = await this.locked(tx, userId, id);
       const item = run.items.find((i) => i.id === itemId);
       if (!item) throw new NotFoundException();
@@ -334,17 +336,23 @@ export class AssessmentsService implements OnModuleInit, OnModuleDestroy {
     });
     return { saved: true };
   }
-  async finish(userId: string, id: string, onlyExpired = false) {
+  async finish(
+    userId: string,
+    id: string,
+    mode: 'manual' | 'expired' | 'sweep' = 'manual',
+  ) {
     await this.access.transaction(async (tx) => {
+      if (mode !== 'sweep')
+        await this.access.requireStudentFeatures(userId, tx);
       const run = await this.locked(tx, userId, id);
-      if (!onlyExpired)
+      if (mode === 'manual')
         for (const item of run.items)
           await this.access.require(userId, item.trackId, item.activityId, tx);
       if (run.finishedAt) return;
       const [clock] = await tx.$queryRaw<
         Array<{ now: Date }>
       >`SELECT clock_timestamp() AS now`;
-      if (onlyExpired && run.expiresAt > clock.now) return;
+      if (mode !== 'manual' && run.expiresAt > clock.now) return;
       await tx.assessmentRun.update({
         where: { id },
         data: {
@@ -388,6 +396,7 @@ export class AssessmentsService implements OnModuleInit, OnModuleDestroy {
   listRuns(userId: string) {
     return this.access.transaction(
       async (tx) => {
+        await this.access.requireStudentFeatures(userId, tx);
         const runs = await tx.assessmentRun.findMany({
           where: { userId },
           orderBy: [{ startedAt: 'desc' }, { id: 'asc' }],
@@ -435,9 +444,10 @@ export class AssessmentsService implements OnModuleInit, OnModuleDestroy {
     );
   }
   async read(userId: string, id: string) {
-    await this.finish(userId, id, true);
+    await this.finish(userId, id, 'expired');
     return this.access.transaction(
       async (tx) => {
+        await this.access.requireStudentFeatures(userId, tx);
         const run = await tx.assessmentRun.findFirst({
           where: { id, userId },
           include: {

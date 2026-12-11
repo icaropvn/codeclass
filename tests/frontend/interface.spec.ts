@@ -46,7 +46,11 @@ const run = {
   ],
 };
 
-async function mockApi(page: Page, canManageContent = false) {
+async function mockApi(
+  page: Page,
+  canManageContent = false,
+  plan: 'ENTUSIASTA' | 'ESTUDANTE' = 'ENTUSIASTA',
+) {
   await page.route('**/api/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (!path.startsWith('/api/')) {
@@ -62,7 +66,7 @@ async function mockApi(page: Page, canManageContent = false) {
       },
       '/api/classrooms/enrolled': [],
       '/api/plans/academic-test': { available: true, active: false },
-      '/api/plans/learning-test': { available: true, plan: 'ENTUSIASTA' },
+      '/api/plans/learning-test': { available: true, plan },
       '/api/progress': {
         xp: 0,
         points: 0,
@@ -257,7 +261,7 @@ test('resposta de múltipla escolha mantém a chave ao tentar novamente', async 
 test('prova avança após salvar, permite corrigir e mostra o gabarito registrado', async ({
   page,
 }) => {
-  await mockApi(page);
+  await mockApi(page, false, 'ESTUDANTE');
   const second = {
     ...run.items[0],
     id: trackId,
@@ -347,7 +351,7 @@ test('prova avança após salvar, permite corrigir e mostra o gabarito registrad
 test('prova expirada libera a consulta e preserva o código não salvo até a nota chegar', async ({
   page,
 }) => {
-  await mockApi(page);
+  await mockApi(page, false, 'ESTUDANTE');
   const acceptedCode = 'int main(void) { return 0; }';
   const localCode = 'int main(void) { return 1; }';
   const codingRun = {
@@ -584,7 +588,7 @@ test('assinatura apresenta o cancelamento somente após confirmação', async ({
 test('prova permite usar o código inicial e salva o texto editado', async ({
   page,
 }) => {
-  await mockApi(page);
+  await mockApi(page, false, 'ESTUDANTE');
   const codingRun = {
     ...run,
     items: [
@@ -667,7 +671,7 @@ test('visitante navega em páginas separadas e recarrega uma atividade', async (
 });
 
 test('voltar respeita respostas não salvas da prova', async ({ page }) => {
-  await mockApi(page);
+  await mockApi(page, false, 'ESTUDANTE');
   await page.route(`**/api/assessments/${assessmentId}/runs`, (route) =>
     route.fulfill({ status: 201, json: run }),
   );
@@ -1452,7 +1456,7 @@ test('entrar a partir de uma atividade preserva o destino', async ({
 test('salvamento em lote mantém como pendente somente a resposta que falhou', async ({
   page,
 }) => {
-  await mockApi(page);
+  await mockApi(page, false, 'ESTUDANTE');
   const secondId = trackId;
   const activeRun = {
     ...run,

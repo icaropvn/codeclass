@@ -28,8 +28,9 @@ const plans = [
     image: entusiasta,
     description: 'Experimente os fundamentos de C.',
     highlights: [
-      'Prévia de Introdução a C',
+      'Até 4 atividades iniciais em cada trilha',
       'Acesso às atividades que sua turma atribuir',
+      'Missões diárias e desempenho',
     ],
   },
   {
@@ -55,13 +56,14 @@ const plans = [
 const comparison = [
   {
     label: 'Atividades de estudo',
-    access: [
-      'Prévia com 3 atividades',
-      'Catálogo completo',
-      'Catálogo completo',
-    ],
+    access: ['Até 4 por trilha', 'Catálogo completo', 'Catálogo completo'],
   },
   { label: 'Participar de turmas por convite', access: [true, true, true] },
+  { label: 'Missões diárias e desempenho', access: [true, true, true] },
+  {
+    label: 'Listas de desafios, Provas de Fogo e medalhas',
+    access: [false, true, true],
+  },
   { label: 'Criar turmas e convidar alunos', access: [false, false, true] },
   {
     label: 'Atribuir atividades e acompanhar alunos',

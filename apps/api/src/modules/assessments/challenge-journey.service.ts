@@ -35,22 +35,23 @@ export class ChallengeJourneyService {
       const dailyMissions = await loadDailyMissions(tx);
       const dailyXpChanged = await awardDailyXp(tx, daily, dailyMissions);
       const dailyCompleted = await dailyCompletedTotal(tx, userId);
-      const scope = await this.access.where(userId, tx);
+      const showGeneral = await this.access.allowsStudentFeatures(userId, tx);
       const { lists: general, xpChanged } = await generalChallengeProgress(
         tx,
         userId,
-        scope,
       );
       const earned = new Set(
-        (
-          await tx.userAchievement.findMany({
-            where: {
-              userId,
-              key: { in: general.map(({ medal }) => medal.key) },
-            },
-            select: { key: true },
-          })
-        ).map(({ key }) => key),
+        showGeneral
+          ? (
+              await tx.userAchievement.findMany({
+                where: {
+                  userId,
+                  key: { in: general.map(({ medal }) => medal.key) },
+                },
+                select: { key: true },
+              })
+            ).map(({ key }) => key)
+          : [],
       );
       return {
         serverTime,
@@ -75,11 +76,13 @@ export class ChallengeJourneyService {
             : [];
         }),
         dailyCompletedTotal: dailyCompleted,
-        dailyMedals: [...dailyMedals],
-        general: general.map((list) => ({
-          ...list,
-          medal: { ...list.medal, earned: earned.has(list.medal.key) },
-        })),
+        dailyMedals: showGeneral ? [...dailyMedals] : [],
+        general: showGeneral
+          ? general.map((list) => ({
+              ...list,
+              medal: { ...list.medal, earned: earned.has(list.medal.key) },
+            }))
+          : null,
       };
     });
   }

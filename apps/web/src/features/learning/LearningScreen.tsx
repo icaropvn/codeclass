@@ -29,6 +29,7 @@ import { ContentEditor } from './ContentEditor';
 import { ChoiceActivity } from './ChoiceActivity';
 import { ChallengesPanel } from '../assessments/ChallengesPanel';
 import { AssessmentsPanel } from '../assessments/AssessmentsPanel';
+import { PlanAccessLock } from '../plans/PlanAccessLock';
 import { ContentManagement } from '../content/ContentManagement';
 import { usePageNavigation } from '../../shared/navigation/usePageNavigation';
 import type { MouseEvent } from 'react';
@@ -519,10 +520,17 @@ export function LearningScreen() {
           routeTrackId && (trackBusy || (routeActivityId && activityBusy)),
         );
   const routeError = trackError ?? (routeActivityId ? activityError : null);
+  const openPlans = () => void navigate('/planos');
+  const isEnthusiast = effectivePlan === 'ENTUSIASTA';
   const routeFeedback = busy ? (
     <p role="status">
       {routeActivityId ? 'Carregando atividade...' : 'Carregando trilha...'}
     </p>
+  ) : routeError === 'access' &&
+    routeActivityId &&
+    isEnthusiast &&
+    track?.id === routeTrackId ? (
+    <PlanAccessLock access="a esta atividade" onOpenPlans={openPlans} />
   ) : routeError === 'access' ? (
     <p role="alert">
       Esta trilha ou atividade está indisponível para seu acesso atual.{' '}
@@ -833,6 +841,7 @@ export function LearningScreen() {
                   avatarProfile={navigationTheme}
                   profileError={profileError}
                   plan={effectivePlan}
+                  onOpenPlans={openPlans}
                   retryProfile={() => setProfileRetry((value) => value + 1)}
                   summary={summary}
                   summaryError={summaryError}
@@ -1105,6 +1114,14 @@ export function LearningScreen() {
                   ))}
                 </ol>
               )}
+              {isEnthusiast &&
+                track.hasLockedActivities &&
+                track.activities.length > 0 && (
+                  <PlanAccessLock
+                    access="às demais atividades desta trilha"
+                    onOpenPlans={openPlans}
+                  />
+                )}
             </section>
           )}
         </div>
@@ -1288,8 +1305,9 @@ export function LearningScreen() {
             <header className="page-welcome">
               <h1 id="challenges-heading">Desafios</h1>
               <p>
-                Complete missões diárias, avance nas listas e conquiste
-                medalhas.
+                {isEnthusiast
+                  ? 'Complete missões diárias e acompanhe seu progresso.'
+                  : 'Complete missões diárias, avance nas listas e conquiste medalhas.'}
               </p>
             </header>
             <ChallengesPanel
@@ -1297,6 +1315,7 @@ export function LearningScreen() {
               revision={progressRevision}
               onProgressChanged={onProgressChanged}
               onOpenTracks={() => void navigate('/trilhas')}
+              onOpenPlans={openPlans}
             />
           </div>
         )}
@@ -1311,13 +1330,24 @@ export function LearningScreen() {
               <h1 id="assessments-heading">Provas de Fogo</h1>
               <p>Consulte as provas disponíveis e acompanhe seus resultados.</p>
             </header>
-            <AssessmentsPanel
-              key={`assessments:${user.id}`}
-              visible={path === '/provas'}
-              onDirtyChange={setAssessmentDirty}
-              onCopyAvailableChange={setAssessmentCopyAvailable}
-              onBusyChange={setAssessmentBusy}
-            />
+            {isEnthusiast ? (
+              <PlanAccessLock
+                access="às Provas de Fogo"
+                onOpenPlans={openPlans}
+              />
+            ) : effectivePlan ? (
+              <AssessmentsPanel
+                key={`assessments:${user.id}`}
+                visible={path === '/provas'}
+                onDirtyChange={setAssessmentDirty}
+                onCopyAvailableChange={setAssessmentCopyAvailable}
+                onBusyChange={setAssessmentBusy}
+              />
+            ) : (
+              path === '/provas' && (
+                <p role="status">Carregando acesso às provas...</p>
+              )
+            )}
           </div>
         )}
         <div
@@ -1330,8 +1360,9 @@ export function LearningScreen() {
             <header className="page-welcome">
               <h1>Turmas</h1>
               <p>
-                Veja suas atividades atribuídas e acompanhe as turmas que você
-                gerencia.
+                {isEnthusiast
+                  ? 'Veja as turmas de que você participa e suas atividades atribuídas.'
+                  : 'Veja suas atividades atribuídas e acompanhe as turmas que você gerencia.'}
               </p>
             </header>
           )}

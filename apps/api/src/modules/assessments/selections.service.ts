@@ -3,7 +3,6 @@ import {
   ConflictException,
   Inject,
   Injectable,
-  NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../platform/database/prisma.service';
@@ -86,6 +85,7 @@ export class SelectionsService {
   async list(userId: string) {
     return this.access.transaction(
       async (tx) => {
+        await this.access.requireStudentFeatures(userId, tx);
         const scope = await this.access.where(userId, tx);
         const allowed = await tx.activity.findMany({
           where: { published: true, track: { published: true }, AND: [scope] },
@@ -118,10 +118,7 @@ export class SelectionsService {
   }
   private achievementSnapshot(userId: string) {
     return this.prisma.$transaction(async (tx) => {
-      const users = await tx.$queryRaw<Array<{ id: string }>>`
-        SELECT id FROM "User" WHERE id = ${userId}::uuid FOR KEY SHARE
-      `;
-      if (!users.length) throw new NotFoundException();
+      await this.access.requireStudentFeatures(userId, tx);
       await awardAchievements(tx, userId);
       const medals = await tx.userAchievement.findMany({
         where: { userId },

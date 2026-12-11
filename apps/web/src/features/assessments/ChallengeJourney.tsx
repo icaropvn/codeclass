@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { components } from '../../shared/api/schema';
 import { Icon } from '../../shared/ui/Icon';
 import { CompletionBadge } from '../progress/CompletionBadge';
+import { PlanAccessLock } from '../plans/PlanAccessLock';
 import { useChallengeJourney } from './useChallengeJourney';
 
 type Journey = components['schemas']['ChallengeJourneyDto'];
@@ -147,9 +148,11 @@ function DailyCountdown({ deadline }: { deadline: number }) {
 export function ChallengeJourney({
   revision,
   onProgressChanged,
+  onOpenPlans,
 }: {
   revision: number;
   onProgressChanged: () => void;
+  onOpenPlans: () => void;
 }) {
   const { loaded, error, retry } = useChallengeJourney(
     revision,
@@ -190,51 +193,67 @@ export function ChallengeJourney({
         aria-labelledby="general-challenges-heading"
       >
         <h2 id="general-challenges-heading">Desafios gerais</h2>
-        <p>
-          As listas acompanham todo o seu progresso. Complete os desafios de uma
-          lista para conquistar sua medalha.
-        </p>
-        {loaded?.journey.general.map((list) => (
-          <details className="info-card challenge-list" key={list.key}>
-            <summary>
-              <div>
-                <strong>{list.title}</strong>
-                <small className="challenge-xp">
-                  +{list.bonusXp} XP ao completar a lista
-                </small>
-              </div>
-              <span className="challenge-list-tag">
-                {
-                  list.challenges.filter((challenge) => challenge.completed)
-                    .length
-                }{' '}
-                de {list.challenges.length} concluídos
-              </span>
-            </summary>
-            <p>{list.description}</p>
-            <ol className="challenge-list-goals">
-              {list.challenges.map((goal) => (
-                <li
-                  className={goal.completed ? 'challenge-complete' : undefined}
-                  key={goal.key}
-                >
-                  <strong>{goal.title}</strong>
-                  <span className="challenge-xp"> +{goal.xp} XP</span>
-                  <GoalProgress goal={goal} />
-                  {goal.completed && (
-                    <CompletionBadge label="Desafio concluído" />
-                  )}
-                  {goal.availability === 'plan' && (
-                    <small>Requer atividades fora do seu acesso atual.</small>
-                  )}
-                  {goal.availability === 'catalog' && (
-                    <small>Aguarda novas atividades no catálogo.</small>
-                  )}
-                </li>
+        {loaded?.journey.general === null ? (
+          <PlanAccessLock
+            access="à lista de desafios gerais"
+            onOpenPlans={onOpenPlans}
+          />
+        ) : (
+          loaded && (
+            <>
+              <p>
+                As listas acompanham todo o seu progresso. Complete os desafios
+                de uma lista para conquistar sua medalha.
+              </p>
+              {loaded.journey.general.map((list) => (
+                <details className="info-card challenge-list" key={list.key}>
+                  <summary>
+                    <div>
+                      <strong>{list.title}</strong>
+                      <small className="challenge-xp">
+                        +{list.bonusXp} XP ao completar a lista
+                      </small>
+                    </div>
+                    <span className="challenge-list-tag">
+                      {
+                        list.challenges.filter(
+                          (challenge) => challenge.completed,
+                        ).length
+                      }{' '}
+                      de {list.challenges.length} concluídos
+                    </span>
+                  </summary>
+                  <p>{list.description}</p>
+                  <ol className="challenge-list-goals">
+                    {list.challenges.map((goal) => (
+                      <li
+                        className={
+                          goal.completed ? 'challenge-complete' : undefined
+                        }
+                        key={goal.key}
+                      >
+                        <strong>{goal.title}</strong>
+                        <span className="challenge-xp"> +{goal.xp} XP</span>
+                        <GoalProgress goal={goal} />
+                        {goal.completed && (
+                          <CompletionBadge label="Desafio concluído" />
+                        )}
+                        {goal.availability === 'plan' && (
+                          <small>
+                            Requer atividades fora do seu acesso atual.
+                          </small>
+                        )}
+                        {goal.availability === 'catalog' && (
+                          <small>Aguarda novas atividades no catálogo.</small>
+                        )}
+                      </li>
+                    ))}
+                  </ol>
+                </details>
               ))}
-            </ol>
-          </details>
-        ))}
+            </>
+          )
+        )}
       </section>
     </>
   );

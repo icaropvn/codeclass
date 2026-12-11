@@ -52,6 +52,6 @@ export class ChallengeJourneyDto {
   @ApiProperty({ type: [DailyMissionDto] }) daily!: DailyMissionDto[];
   @ApiProperty() dailyCompletedTotal!: number;
   @ApiProperty({ type: [DailyMedalDto] }) dailyMedals!: DailyMedalDto[];
-  @ApiProperty({ type: [GeneralChallengeListDto] })
-  general!: GeneralChallengeListDto[];
+  @ApiProperty({ type: [GeneralChallengeListDto], nullable: true })
+  general!: GeneralChallengeListDto[] | null;
 }

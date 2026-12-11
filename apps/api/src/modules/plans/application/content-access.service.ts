@@ -1,4 +1,5 @@
 import {
+  ForbiddenException,
   Inject,
   Injectable,
   NotFoundException,
@@ -49,19 +50,24 @@ export class ContentAccessService {
     userId: string | null,
     db: Prisma.TransactionClient = this.prisma,
   ): Promise<Prisma.ActivityWhereInput> {
-    if (userId) {
-      if ((await this.plans.effectivePlan(userId, db)) !== 'ENTUSIASTA')
-        return {};
-    }
-    const preview = await db.activity.findMany({
-      where: {
-        published: true,
-        track: { slug: 'introducao-a-c', published: true },
-      },
-      orderBy: { position: 'asc' },
-      take: 3,
-      select: { id: true },
-    });
+    if (userId && (await this.allowsStudentFeatures(userId, db))) return {};
+    const preview = userId
+      ? await db.$queryRaw<{ id: string }[]>`
+          SELECT id FROM (
+            SELECT a.id, row_number() OVER (PARTITION BY a."trackId" ORDER BY a.position, a.id) AS rank
+            FROM "Activity" a JOIN "LearningTrack" t ON t.id = a."trackId"
+            WHERE a.published AND t.published
+          ) ranked WHERE rank <= 4
+        `
+      : await db.activity.findMany({
+          where: {
+            published: true,
+            track: { slug: 'introducao-a-c', published: true },
+          },
+          orderBy: { position: 'asc' },
+          take: 3,
+          select: { id: true },
+        });
     return {
       OR: [
         { id: { in: preview.map(({ id }) => id) } },
@@ -81,6 +87,16 @@ export class ContentAccessService {
           : []),
       ],
     };
+  }
+
+  async allowsStudentFeatures(userId: string, db: Prisma.TransactionClient) {
+    return (await this.plans.effectivePlan(userId, db)) !== 'ENTUSIASTA';
+  }
+
+  async requireStudentFeatures(userId: string, db: Prisma.TransactionClient) {
+    await db.$queryRaw`SELECT id FROM "User" WHERE id = ${userId}::uuid FOR SHARE`;
+    if (!(await this.allowsStudentFeatures(userId, db)))
+      throw new ForbiddenException('Plano Estudante ou Acadêmico necessário.');
   }
 
   async require(

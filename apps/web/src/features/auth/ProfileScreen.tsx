@@ -3,6 +3,7 @@ import { api } from '../../shared/api/client';
 import type { components } from '../../shared/api/schema';
 import { Icon } from '../../shared/ui/Icon';
 import { planNames, type LearningPlan } from '../plans/plan-names';
+import { PlanAccessLock } from '../plans/PlanAccessLock';
 import { xpPerLevel } from '../progress/level-progress';
 import { ProfileEditor } from './ProfileEditor';
 import { ProfileAvatar, type AvatarProfile } from './ProfileAvatar';
@@ -29,6 +30,7 @@ export function ProfileScreen({
   progressRevision,
   onSave,
   follow,
+  onOpenPlans,
 }: {
   user: User;
   profile: Profile | null;
@@ -42,6 +44,7 @@ export function ProfileScreen({
   progressRevision: number;
   onSave: (profile: Profile) => void;
   follow: (event: MouseEvent<HTMLAnchorElement>, path: string) => void;
+  onOpenPlans: () => void;
 }) {
   const [stats, setStats] = useState<Stats | null>(null);
   const [medals, setMedals] = useState<Medal[] | null>(null);
@@ -51,32 +54,33 @@ export function ProfileScreen({
   const [saveMessage, setSaveMessage] = useState('');
   const [copyMessage, setCopyMessage] = useState('');
   const code = useRef<HTMLElement>(null);
+  const showMedals = plan !== null && plan !== 'ENTUSIASTA';
 
   useEffect(() => {
     let active = true;
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     void Promise.allSettled([
       api.GET('/api/progress/study-stats', { params: { query: { timeZone } } }),
-      api.GET('/api/achievements/catalog'),
+      showMedals ? api.GET('/api/achievements/catalog') : null,
     ]).then(([study, awards]) => {
       if (!active) return;
       if (study.status === 'fulfilled' && study.value.data)
         setStats(study.value.data);
-      if (awards.status === 'fulfilled' && awards.value.data)
+      if (awards.status === 'fulfilled' && awards.value?.data)
         setMedals(awards.value.data);
       setError(
         [study, awards].some(
           (result) =>
             result.status === 'rejected' ||
-            !result.value.response.ok ||
-            !result.value.data,
+            (result.value !== null &&
+              (!result.value.response.ok || !result.value.data)),
         ),
       );
     });
     return () => {
       active = false;
     };
-  }, [retry, progressRevision]);
+  }, [retry, progressRevision, showMedals]);
 
   async function copyCode() {
     if (!profile) return;
@@ -241,15 +245,19 @@ export function ProfileScreen({
       >
         <div className="section-heading">
           <h2 id="profile-medals-title">Medalhas conquistadas</h2>
-          <a
-            className="action"
-            href="/desafios"
-            onClick={(event) => follow(event, '/desafios')}
-          >
-            Ver desafios
-          </a>
+          {showMedals && (
+            <a
+              className="action"
+              href="/desafios"
+              onClick={(event) => follow(event, '/desafios')}
+            >
+              Ver desafios
+            </a>
+          )}
         </div>
-        {medals ? (
+        {plan === 'ENTUSIASTA' ? (
+          <PlanAccessLock access="às medalhas" onOpenPlans={onOpenPlans} />
+        ) : showMedals && medals ? (
           <ProfileMedals medals={medals} />
         ) : (
           !error && <p role="status">Carregando medalhas...</p>
