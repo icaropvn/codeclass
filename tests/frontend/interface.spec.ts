@@ -1661,9 +1661,10 @@ test('aproveita a lista da trilha entre atividades e diferencia acesso indispon�
   await page.getByRole('button', { name: 'Ver trilha Fundamentos C' }).click();
   await page.getByRole('button', { name: activity.title }).click();
   await page.getByRole('link', { name: 'Próxima atividade' }).click();
-  await expect(page.getByRole('alert')).toContainText(
-    'indisponível para seu acesso atual',
-  );
+  await expect(
+    page.getByText('Você não tem acesso a esta atividade.', { exact: false }),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Ver planos' })).toBeVisible();
   expect(trackReads).toBe(1);
   await page.goBack();
   await expect(
