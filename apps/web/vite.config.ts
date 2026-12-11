@@ -16,6 +16,7 @@ export default defineConfig(({ command, mode }) => {
       ...(demo ? [demoProfiles(apiOrigin, `http://localhost:${port}`)] : []),
     ],
     define: { 'import.meta.env.CODECLASS_DEMO': JSON.stringify(demo) },
+    optimizeDeps: { include: ['@runno/wasi', '@obsidize/tar-browserify'] },
     server: {
       port,
       strictPort: true,

@@ -59,14 +59,23 @@ test('avisa sobre enunciado alterado e preserva o código ao reabrir a atividade
     await page.keyboard.insertText(
       'int main(void) { return 0; } // CODIGO_PRESERVADO',
     );
+    const endpoint = `/api/tracks/${trackId}/activities/${activityId}`;
+    const sourceCode = 'int main(void) { return 0; } // CODIGO_PRESERVADO';
+    const origin = new URL(page.url()).origin;
+    const readVersion = async () =>
+      (await (await page.request.get(endpoint)).json())
+        .contentVersion as string;
+    const record = (contentVersion: string) =>
+      page.request.post(endpoint + '/submissions', {
+        headers: { Origin: origin },
+        data: { requestKey: randomUUID(), sourceCode, contentVersion },
+      });
+    const oldVersion = await readVersion();
     await client.query('UPDATE "Activity" SET content = $2 WHERE id = $1', [
       activityId,
       'Enunciado atualizado',
     ]);
-    await page.getByRole('button', { name: 'Enviar para correção' }).click();
-    await expect(
-      page.getByText('A atividade pode ter sido alterada.', { exact: false }),
-    ).toBeVisible();
+    expect((await record(oldVersion)).status()).toBe(409);
     await expect(editor).toContainText('CODIGO_PRESERVADO');
     const staleCount = await client.query(
       'SELECT count(*)::int AS count FROM "Submission" WHERE "activityId" = $1',
@@ -93,6 +102,7 @@ test('avisa sobre enunciado alterado e preserva o código ao reabrir a atividade
         },
       ),
     ).toBeVisible();
+    const previousRevision = await readVersion();
     await client.query(
       'INSERT INTO "ActivityTestCase" (id, "activityId", revision, position, stdin, "expectedOutput") VALUES ($1, $2, 2, 1, $3, $4)',
       [randomUUID(), activityId, '', 'NOVO\n'],
@@ -101,34 +111,18 @@ test('avisa sobre enunciado alterado e preserva o código ao reabrir a atividade
       'UPDATE "Activity" SET "gradingRevision" = 2 WHERE id = $1',
       [activityId],
     );
-    await page.getByRole('button', { name: 'Enviar para correção' }).click();
-    await expect(
-      page.getByText('A atividade pode ter sido alterada.', { exact: false }),
-    ).toBeVisible();
+    expect((await record(previousRevision)).status()).toBe(409);
     await expect(editor).toContainText('CODIGO_PRESERVADO');
     await page.getByRole('link', { name: 'Voltar para a trilha' }).click();
     await page.getByRole('button', { name: 'Atividade de versão' }).click();
     await expect(editor).toContainText('CODIGO_PRESERVADO', {
       timeout: 20_000,
     });
-    const recorded = page.waitForResponse(
-      (response) =>
-        response.url().endsWith('/submissions') &&
-        response.request().method() === 'POST',
-    );
-    const queued = page.waitForResponse(
-      (response) =>
-        response.url().endsWith('/queue') &&
-        response.request().method() === 'POST',
-    );
-    await page.getByRole('button', { name: 'Enviar para correção' }).click();
-    expect((await recorded).status()).toBe(201);
-    expect((await queued).status()).toBe(201);
+    const recorded = await record(await readVersion());
+    expect(recorded.status()).toBe(201);
     await expect(
-      page
-        .getByRole('region', { name: 'Rascunho de código' })
-        .getByText(/Tentativa na fila|Tentativa em correção|Resposta correta/),
-    ).toBeVisible();
+      page.getByRole('button', { name: /enviar para correção/i }),
+    ).toHaveCount(0);
     const stored = await client.query(
       'SELECT "activityContentSnapshot" FROM "Submission" WHERE "activityId" = $1',
       [activityId],

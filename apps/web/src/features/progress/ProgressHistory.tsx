@@ -138,9 +138,11 @@ export function ProgressHistory({
                 {new Date(item.occurredAt).toLocaleString('pt-BR')} —{' '}
                 {item.kind === 'COMPLETION'
                   ? `Concluída: ${item.xp} XP e ${item.points} pontos.`
-                  : status
-                    ? submissionMessages[status]
-                    : 'Tentativa registrada.'}{' '}
+                  : status === 'RECORDED' && item.browserValidated
+                    ? 'Validação no navegador salva.'
+                    : status
+                      ? submissionMessages[status]
+                      : 'Tentativa registrada.'}{' '}
                 {item.activityId && item.trackId ? (
                   <button
                     className="action"

@@ -18,7 +18,10 @@ export class ContentAccessService {
 
   async transaction<T>(
     operation: (tx: Prisma.TransactionClient) => Promise<T>,
-    options?: { isolationLevel: Prisma.TransactionIsolationLevel },
+    options?: {
+      isolationLevel: Prisma.TransactionIsolationLevel;
+      timeout?: number;
+    },
   ): Promise<T> {
     for (let attempt = 0; attempt < 3; attempt++) {
       try {

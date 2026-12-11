@@ -1,4 +1,3 @@
-import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -188,17 +187,17 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
         { timeout: 15_000 },
       )
       .toBe(true);
-    await page.getByRole('button', { name: 'Enviar para correção' }).click();
+    await page.getByRole('button', { name: 'Validar no navegador' }).click();
     await expect(
       page
         .getByRole('region', { name: 'Rascunho de código' })
-        .getByText('A saída não corresponde ao resultado esperado.'),
+        .getByText('A saída difere do exemplo público.'),
     ).toBeVisible({ timeout: 60_000 });
     await expect(page.locator('.activity-panel .completion-badge')).toHaveCount(
       0,
     );
     const comparison = page.getByRole('region', {
-      name: 'Comparação da saída',
+      name: 'Validação no navegador',
     });
     await expect(comparison.getByLabel('Sua saída')).toHaveText(
       'Olá,·Mundo!↵\n',
@@ -217,36 +216,27 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
     );
     await page.getByRole('button', { name: 'Salvar rascunho' }).click();
     await expect(page.getByText('Rascunho salvo.')).toBeVisible();
-    await page.route(
-      '**/submissions/*/queue',
-      (route) => route.fulfill({ status: 503, json: {} }),
-      { times: 1 },
-    );
-    await page.getByRole('button', { name: 'Enviar para correção' }).click();
-    await expect(
-      page.getByRole('alert').filter({
-        hasText: 'Não foi possível confirmar o envio para correção.',
-      }),
-    ).toBeVisible();
-    const recorded = await client.query(
-      'SELECT s.id FROM "Submission" s JOIN "User" u ON u.id = s."userId" WHERE u.email = $1 AND s.status = $2',
-      [email, 'RECORDED'],
-    );
-    expect(recorded.rowCount).toBe(1);
-    const resumedId = recorded.rows[0].id as string;
-    await page.reload();
-    const resumed = page.waitForResponse(
+    const acceptedResponse = page.waitForResponse(
       (response) =>
-        response.url().endsWith(`/${resumedId}/queue`) &&
+        response.url().endsWith('/submissions') &&
         response.request().method() === 'POST',
     );
-    await page.getByRole('button', { name: 'Retomar envio' }).click();
-    expect((await resumed).status()).toBe(201);
+    await page.getByRole('button', { name: 'Validar no navegador' }).click();
+    const accepted = await acceptedResponse;
+    expect(accepted.status()).toBe(201);
+    const resultId = (await accepted.json()).id as string;
+    const localResult = page.getByRole('region', {
+      name: 'Validação no navegador',
+    });
+    await expect(localResult).toHaveAttribute('data-result', 'correct');
+    await expect(localResult).toContainText(
+      'Resposta correta. Atividade concluída!',
+    );
+    await page.reload();
+    await expect(localResult).toHaveAttribute('data-result', 'correct');
     await expect(
-      page
-        .getByRole('region', { name: 'Rascunho de código' })
-        .getByText('Resposta correta. Atividade concluída!'),
-    ).toBeVisible({ timeout: 60_000 });
+      page.getByRole('button', { name: /enviar para correção/i }),
+    ).toHaveCount(0);
     await expect(page.locator('.activity-panel .completion-badge')).toHaveText(
       'Atividade concluída.',
     );
@@ -254,7 +244,7 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
       'SELECT s.id, s.status FROM "Submission" s JOIN "User" u ON u.id=s."userId" WHERE u.email=$1 AND s."sourceCode" LIKE $2',
       [email, '%E2E_CORRETO'],
     );
-    expect(completed.rows).toEqual([{ id: resumedId, status: 'ACCEPTED' }]);
+    expect(completed.rows).toEqual([{ id: resultId, status: 'ACCEPTED' }]);
     await page.getByRole('link', { name: 'Desempenho', exact: true }).click();
     const gradedSummary = await (
       await page.request.get('/api/progress')
@@ -279,13 +269,7 @@ test('aluno conclui teoria, envia código e recebe resultado e progresso', async
     await expect(accuracyMeter).toHaveAttribute('max', '2');
 
     await page.goBack();
-    const queueResponse = page.waitForResponse(
-      (response) =>
-        response.url().endsWith('/queue') &&
-        response.request().method() === 'POST',
-    );
-    await page.getByRole('button', { name: 'Enviar para correção' }).click();
-    assert.equal((await queueResponse).status(), 201);
+    await page.getByRole('button', { name: 'Validar no navegador' }).click();
     await expect
       .poll(
         async () => {

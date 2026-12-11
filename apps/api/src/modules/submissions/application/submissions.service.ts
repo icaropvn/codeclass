@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
   ServiceUnavailableException,
+  BadRequestException,
   HttpException,
   HttpStatus,
 } from '@nestjs/common';
@@ -16,7 +17,15 @@ import {
   previousStarterActivityContentVersion,
 } from '../../../platform/activity-content-version';
 import { activeTimeSnapshot } from '../../progress/application/active-time.service';
+import {
+  POINTS_PER_ACTIVITY,
+  XP_PER_ACTIVITY,
+} from '../../progress/application/rewards';
+import { recordDailyActivity } from '../../assessments/daily-challenges';
+import { awardAchievements } from '../../assessments/achievements';
 import { ContentAccessService } from '../../plans/application/content-access.service';
+import { publicCodeExample } from '../../learning/application/public-code-examples';
+import type { BrowserReport } from './browser-validation';
 
 import {
   deferredAssessmentGrading,
@@ -31,6 +40,7 @@ const responseFields = {
   sourceCode: true,
   status: true,
   feedback: true,
+  browserValidation: true,
   createdAt: true,
 } as const;
 
@@ -59,12 +69,13 @@ export class SubmissionsService {
       },
       select: {
         id: true,
+        slug: true,
         title: true,
         content: true,
         starterCode: true,
         gradingRevision: true,
         versionSecret: true,
-        track: { select: { title: true } },
+        track: { select: { title: true, slug: true } },
       },
     });
     if (!activity) throw new NotFoundException('Atividade não encontrada.');
@@ -78,6 +89,7 @@ export class SubmissionsService {
     sourceCode: string,
     contentVersion: string,
     db: Prisma.TransactionClient = this.prisma,
+    browserReport?: BrowserReport,
   ) {
     const existing = await db.submission.findUnique({
       where: { userId_requestKey: { userId, requestKey } },
@@ -92,10 +104,17 @@ export class SubmissionsService {
       },
     });
     if (!existing) return null;
+    const browser = existing.browserValidation as
+      (BrowserReport & { comparison: string }) | null;
     if (
       !existing.rewardEligible ||
       existing.activityId !== activityId ||
       existing.sourceCode !== sourceCode ||
+      (browserReport
+        ? browser?.outcome !== browserReport.outcome ||
+          browser.stdout !== browserReport.stdout ||
+          browser.stderr !== browserReport.stderr
+        : browser !== null) ||
       (existing.activityContentSnapshot !== null &&
         existing.contentVersionSnapshot !== contentVersion &&
         previousStarterActivityContentVersion(
@@ -123,6 +142,7 @@ export class SubmissionsService {
       sourceCode: existing.sourceCode,
       status: existing.status,
       feedback: existing.feedback,
+      browserValidation: existing.browserValidation,
       createdAt: existing.createdAt,
     };
   }
@@ -135,7 +155,16 @@ export class SubmissionsService {
     sourceCode: string,
     contentVersion: string,
     activeTimeReliable = false,
+    browserReport?: BrowserReport,
   ) {
+    if (
+      browserReport &&
+      [browserReport.stdout, browserReport.stderr].some(
+        (value) =>
+          value.includes('\0') || Buffer.from(value).toString('utf8') !== value,
+      )
+    )
+      throw new BadRequestException('Saída do navegador inválida.');
     try {
       return await this.access.transaction(
         async (tx) => {
@@ -153,6 +182,7 @@ export class SubmissionsService {
             sourceCode,
             contentVersion,
             tx,
+            browserReport,
           );
           if (existing) return existing;
           const cases =
@@ -179,7 +209,43 @@ export class SubmissionsService {
             throw new ServiceUnavailableException(
               'Casos de avaliação indisponíveis.',
             );
-          return tx.submission.create({
+          const example =
+            browserReport &&
+            publicCodeExample(activity.track.slug, activity.slug);
+          if (browserReport && !example)
+            throw new BadRequestException(
+              'Esta atividade não possui um exemplo público.',
+            );
+          const browserValidation =
+            browserReport && example
+              ? {
+                  ...browserReport,
+                  ...example,
+                  comparison:
+                    browserReport.outcome === 'EXITED' &&
+                    browserReport.stdout === example.expectedOutput
+                      ? 'MATCH'
+                      : 'MISMATCH',
+                }
+              : undefined;
+          const status = browserValidation
+            ? ({
+                EXITED:
+                  browserValidation.comparison === 'MATCH'
+                    ? 'ACCEPTED'
+                    : 'WRONG_ANSWER',
+                COMPILATION_ERROR: 'COMPILATION_ERROR',
+                RUNTIME_ERROR: 'RUNTIME_ERROR',
+                TIME_LIMIT: 'TIME_LIMIT',
+                OUTPUT_LIMIT: 'RUNTIME_ERROR',
+              }[
+                browserValidation.outcome
+              ] as Prisma.SubmissionCreateInput['status'])
+            : undefined;
+          const activeTimeMs = activeTimeReliable
+            ? await activeTimeSnapshot(tx, userId, activityId)
+            : null;
+          const submission = await tx.submission.create({
             data: {
               userId,
               activityId,
@@ -189,17 +255,46 @@ export class SubmissionsService {
               activityContentSnapshot: activity.content,
               starterCodeSnapshot: activity.starterCode,
               contentVersionSnapshot: contentVersion,
-              activeTimeMsSnapshot: activeTimeReliable
-                ? await activeTimeSnapshot(tx, userId, activityId)
-                : null,
+              activeTimeMsSnapshot: activeTimeMs,
               trackTitle: activity.track.title,
               gradingRevision: activity.gradingRevision,
-              testCases: { create: cases },
+              browserValidation,
+              status,
+              testCases: browserValidation ? undefined : { create: cases },
             },
             select: responseFields,
           });
+          if (status === 'ACCEPTED') {
+            const completion = await tx.activityCompletion.createMany({
+              data: [
+                {
+                  userId,
+                  activityId,
+                  submissionId: submission.id,
+                  activityTitle: activity.title,
+                  trackTitle: activity.track.title,
+                  xp: XP_PER_ACTIVITY,
+                  points: POINTS_PER_ACTIVITY,
+                  activeTimeMs,
+                },
+              ],
+              skipDuplicates: true,
+            });
+            await recordDailyActivity(
+              tx,
+              this.access,
+              userId,
+              activityId,
+              'CODING',
+            );
+            if (completion.count) await awardAchievements(tx, userId);
+          }
+          return submission;
         },
-        { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+        {
+          isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+          ...(browserReport && { timeout: 15_000 }),
+        },
       );
     } catch (error) {
       if (
@@ -216,6 +311,7 @@ export class SubmissionsService {
           sourceCode,
           contentVersion,
           tx,
+          browserReport,
         );
       });
       if (!previous) throw error;

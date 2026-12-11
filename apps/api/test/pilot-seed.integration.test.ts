@@ -25,6 +25,22 @@ function seed() {
   });
 }
 
+async function checkPrivateCasesStayHidden(response: Response) {
+  const { publicExample, ...detail } = (await response.json()) as Record<
+    string,
+    unknown
+  >;
+  const body = JSON.stringify(detail);
+  assert.ok(!body.includes('expectedOutput'));
+  assert.ok(!body.includes('testCases'));
+  if (publicExample != null) {
+    const example = publicExample as Record<string, unknown>;
+    assert.deepEqual(Object.keys(example).sort(), ['expectedOutput', 'stdin']);
+    assert.equal(typeof example.stdin, 'string');
+    assert.equal(typeof example.expectedOutput, 'string');
+  }
+}
+
 async function createStudent(prisma: PrismaService) {
   const id = randomUUID();
   const token = randomBytes(32).toString('base64url');
@@ -184,9 +200,7 @@ test('amplia a trilha com casos variados sem expor dados privados nem sobrescrev
         { headers: { cookie: student.cookie } },
       );
       assert.equal(response.status, 200);
-      const body = await response.text();
-      assert.ok(!body.includes('expectedOutput'));
-      assert.ok(!body.includes('testCases'));
+      await checkPrivateCasesStayHidden(response);
     }
     const activity = track.activities.find(
       (item) => item.slug === 'dobro-de-um-inteiro',
@@ -294,9 +308,7 @@ test('prepara conteúdos aprovados e preserva atividades existentes ao repetir o
         { headers: { cookie: student.cookie } },
       );
       assert.equal(response.status, activity.published ? 200 : 404);
-      const body = await response.text();
-      assert.ok(!body.includes('expectedOutput'));
-      assert.ok(!body.includes('testCases'));
+      await checkPrivateCasesStayHidden(response);
     }
   } finally {
     if (student) await prisma.user.deleteMany({ where: { id: student.id } });
@@ -376,9 +388,7 @@ test('publica a sequência aprovada de strings com casos corretos e preserva edi
         { headers: { cookie: student.cookie } },
       );
       assert.equal(response.status, 200);
-      const body = await response.text();
-      assert.ok(!body.includes('testCases'));
-      assert.ok(!body.includes('expectedOutput'));
+      await checkPrivateCasesStayHidden(response);
     }
     original = { id: activities[0].id, content: activities[0].content };
     await prisma.activity.update({

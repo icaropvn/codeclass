@@ -104,6 +104,27 @@ async function mockApi(
   });
 }
 
+test('compila C no navegador com entrada, arquivo temporário e limite de tempo', async ({
+  page,
+}) => {
+  await mockApi(page);
+  await page.goto('/');
+  const results = await page.evaluate(async (modulePath) => {
+    const { runBrowserCode } = await import(modulePath);
+    const program = await runBrowserCode({
+      code: '#include <stdio.h>\nint main(void) { int n; if (scanf("%d", &n) != 1) return 1; FILE *f = tmpfile(); if (!f) return 2; fprintf(f, "%d", n * 2); rewind(f); if (fscanf(f, "%d", &n) != 1) return 3; fclose(f); printf("%d\\n", n); return 0; }',
+      stdin: '12\n',
+    });
+    const expired = await runBrowserCode({
+      code: 'int main(void) { for (;;) {} }',
+      stdin: '',
+    });
+    return { program, expired };
+  }, '/src/features/learning/browser-code.ts');
+  expect(results.program).toMatchObject({ outcome: 'EXITED', stdout: '24\n' });
+  expect(results.expired).toMatchObject({ outcome: 'TIME_LIMIT' });
+});
+
 test('imagens dos temas aparecem no catálogo, na trilha e no início', async ({
   page,
 }) => {
@@ -937,6 +958,7 @@ async function mockCodingExercise(page: Page) {
     kind: 'CODING',
     starterCode: 'int main(void) { return 0; }',
     choiceOptions: [],
+    publicExample: { stdin: '', expectedOutput: '' },
   };
   await page.route(
     `**/api/tracks/${trackId}/activities/${activityId}`,
@@ -955,77 +977,68 @@ async function mockCodingExercise(page: Page) {
   );
 }
 
-test('mostra envio imediato, espera prolongada e resultado da correção', async ({
+test('valida no navegador e confirma o resultado sem usar a fila remota', async ({
   page,
 }) => {
   await mockCodingExercise(page);
-  let releaseRecord!: () => void;
-  let releaseResult!: () => void;
-  const recordGate = new Promise<void>((resolve) => {
-    releaseRecord = resolve;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
   });
-  const resultGate = new Promise<void>((resolve) => {
-    releaseResult = resolve;
+  const path = `**/api/tracks/${trackId}/activities/${activityId}/submissions`;
+  let queueCalls = 0;
+  await page.route(`${path}/*/queue`, (route) => {
+    queueCalls += 1;
+    return route.abort();
   });
-  const submission = {
-    id: runId,
-    requestKey: itemId,
-    sourceCode: 'int main(void) { return 0; }',
-    status: 'RECORDED',
-    createdAt: '2020-01-01T00:00:00Z',
-  };
-  await page.route(
-    `**/api/tracks/${trackId}/activities/${activityId}/submissions`,
-    async (route) => {
-      if (route.request().method() === 'GET')
-        return route.fulfill({ json: [] });
-      await recordGate;
-      await route.fulfill({ status: 201, json: submission });
-    },
-  );
-  await page.route(
-    `**/api/tracks/${trackId}/activities/${activityId}/submissions/${runId}/queue`,
-    (route) =>
-      route.fulfill({ status: 201, json: { ...submission, status: 'QUEUED' } }),
-  );
-  await page.route(
-    `**/api/tracks/${trackId}/activities/${activityId}/submissions/${runId}`,
-    async (route) => {
-      await resultGate;
-      await route.fulfill({ json: { ...submission, status: 'ACCEPTED' } });
-    },
-  );
+  await page.route(path, async (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: [] });
+    const body = route.request().postDataJSON();
+    expect(body.browserReport).toEqual({
+      outcome: 'EXITED',
+      stdout: '',
+      stderr: '',
+    });
+    await gate;
+    await route.fulfill({
+      status: 201,
+      json: {
+        id: runId,
+        requestKey: body.requestKey,
+        sourceCode: body.sourceCode,
+        status: 'ACCEPTED',
+        createdAt: new Date().toISOString(),
+        browserValidation: {
+          ...body.browserReport,
+          stdin: '',
+          expectedOutput: '',
+          comparison: 'MATCH',
+        },
+      },
+    });
+  });
   try {
     await page.goto(`/trilhas/${trackId}/atividades/${activityId}`);
-    await expect(
-      page.getByText('Pronto para enviar seu código para correção.'),
-    ).toBeVisible();
     await page
-      .getByRole('button', { name: 'Enviar para correção', exact: true })
+      .getByRole('button', { name: 'Validar no navegador', exact: true })
       .click();
     await expect(
-      page.getByText('Enviando sua tentativa para correção. Aguarde.'),
+      page.getByRole('progressbar', { name: 'Validando no navegador' }),
     ).toBeVisible();
+    release();
+    const feedback = page.getByRole('region', {
+      name: 'Validação no navegador',
+    });
+    await expect(feedback).toHaveAttribute('data-result', 'correct');
+    await expect(feedback).toContainText(
+      'Resposta correta. Atividade concluída!',
+    );
     await expect(
-      page.getByRole('progressbar', { name: 'Aguardando correção' }),
-    ).toBeVisible();
-    releaseRecord();
-    await expect(
-      page.getByText('Tentativa na fila, aguardando correção.'),
-    ).toBeVisible();
-    await expect(
-      page.getByText(/A correção pode estar indisponível ou demorada/),
-    ).toBeVisible();
-    releaseResult();
-    await expect(
-      page.getByText('Resposta correta. Atividade concluída!'),
-    ).toBeVisible({ timeout: 10000 });
-    await expect(
-      page.getByRole('progressbar', { name: 'Aguardando correção' }),
+      page.getByRole('button', { name: /enviar para correção/i }),
     ).toHaveCount(0);
+    expect(queueCalls).toBe(0);
   } finally {
-    releaseRecord();
-    releaseResult();
+    release();
   }
 });
 
@@ -1068,171 +1081,68 @@ test('compara a saída incorreta preservando espaços e quebras de linha visíve
   );
 });
 
-test('retoma pelo mesmo ID após falha de fila e recarga da atividade', async ({
+test('reutiliza a tentativa local quando a confirmação do registro falha', async ({
   page,
 }) => {
   await mockCodingExercise(page);
   let historyAvailable = false;
-  let queueCalls = 0;
-  let registered = false;
   const keys: string[] = [];
-  const submission = {
-    id: runId,
-    requestKey: itemId,
-    sourceCode: 'int main(void) { return 0; }',
-    status: 'RECORDED',
-    createdAt: new Date().toISOString(),
-  };
   await page.route(
     `**/api/tracks/${trackId}/activities/${activityId}/submissions`,
-    async (route) => {
-      if (route.request().method() === 'GET') {
-        return route.fulfill(
-          historyAvailable
-            ? { json: registered ? [submission] : [] }
-            : { status: 503, json: {} },
-        );
-      }
-      keys.push(route.request().postDataJSON().requestKey);
-      registered = true;
-      return route.fulfill({ status: 201, json: submission });
-    },
-  );
-  await page.route(
-    `**/api/tracks/${trackId}/activities/${activityId}/submissions/${runId}/queue`,
     (route) => {
-      queueCalls += 1;
-      if (queueCalls === 1) return route.fulfill({ status: 503, json: {} });
-      if (queueCalls === 2)
-        return route.fulfill({
-          status: 503,
-          json: { code: 'GRADING_QUEUE_FULL' },
-        });
+      if (route.request().method() === 'GET')
+        return route.fulfill(
+          historyAvailable ? { json: [] } : { status: 503, json: {} },
+        );
+      const body = route.request().postDataJSON();
+      keys.push(body.requestKey);
+      if (keys.length === 1) return route.fulfill({ status: 503, json: {} });
       return route.fulfill({
         status: 201,
-        json: { ...submission, status: 'QUEUED' },
+        json: {
+          id: runId,
+          requestKey: body.requestKey,
+          sourceCode: body.sourceCode,
+          status: 'WRONG_ANSWER',
+          createdAt: new Date().toISOString(),
+          browserValidation: {
+            ...body.browserReport,
+            stdin: '',
+            expectedOutput: 'x',
+            comparison: 'MISMATCH',
+          },
+        },
       });
     },
   );
   await page.goto(`/trilhas/${trackId}/atividades/${activityId}`);
+  const validate = page.getByRole('button', {
+    name: 'Validar no navegador',
+    exact: true,
+  });
   await expect(
     page.getByText('Não foi possível consultar suas tentativas.', {
       exact: false,
     }),
   ).toBeVisible();
-  await expect(
-    page.getByRole('button', { name: 'Enviar para correção', exact: true }),
-  ).toBeDisabled();
+  await expect(validate).toBeDisabled();
   historyAvailable = true;
   await page
     .getByRole('alert')
     .getByRole('button', { name: 'Tentar novamente' })
     .click();
+  await validate.click();
   await expect(
-    page.getByText('Pronto para enviar seu código para correção.'),
-  ).toBeVisible();
-  await page
-    .getByRole('button', { name: 'Enviar para correção', exact: true })
-    .click();
-  await expect(
-    page.getByText('Tentativa registrada, ainda não enviada para correção.'),
-  ).toBeVisible();
-  await expect(
-    page.getByText('Não foi possível confirmar o envio para correção.', {
-      exact: false,
+    page.getByRole('alert').filter({
+      hasText: 'não foi possível confirmar o registro',
     }),
-  ).toBeVisible();
-  const resume = page.getByRole('button', { name: 'Retomar envio' });
-  await expect(
-    page.getByRole('button', { name: 'Enviar nova tentativa' }),
-  ).toHaveCount(0);
-  await resume.click();
-  await expect(
-    page.getByText('A fila de correção está ocupada.', { exact: false }),
-  ).toBeVisible();
-  await page.reload();
-  await expect(resume).toBeEnabled();
-  await resume.click();
-  await expect(
-    page.getByText('Tentativa na fila, aguardando correção.'),
-  ).toBeVisible();
-  expect(keys).toHaveLength(1);
-  expect(queueCalls).toBe(3);
-});
-
-test('distingue retomar o código registrado de enviar o rascunho alterado', async ({
-  page,
-}) => {
-  await mockCodingExercise(page);
-  const recordedCode = 'int main(void) { return 1; }';
-  const changedCode = 'int main(void) { return 2; }';
-  const newId = '00000000-0000-4000-8000-000000000006';
-  const oldSubmission = {
-    id: runId,
-    requestKey: itemId,
-    sourceCode: recordedCode,
-    status: 'RECORDED',
-    createdAt: new Date().toISOString(),
-  };
-  await page.route(
-    `**/api/tracks/${trackId}/activities/${activityId}/draft`,
-    (route) =>
-      route.fulfill({
-        json: { sourceCode: changedCode, version: 1, contentVersion: version },
-      }),
-  );
-  const registrations: { requestKey: string; sourceCode: string }[] = [];
-  await page.route(
-    `**/api/tracks/${trackId}/activities/${activityId}/submissions`,
-    (route) => {
-      if (route.request().method() === 'GET')
-        return route.fulfill({ json: [oldSubmission] });
-      const body = route.request().postDataJSON();
-      registrations.push(body);
-      return route.fulfill({
-        status: 201,
-        json: {
-          ...oldSubmission,
-          id: newId,
-          requestKey: body.requestKey,
-          sourceCode: body.sourceCode,
-        },
-      });
-    },
-  );
-  const enqueued: string[] = [];
-  await page.route(
-    `**/api/tracks/${trackId}/activities/${activityId}/submissions/*/queue`,
-    (route) => {
-      const id = new URL(route.request().url()).pathname.split('/').at(-2);
-      if (id) enqueued.push(id);
-      return route.fulfill({
-        status: 201,
-        json: {
-          ...oldSubmission,
-          id,
-          sourceCode: changedCode,
-          status: 'QUEUED',
-        },
-      });
-    },
-  );
-  await page.goto(`/trilhas/${trackId}/atividades/${activityId}`);
-  await expect(
-    page.getByRole('button', { name: 'Retomar envio' }),
-  ).toBeEnabled();
-  await page
-    .getByText('Código da tentativa registrada', { exact: true })
-    .click();
-  await expect(page.getByText(recordedCode, { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Enviar nova tentativa' }).click();
-  await expect(
-    page.getByText('Tentativa na fila, aguardando correção.'),
-  ).toBeVisible();
-  expect(registrations).toHaveLength(1);
-  expect(registrations[0].sourceCode).toBe(changedCode);
-  expect(registrations[0].requestKey).not.toBe(itemId);
-  expect(enqueued).toEqual([newId]);
+  ).toBeVisible({ timeout: 20_000 });
+  await validate.click();
+  const feedback = page.getByRole('region', { name: 'Validação no navegador' });
+  await expect(feedback).toHaveAttribute('data-result', 'incorrect');
+  await expect(feedback).toContainText('Resposta incorreta');
+  expect(keys).toHaveLength(2);
+  expect(keys[0]).toBe(keys[1]);
 });
 
 test('Planos vincula a escolha ao cartão e atualiza a assinatura após o retorno', async ({
@@ -1512,7 +1422,6 @@ test('acompanha a correção ao sair do editor e preserva as páginas do histór
 }) => {
   await mockCodingExercise(page);
   let accepted = false;
-  let queued = false;
   let polling = 0;
   const base = `/api/tracks/${trackId}/activities/${activityId}/submissions`;
   const submission = {
@@ -1531,17 +1440,8 @@ test('acompanha a correção ao sair do editor e preserva as páginas do histór
     activityId,
   };
   await page.route(`**${base}`, (route) =>
-    route.fulfill({
-      json:
-        route.request().method() === 'GET'
-          ? []
-          : { ...submission, status: 'RECORDED' },
-    }),
+    route.fulfill({ json: [{ ...submission, status: 'QUEUED' }] }),
   );
-  await page.route(`**${base}/${runId}/queue`, (route) => {
-    queued = true;
-    return route.fulfill({ json: { ...submission, status: 'QUEUED' } });
-  });
   await page.route(`**${base}/${runId}`, (route) => {
     polling += 1;
     return route.fulfill({
@@ -1578,22 +1478,14 @@ test('acompanha a correção ao sair do editor e preserva as páginas do histór
             nextCursor: null,
           }
         : {
-            items: queued
-              ? [{ ...event, status: accepted ? 'ACCEPTED' : 'QUEUED' }]
-              : [],
+            items: [{ ...event, status: accepted ? 'ACCEPTED' : 'QUEUED' }],
             nextCursor: 'previous',
           },
     });
   });
 
   await page.goto(`/trilhas/${trackId}/atividades/${activityId}`);
-  const send = page.getByRole('button', {
-    name: 'Enviar para correção',
-    exact: true,
-  });
-  await expect(send).toBeEnabled();
   expect(historyReads).toBe(0);
-  await send.click();
   await expect(
     page.getByText('Tentativa na fila, aguardando correção.', { exact: true }),
   ).toBeVisible();

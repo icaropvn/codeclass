@@ -19,6 +19,8 @@ import {
   type SubmissionUpdates,
 } from './useSubmissionTracking';
 import SubmissionFeedback from './SubmissionFeedback';
+import { runBrowserCode, type BrowserReport } from './browser-code';
+import BrowserValidationFeedback from './BrowserValidationFeedback';
 
 self.MonacoEnvironment = { getWorker: () => new EditorWorker() };
 loader.config({ monaco });
@@ -62,7 +64,6 @@ export default function DraftEditor({
       ? (update?.submission ?? initialSubmission)
       : initialSubmission;
   const [submissionError, setSubmissionError] = useState('');
-  const [unresumableId, setUnresumableId] = useState<string | null>(null);
   const [historyChecked, setHistoryChecked] = useState(false);
   const [historyError, setHistoryError] = useState(false);
   const [historyRetry, setHistoryRetry] = useState(0);
@@ -70,7 +71,11 @@ export default function DraftEditor({
     null,
   );
   const [submitting, setSubmitting] = useState(false);
-  const pendingRequest = useRef<{ key: string; code: string } | null>(null);
+  const pendingRequest = useRef<{
+    key: string;
+    code: string;
+    report?: BrowserReport;
+  } | null>(null);
   const submittingRef = useRef(false);
   const submissionId = submission?.id;
   const submissionStatus = submission?.status;
@@ -251,104 +256,75 @@ export default function DraftEditor({
     };
   }, [save, saveRef]);
 
-  const recordedSubmission =
-    submission?.status === 'RECORDED' && submission.id !== unresumableId
-      ? submission
-      : null;
-  const codeChanged =
-    recordedSubmission !== null && recordedSubmission.sourceCode !== code;
-  const submitDisabled =
-    saving ||
-    submitting ||
-    disabled ||
-    !historyChecked ||
-    historyError ||
-    submissionStatus === 'QUEUED' ||
-    submissionStatus === 'RUNNING';
+  const inputDisabled =
+    saving || submitting || disabled || !historyChecked || historyError;
 
-  async function submit(resume?: Submission) {
-    if (submitDisabled || submittingRef.current) return;
+  async function submit() {
+    if (inputDisabled || submittingRef.current || !activity.publicExample)
+      return;
     submittingRef.current = true;
     setSubmitting(true);
     onBusyChange(true);
     setSubmissionError('');
     try {
-      let recorded = resume;
-      if (!recorded) {
-        const activeTimeReliable = await activeTime.stopForSubmission();
-        if (!pendingRequest.current || pendingRequest.current.code !== code)
-          pendingRequest.current = { key: crypto.randomUUID(), code };
-        const result = await api.POST(
-          '/api/tracks/{trackId}/activities/{activityId}/submissions',
-          {
-            params: {
-              path: { trackId: activity.trackId, activityId: activity.id },
-            },
-            body: {
-              requestKey: pendingRequest.current.key,
-              sourceCode: pendingRequest.current.code,
-              contentVersion: activity.contentVersion,
-              activeTimeReliable,
-            },
-          },
-        );
-        if (result.response.status === 409) {
-          pendingRequest.current = null;
-          activeTime.resume();
-          setSubmissionError(
-            'A atividade pode ter sido alterada. Salve seu código e abra a atividade novamente antes de enviar.',
-          );
-          return;
-        }
-        if (!result.response.ok || !result.data)
-          throw new Error('Registro indisponível');
-        recorded = result.data;
-        pendingRequest.current = null;
-        setSubmission(recorded);
-      }
-      if (recorded.status === 'RECORDED') {
-        const queued = await api.POST(
-          '/api/tracks/{trackId}/activities/{activityId}/submissions/{submissionId}/queue',
-          {
-            params: {
-              path: {
-                trackId: activity.trackId,
-                activityId: activity.id,
-                submissionId: recorded.id,
-              },
-            },
-          },
-        );
-        if (queued.error?.code === 'GRADING_QUEUE_FULL') {
-          activeTime.resume();
-          setSubmissionError(
-            'A fila de correção está ocupada. Aguarde um pouco e tente enviar novamente.',
-          );
-          return;
-        }
-        if (queued.response.status === 409) {
-          setUnresumableId(recorded.id);
-          activeTime.resume();
-          setSubmissionError(
-            'Esta tentativa não pode ser retomada. Envie uma nova tentativa com o código atual.',
-          );
-          return;
-        }
-        if (!queued.response.ok || !queued.data)
-          throw new Error('Fila indisponível');
-        setSubmission(queued.data);
-        if (isGrading(queued.data.status))
-          watchSubmission({
-            id: queued.data.id,
-            trackId: activity.trackId,
-            activityId: activity.id,
+      const activeTimeReliable = await activeTime.stopForSubmission();
+      if (!pendingRequest.current || pendingRequest.current.code !== code)
+        pendingRequest.current = { key: crypto.randomUUID(), code };
+      const request = pendingRequest.current;
+      if (!request.report) {
+        try {
+          request.report = await runBrowserCode({
+            code,
+            stdin: activity.publicExample.stdin,
           });
+        } catch {
+          activeTime.resume();
+          setSubmissionError(
+            'Não foi possível executar o compilador no navegador. Tente novamente.',
+          );
+          return;
+        }
       }
+      const result = await api.POST(
+        '/api/tracks/{trackId}/activities/{activityId}/submissions',
+        {
+          params: {
+            path: { trackId: activity.trackId, activityId: activity.id },
+          },
+          body: {
+            requestKey: request.key,
+            sourceCode: request.code,
+            contentVersion: activity.contentVersion,
+            activeTimeReliable,
+            browserReport: request.report,
+          },
+          fetch: (request) =>
+            fetch(request, {
+              signal: AbortSignal.any([
+                request.signal,
+                AbortSignal.timeout(20_000),
+              ]),
+            }),
+        },
+      );
+      if (result.response.status === 409) {
+        pendingRequest.current = null;
+        activeTime.resume();
+        setSubmissionError(
+          'A atividade pode ter sido alterada. Salve seu código e abra a atividade novamente antes de enviar.',
+        );
+        return;
+      }
+      if (!result.response.ok || !result.data)
+        throw new Error('Registro indisponível');
+      pendingRequest.current = null;
+      setSubmission(result.data);
+      if (result.data.status !== 'ACCEPTED') activeTime.resume();
       onProgressChanged();
     } catch {
       activeTime.resume();
       setSubmissionError(
-        'Não foi possível confirmar o envio para correção. Confira o estado da tentativa e tente novamente.',
+        'A execução terminou, mas não foi possível confirmar o registro. Tente validar novamente com o mesmo código.',
       );
     } finally {
       submittingRef.current = false;
@@ -429,30 +405,18 @@ export default function DraftEditor({
           Descartar alterações locais
         </button>
       )}
-      {recordedSubmission && (
+      {activity.publicExample ? (
         <button
-          disabled={submitDisabled}
-          onClick={() => void submit(recordedSubmission)}
+          disabled={inputDisabled || !code.trim()}
+          onClick={() => void submit()}
         >
-          Retomar envio
+          {submitting ? 'Validando no navegador...' : 'Validar no navegador'}
         </button>
-      )}
-      {(!recordedSubmission || codeChanged) && (
-        <button disabled={submitDisabled} onClick={() => void submit()}>
-          {submitting
-            ? 'Enviando para correção...'
-            : submissionStatus === 'RECORDED'
-              ? 'Enviar nova tentativa'
-              : 'Enviar para correção'}
-        </button>
-      )}
-      {codeChanged && (
-        <details>
-          <summary>Código da tentativa registrada</summary>
-          <pre>
-            <code>{recordedSubmission.sourceCode}</code>
-          </pre>
-        </details>
+      ) : (
+        <p>
+          Este exercício ainda não tem um exemplo público para validar no
+          navegador.
+        </p>
       )}
       <div className="grading-feedback" aria-label="Estado da correção">
         <p role="status">
@@ -461,15 +425,23 @@ export default function DraftEditor({
             : historyError
               ? 'Estado da correção indisponível.'
               : submitting
-                ? 'Enviando sua tentativa para correção. Aguarde.'
-                : submission
-                  ? submissionMessages[submission.status]
-                  : 'Pronto para enviar seu código para correção.'}
+                ? 'Compilando, executando e salvando a validação.'
+                : submission?.browserValidation
+                  ? 'Resultado salvo.'
+                  : submission
+                    ? submissionMessages[submission.status]
+                    : activity.publicExample
+                      ? 'Pronto para validar no navegador.'
+                      : ''}
         </p>
         {(submitting ||
           submission?.status === 'QUEUED' ||
           submission?.status === 'RUNNING') && (
-          <progress aria-label="Aguardando correção" />
+          <progress
+            aria-label={
+              submitting ? 'Validando no navegador' : 'Aguardando correção'
+            }
+          />
         )}
         {!submitting &&
           submission &&
@@ -481,8 +453,12 @@ export default function DraftEditor({
               automaticamente.
             </p>
           )}
+        {!submitting && submission?.browserValidation && (
+          <BrowserValidationFeedback result={submission.browserValidation} />
+        )}
         {!submitting &&
           submission?.status === 'WRONG_ANSWER' &&
+          !submission.browserValidation &&
           (submission.feedback ? (
             <SubmissionFeedback feedback={submission.feedback} />
           ) : (

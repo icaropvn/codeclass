@@ -8,6 +8,7 @@ import { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../platform/database/prisma.service';
 import { activityContentVersion } from '../../../platform/activity-content-version';
 import { ContentAccessService } from '../../plans/application/content-access.service';
+import { publicCodeExample } from './public-code-examples';
 
 @Injectable()
 export class LearningService {
@@ -121,6 +122,8 @@ export class LearningService {
             starterCode: true,
             choiceOptions: true,
             correctOption: true,
+            slug: true,
+            track: { select: { slug: true } },
             gradingRevision: true,
             versionSecret: true,
           },
@@ -134,10 +137,20 @@ export class LearningService {
                 orderBy: { position: 'asc' },
                 select: { position: true, stdin: true, expectedOutput: true },
               });
-        const { gradingRevision, versionSecret, correctOption, ...detail } =
-          activity;
+        const {
+          gradingRevision,
+          versionSecret,
+          correctOption,
+          slug,
+          track,
+          ...detail
+        } = activity;
         return {
           ...detail,
+          publicExample:
+            activity.kind === 'CODING'
+              ? publicCodeExample(track.slug, slug)
+              : null,
           contentVersion: activityContentVersion(
             versionSecret,
             activity.id,

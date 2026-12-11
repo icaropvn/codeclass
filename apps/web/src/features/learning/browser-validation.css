@@ -1,0 +1,29 @@
+.browser-validation {
+  margin-block: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--validation-border);
+  border-inline-start-width: 4px;
+  border-radius: var(--control-radius);
+  background: var(--validation-background);
+  color: var(--validation-text);
+}
+
+.browser-validation[data-result='correct'] {
+  --validation-border: #42855d;
+  --validation-background: #edf8f0;
+  --validation-text: #204e34;
+}
+
+.browser-validation[data-result='incorrect'] {
+  --validation-border: #b75353;
+  --validation-background: #fff1f0;
+  --validation-text: #772d2d;
+}
+
+.browser-validation h4 {
+  margin-block-start: 0;
+}
+
+.browser-validation dd {
+  margin: 0;
+}

@@ -62,6 +62,7 @@ export class HistoryEventDto {
   @ApiProperty() trackTitle!: string;
   @ApiProperty({ enum: SubmissionStatus, nullable: true })
   status!: SubmissionStatus | null;
+  @ApiPropertyOptional() browserValidated?: boolean;
   @ApiProperty({ type: 'integer', nullable: true }) xp!: number | null;
   @ApiProperty({ type: 'integer', nullable: true }) points!: number | null;
   @ApiProperty({ type: String, format: 'uuid', nullable: true }) activityId!:

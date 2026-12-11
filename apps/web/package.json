@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "typecheck": "tsc --noEmit",
-    "build": "tsc --noEmit && vite build"
+    "build": "tsc --noEmit && vite build",
+    "predev": "node scripts/prepare-c-toolchain.mjs",
+    "prebuild": "node scripts/prepare-c-toolchain.mjs"
   },
   "devDependencies": {
     "@types/react": "19.3.0",
@@ -16,6 +18,8 @@
   },
   "dependencies": {
     "@monaco-editor/react": "4.7.0",
+    "@obsidize/tar-browserify": "3.0.0",
+    "@runno/wasi": "0.10.3",
     "monaco-editor": "0.57.0",
     "openapi-fetch": "0.17.0",
     "react": "19.3.1",

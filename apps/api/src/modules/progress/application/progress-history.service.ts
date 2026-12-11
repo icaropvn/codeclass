@@ -15,6 +15,7 @@ type HistoryEvent = {
   activityTitle: string;
   trackTitle: string;
   status: SubmissionStatus | null;
+  browserValidated?: boolean;
   xp: number | null;
   points: number | null;
   activityId: string | null;
@@ -112,6 +113,7 @@ export class ProgressHistoryService {
               id: true,
               createdAt: true,
               status: true,
+              browserValidation: true,
               activityTitle: true,
               trackTitle: true,
               activity,
@@ -159,6 +161,7 @@ export class ProgressHistoryService {
             activityTitle: item.activityTitle,
             trackTitle: item.trackTitle,
             status: item.status,
+            ...(item.browserValidation !== null && { browserValidated: true }),
             xp: null,
             points: null,
             activityId: allowed.has(item.activity.id) ? item.activity.id : null,

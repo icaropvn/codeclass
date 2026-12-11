@@ -53,7 +53,14 @@ export class TrackDetailDto extends TrackSummaryDto {
   activities!: TrackActivityDto[];
 }
 
+export class PublicCodeExampleDto {
+  @ApiProperty() stdin!: string;
+  @ApiProperty() expectedOutput!: string;
+}
+
 export class ActivityDetailDto extends ActivitySummaryDto {
+  @ApiProperty({ type: PublicCodeExampleDto, nullable: true })
+  publicExample!: PublicCodeExampleDto | null;
   @ApiProperty({ type: [String] }) choiceOptions!: string[];
   @ApiProperty({ format: 'uuid' })
   trackId!: string;

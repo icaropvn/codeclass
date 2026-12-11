@@ -67,6 +67,7 @@ export class SubmissionsController {
       body.sourceCode,
       body.contentVersion,
       body.activeTimeReliable === true,
+      body.browserReport,
     );
   }
 
